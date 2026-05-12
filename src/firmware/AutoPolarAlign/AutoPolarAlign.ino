@@ -7,9 +7,24 @@
 //   Y axis  ->  AZ right motor
 //   Z axis  ->  ALT motor
 
+#include "config.h"
+#include "eeprom_config.h"
+#include "motors.h"
+#include "motion_tracker.h"
+#include "serial_parser.h"
+#include "led_fsm.h"
+
 void setup() {
-  Serial.begin(115200);
+    Serial.begin(SERIAL_BAUD);
+    configLoad();
+    motorsInit();
+    ledInit();
+    Serial.println(F("APA:READY"));
 }
 
 void loop() {
+    serialUpdate();
+    motorsUpdate();
+    motionUpdate();
+    ledUpdate();
 }

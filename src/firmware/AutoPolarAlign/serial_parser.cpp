@@ -1,0 +1,344 @@
+#include "serial_parser.h"
+#include "config.h"
+#include "eeprom_config.h"
+#include "motors.h"
+#include "motion_tracker.h"
+#include "led_fsm.h"
+#include <Arduino.h>
+#include <stdlib.h>
+#include <string.h>
+
+static char   sBuf[SERIAL_BUF_SIZE];
+static uint8_t sBufLen = 0;
+
+// ── Tokeniser ─────────────────────────────────────────────────────────────────
+#define MAX_TOKENS 8
+static char*  tokens[MAX_TOKENS];
+static uint8_t tokenCount;
+
+static void tokenise(char* buf) {
+    tokenCount = 0;
+    char* p = buf;
+    while (*p && tokenCount < MAX_TOKENS) {
+        while (*p == ' ') p++;
+        if (!*p) break;
+        tokens[tokenCount++] = p;
+        while (*p && *p != ' ') p++;
+        if (*p) *p++ = '\0';
+    }
+}
+
+static bool tokenIs(uint8_t idx, const char* s) {
+    return idx < tokenCount && strcasecmp(tokens[idx], s) == 0;
+}
+
+static long tokenLong(uint8_t idx, long def = 0) {
+    if (idx >= tokenCount) return def;
+    return atol(tokens[idx]);
+}
+
+static float tokenFloat(uint8_t idx, float def = 0.0f) {
+    if (idx >= tokenCount) return def;
+    return (float)atof(tokens[idx]);
+}
+
+// ── Response helpers ──────────────────────────────────────────────────────────
+static void replyOK()               { Serial.println(F("OK")); }
+static void replyErr(const __FlashStringHelper* msg) {
+    Serial.print(F("ERROR:"));
+    Serial.println(msg);
+    ledSetState(LED_ERROR);
+}
+static void replyACK() {
+    Serial.println(F("ACK"));
+    ledSetState(LED_ACK);
+}
+
+// ── Axis name helper ──────────────────────────────────────────────────────────
+static int8_t parseAxis(uint8_t idx) {
+    if (idx >= tokenCount) return -1;
+    if (tokenIs(idx, "X"))   return AXIS_X;
+    if (tokenIs(idx, "Y"))   return AXIS_Y;
+    if (tokenIs(idx, "Z"))   return AXIS_Z;
+    return -1;
+}
+
+// ── Command handlers ──────────────────────────────────────────────────────────
+
+static void handleIdentify() {
+    Serial.println(F(FW_NAME ":" FW_VERSION));
+}
+
+static void handleStatus() {
+    Serial.print(motionIsActive() ? F("MOVING") : F("IDLE"));
+    Serial.print(F("|X:")); Serial.print(motorsGetPos(AXIS_X));
+    Serial.print(F("|Y:")); Serial.print(motorsGetPos(AXIS_Y));
+    Serial.print(F("|Z:")); Serial.print(motorsGetPos(AXIS_Z));
+    Serial.print(F("|AZ:"));  Serial.print(motorsGetAzPos());
+    Serial.print(F("|ALT:")); Serial.println(motorsGetPos(AXIS_Z));
+}
+
+static void handleGetPos() {
+    // GET POS [X|Y|Z|AZ|ALT]
+    if (tokenCount >= 3) {
+        if      (tokenIs(2, "X"))   { Serial.print(F("X:"));   Serial.println(motorsGetPos(AXIS_X)); }
+        else if (tokenIs(2, "Y"))   { Serial.print(F("Y:"));   Serial.println(motorsGetPos(AXIS_Y)); }
+        else if (tokenIs(2, "Z"))   { Serial.print(F("Z:"));   Serial.println(motorsGetPos(AXIS_Z)); }
+        else if (tokenIs(2, "AZ"))  { Serial.print(F("AZ:"));  Serial.println(motorsGetAzPos()); }
+        else if (tokenIs(2, "ALT")) { Serial.print(F("ALT:")); Serial.println(motorsGetPos(AXIS_Z)); }
+        else replyErr(F("ARGS"));
+    } else {
+        Serial.print(F("X:"));   Serial.print(motorsGetPos(AXIS_X));
+        Serial.print(F("|Y:")); Serial.print(motorsGetPos(AXIS_Y));
+        Serial.print(F("|Z:")); Serial.print(motorsGetPos(AXIS_Z));
+        Serial.print(F("|AZ:"));  Serial.print(motorsGetAzPos());
+        Serial.print(F("|ALT:")); Serial.println(motorsGetPos(AXIS_Z));
+    }
+}
+
+static void handleStop() {
+    motionStop();
+    replyOK();
+    ledSetState(LED_IDLE);
+}
+
+static void handleReset() {
+    motorsResetPositions();
+    replyOK();
+}
+
+static void handleRelease() {
+    motorsRelease();
+    replyOK();
+}
+
+static void handleGetConfig() {
+    Serial.print(F("MICROSTEP_CFG:")); Serial.print(gConfig.microstep_cfg);
+    Serial.print(F("|SPEED_X:"));      Serial.print(gConfig.speed[AXIS_X]);
+    Serial.print(F("|SPEED_Y:"));      Serial.print(gConfig.speed[AXIS_Y]);
+    Serial.print(F("|SPEED_Z:"));      Serial.print(gConfig.speed[AXIS_Z]);
+    Serial.print(F("|ACCEL_X:"));      Serial.print(gConfig.accel[AXIS_X]);
+    Serial.print(F("|ACCEL_Y:"));      Serial.print(gConfig.accel[AXIS_Y]);
+    Serial.print(F("|ACCEL_Z:"));      Serial.print(gConfig.accel[AXIS_Z]);
+    Serial.print(F("|AZ_MAP:"));
+        Serial.print(gConfig.az_map_x > 0 ? "+1" : "-1");
+        Serial.print(',');
+        Serial.print(gConfig.az_map_y > 0 ? "+1" : "-1");
+    Serial.print(F("|BACKLASH_X:"));       Serial.print(gConfig.backlash[AXIS_X]);
+    Serial.print(F("|BACKLASH_Y:"));       Serial.print(gConfig.backlash[AXIS_Y]);
+    Serial.print(F("|BACKLASH_Z:"));       Serial.print(gConfig.backlash[AXIS_Z]);
+    Serial.print(F("|BACKLASH_SPEED_X:")); Serial.print(gConfig.backlash_speed[AXIS_X]);
+    Serial.print(F("|BACKLASH_SPEED_Y:")); Serial.print(gConfig.backlash_speed[AXIS_Y]);
+    Serial.print(F("|BACKLASH_SPEED_Z:")); Serial.print(gConfig.backlash_speed[AXIS_Z]);
+    Serial.print(F("|LED:"));             Serial.println(gConfig.led_enabled ? F("ON") : F("OFF"));
+}
+
+static void handleGetBacklash() {
+    Serial.print(F("X:")); Serial.print(gConfig.backlash[AXIS_X]);
+    Serial.print(F("|Y:")); Serial.print(gConfig.backlash[AXIS_Y]);
+    Serial.print(F("|Z:")); Serial.println(gConfig.backlash[AXIS_Z]);
+}
+
+// ── SET handlers ──────────────────────────────────────────────────────────────
+
+static void handleSetSpeed() {
+    // SET SPEED X/Y/Z <val>
+    int8_t ax = parseAxis(2);
+    if (ax < 0 || tokenCount < 4) { replyErr(F("ARGS")); return; }
+    gConfig.speed[ax] = tokenFloat(3);
+    motorsApplyConfig(ax);
+    configSave();
+    replyOK();
+}
+
+static void handleSetAccel() {
+    int8_t ax = parseAxis(2);
+    if (ax < 0 || tokenCount < 4) { replyErr(F("ARGS")); return; }
+    gConfig.accel[ax] = tokenFloat(3);
+    motorsApplyConfig(ax);
+    configSave();
+    replyOK();
+}
+
+static void handleSetMicrostep() {
+    if (tokenCount < 3) { replyErr(F("ARGS")); return; }
+    gConfig.microstep_cfg = (uint16_t)tokenLong(2);
+    configSave();
+    replyOK();
+}
+
+static void handleSetAzMap() {
+    // SET AZ_MAP +1/-1 +1/-1
+    if (tokenCount < 4) { replyErr(F("ARGS")); return; }
+    gConfig.az_map_x = (int8_t)tokenLong(2);
+    gConfig.az_map_y = (int8_t)tokenLong(3);
+    configSave();
+    replyOK();
+}
+
+static void handleSetBacklash() {
+    // SET BACKLASH X/Y/Z <steps>
+    int8_t ax = parseAxis(2);
+    if (ax < 0 || tokenCount < 4) { replyErr(F("ARGS")); return; }
+    gConfig.backlash[ax] = (int16_t)tokenLong(3);
+    configSave();
+    replyOK();
+}
+
+static void handleSetBacklashSpeed() {
+    // SET BACKLASH_SPEED X/Y/Z <steps/s>
+    int8_t ax = parseAxis(2);
+    if (ax < 0 || tokenCount < 4) { replyErr(F("ARGS")); return; }
+    gConfig.backlash_speed[ax] = tokenFloat(3);
+    configSave();
+    replyOK();
+}
+
+static void handleSetLed() {
+    if (tokenCount < 3) { replyErr(F("ARGS")); return; }
+    gConfig.led_enabled = tokenIs(2, "ON");
+    configSave();
+    replyOK();
+}
+
+// ── Motion handlers ───────────────────────────────────────────────────────────
+
+static void handleMoveAz() {
+    // MOVE AZ <steps> [ALT <steps>]
+    if (tokenCount < 3) { replyErr(F("ARGS")); return; }
+    if (motionIsActive()) { replyErr(F("BUSY")); return; }
+
+    long azSteps  = tokenLong(2);
+    bool hasAlt   = tokenCount >= 5 && tokenIs(3, "ALT");
+    long altSteps = hasAlt ? tokenLong(4) : 0;
+
+    motorsEnable();
+    motorsMove(AXIS_X, azSteps * gConfig.az_map_x);
+    motorsMove(AXIS_Y, azSteps * gConfig.az_map_y);
+    if (hasAlt) motorsMove(AXIS_Z, altSteps);
+
+    uint8_t mask = 0b011;
+    if (hasAlt) mask |= 0b100;
+    motionStart(mask, hasAlt ? "AZ,ALT" : "AZ");
+    ledSetState(LED_MOVING);
+    replyACK();
+}
+
+static void handleMoveAlt() {
+    if (tokenCount < 3) { replyErr(F("ARGS")); return; }
+    if (motionIsActive()) { replyErr(F("BUSY")); return; }
+
+    motorsEnable();
+    motorsMove(AXIS_Z, tokenLong(2));
+    motionStart(0b100, "ALT");
+    ledSetState(LED_MOVING);
+    replyACK();
+}
+
+static void handleMoveToAz() {
+    if (tokenCount < 3) { replyErr(F("ARGS")); return; }
+    if (motionIsActive()) { replyErr(F("BUSY")); return; }
+
+    long target = tokenLong(2);
+    long deltaX = target * gConfig.az_map_x - motorsGetPos(AXIS_X);
+    long deltaY = target * gConfig.az_map_y - motorsGetPos(AXIS_Y);
+
+    motorsEnable();
+    motorsMove(AXIS_X, deltaX);
+    motorsMove(AXIS_Y, deltaY);
+    motionStart(0b011, "AZ");
+    ledSetState(LED_MOVING);
+    replyACK();
+}
+
+static void handleMoveToAlt() {
+    if (tokenCount < 3) { replyErr(F("ARGS")); return; }
+    if (motionIsActive()) { replyErr(F("BUSY")); return; }
+
+    long delta = tokenLong(2) - motorsGetPos(AXIS_Z);
+    motorsEnable();
+    motorsMove(AXIS_Z, delta);
+    motionStart(0b100, "ALT");
+    ledSetState(LED_MOVING);
+    replyACK();
+}
+
+static void handleJog() {
+    // JOG X/Y/Z <steps>
+    int8_t ax = parseAxis(1);
+    if (ax < 0 || tokenCount < 3) { replyErr(F("ARGS")); return; }
+    if (motionIsActive()) { replyErr(F("BUSY")); return; }
+
+    motorsEnable();
+    motorsMove(ax, tokenLong(2));
+    motionStart(1 << ax, tokens[1]);
+    ledSetState(LED_MOVING);
+    replyACK();
+}
+
+static void handleMoveTo() {
+    // MOVETO X/Y/Z <pos>
+    int8_t ax = parseAxis(1);
+    if (ax < 0 || tokenCount < 3) { replyErr(F("ARGS")); return; }
+    if (motionIsActive()) { replyErr(F("BUSY")); return; }
+
+    long delta = tokenLong(2) - motorsGetPos(ax);
+    motorsEnable();
+    motorsMove(ax, delta);
+    motionStart(1 << ax, tokens[1]);
+    ledSetState(LED_MOVING);
+    replyACK();
+}
+
+// ── Dispatch ──────────────────────────────────────────────────────────────────
+
+void serialDispatch(char* buf, uint8_t len) {
+    tokenise(buf);
+    if (tokenCount == 0) return;
+
+    ledSetState(LED_IDLE); // clear error state on any valid input attempt
+
+    if      (tokenIs(0, "IDENTIFY"))                      handleIdentify();
+    else if (tokenIs(0, "STATUS"))                        handleStatus();
+    else if (tokenIs(0, "STOP"))                          handleStop();
+    else if (tokenIs(0, "RESET"))                         handleReset();
+    else if (tokenIs(0, "RELEASE"))                       handleRelease();
+    else if (tokenIs(0, "GET")  && tokenIs(1, "POS"))     handleGetPos();
+    else if (tokenIs(0, "GET")  && tokenIs(1, "CONFIG"))  handleGetConfig();
+    else if (tokenIs(0, "GET")  && tokenIs(1, "BACKLASH"))handleGetBacklash();
+    else if (tokenIs(0, "MOVE") && tokenIs(1, "AZ"))      handleMoveAz();
+    else if (tokenIs(0, "MOVE") && tokenIs(1, "ALT"))     handleMoveAlt();
+    else if (tokenIs(0, "MOVETO") && tokenIs(1, "AZ"))    handleMoveToAz();
+    else if (tokenIs(0, "MOVETO") && tokenIs(1, "ALT"))   handleMoveToAlt();
+    else if (tokenIs(0, "MOVETO"))                        handleMoveTo();
+    else if (tokenIs(0, "JOG"))                           handleJog();
+    else if (tokenIs(0, "SET") && tokenIs(1, "SPEED"))         handleSetSpeed();
+    else if (tokenIs(0, "SET") && tokenIs(1, "ACCEL"))         handleSetAccel();
+    else if (tokenIs(0, "SET") && tokenIs(1, "MICROSTEP_CFG")) handleSetMicrostep();
+    else if (tokenIs(0, "SET") && tokenIs(1, "AZ_MAP"))        handleSetAzMap();
+    else if (tokenIs(0, "SET") && tokenIs(1, "BACKLASH_SPEED"))handleSetBacklashSpeed();
+    else if (tokenIs(0, "SET") && tokenIs(1, "BACKLASH"))      handleSetBacklash();
+    else if (tokenIs(0, "SET") && tokenIs(1, "LED"))           handleSetLed();
+    else replyErr(F("UNKNOWN"));
+}
+
+// ── Serial update (called every loop) ────────────────────────────────────────
+
+void serialUpdate() {
+    while (Serial.available()) {
+        char c = Serial.read();
+        if (c == '\r') continue;
+        if (c == '\n') {
+            sBuf[sBufLen] = '\0';
+            if (sBufLen > 0) serialDispatch(sBuf, sBufLen);
+            sBufLen = 0;
+            return;
+        }
+        if (sBufLen >= SERIAL_BUF_SIZE - 1) {
+            replyErr(F("OVERFLOW"));
+            sBufLen = 0;
+            return;
+        }
+        sBuf[sBufLen++] = c;
+    }
+}
