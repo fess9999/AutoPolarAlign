@@ -1,12 +1,13 @@
 #pragma once
 
 // ── Pin map (CNC Shield V4 on Arduino Nano) ──────────────────────────────────
-#define PIN_X_STEP   2
-#define PIN_X_DIR    5
-#define PIN_Y_STEP   3
-#define PIN_Y_DIR    6
-#define PIN_Z_STEP   4
-#define PIN_Z_DIR    7
+// Note: this shield variant has STEP on D5/D6/D7 and DIR on D2/D3/D4
+#define PIN_X_STEP   5
+#define PIN_X_DIR    2
+#define PIN_Y_STEP   6
+#define PIN_Y_DIR    3
+#define PIN_Z_STEP   7
+#define PIN_Z_DIR    4
 #define PIN_ENABLE   8   // Active LOW — shared across all DRV8825s
 #define PIN_LED     13   // A-axis DIR pin repurposed (A slot empty)
 
