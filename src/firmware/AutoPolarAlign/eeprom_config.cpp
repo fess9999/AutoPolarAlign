@@ -1,5 +1,6 @@
 #include "eeprom_config.h"
 #include "config.h"
+#include <Arduino.h>
 #include <EEPROM.h>
 
 FirmwareConfig gConfig;
