@@ -34,7 +34,7 @@
 #define DEFAULT_ACCEL          100.0f   // steps/sec²
 #define DEFAULT_BACKLASH_SPEED 400.0f   // steps/sec during backlash injection
 #define DEFAULT_BACKLASH       0        // steps (0 = disabled)
-#define DEFAULT_MICROSTEP_CFG  16
+#define DEFAULT_MICROSTEP_CFG  8    // TMC2208 standalone with MS1=MS2=LOW = 1/8
 #define DEFAULT_AZ_MAP_X       (+1)
 #define DEFAULT_AZ_MAP_Y       (-1)
 #define DEFAULT_LED_ENABLED    true
