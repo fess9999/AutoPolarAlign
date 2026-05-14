@@ -1,6 +1,7 @@
 using System.ComponentModel.Composition;
 using System.Windows;
 using System.Windows.Media;
+using AutoPolarAlign.NinaPlugin.Dockable;
 using AutoPolarAlign.NinaPlugin.Sequencer;
 using NINA.Plugin.Interfaces;
 using NINA.Plugin.ManifestDefinition;
@@ -26,40 +27,40 @@ public class Plugin : IPluginManifest
     public IPluginInstallerDetails Installer    => null!;
     public IPluginDescription      Descriptions => null!;
 
-    // Resource key used in ExportMetadata("Icon", ...) on the sequence item.
+    // Resource key referenced by ExportMetadata("Icon") on the sequence item.
     public const string IconKey = "AutoPolarAlignIconGeometry";
+
+    // Polar-scope reticle path (20×20 grid, EvenOdd):
+    //   outer ring  = polar scope circular frame
+    //   north arrow = align to celestial north pole
+    public const string IconPathData =
+        "M 10,1.5 A 8.5,8.5 0 0,1 18.5,10 A 8.5,8.5 0 0,1 10,18.5 " +
+        "A 8.5,8.5 0 0,1 1.5,10 A 8.5,8.5 0 0,1 10,1.5 Z " +
+        "M 10,3.5 A 6.5,6.5 0 0,0 3.5,10 A 6.5,6.5 0 0,0 10,16.5 " +
+        "A 6.5,6.5 0 0,0 16.5,10 A 6.5,6.5 0 0,0 10,3.5 Z " +
+        "M 10,4.5 L 13,9.5 L 7,9.5 Z " +
+        "M 8.5,9.5 L 11.5,9.5 L 11.5,15.5 L 8.5,15.5 Z";
 
     public Task Initialize()
     {
-        // Polar-scope reticle icon (20×20 grid, EvenOdd fill):
-        //   • Outer ring  = polar scope circular frame
-        //   • North arrow = align to north / celestial pole
-        //
-        // EvenOdd rule creates the ring from two concentric circles,
-        // then the arrow (triangle + rectangle) renders inside the inner hole.
-        const string pathData =
-            // Ring: outer circle (r=8.5)
-            "M 10,1.5 A 8.5,8.5 0 0,1 18.5,10 A 8.5,8.5 0 0,1 10,18.5 " +
-            "A 8.5,8.5 0 0,1 1.5,10 A 8.5,8.5 0 0,1 10,1.5 Z " +
-            // Ring: inner circle (r=6.5) — toggles the fill, producing a ring
-            "M 10,3.5 A 6.5,6.5 0 0,0 3.5,10 A 6.5,6.5 0 0,0 10,16.5 " +
-            "A 6.5,6.5 0 0,0 16.5,10 A 6.5,6.5 0 0,0 10,3.5 Z " +
-            // North arrow: triangle head (apex at top, base at y=9.5)
-            "M 10,4.5 L 13,9.5 L 7,9.5 Z " +
-            // North arrow: rectangle body (downward stem)
-            "M 8.5,9.5 L 11.5,9.5 L 11.5,15.5 L 8.5,15.5 Z";
-
-        var geom = PathGeometry.CreateFromGeometry(Geometry.Parse(pathData));
+        var geom = PathGeometry.CreateFromGeometry(Geometry.Parse(IconPathData));
         geom.FillRule = FillRule.EvenOdd;
         geom.Freeze();
         Application.Current.Resources[IconKey] = geom;
 
-        // DataTemplate linking AutoPolarAlignSequenceItem → its inline editor view.
-        var template = new DataTemplate(typeof(AutoPolarAlignSequenceItem))
+        // DataTemplate: AutoPolarAlignVM → AutoPolarAlignView (dockable panel content)
+        var dockableTemplate = new DataTemplate(typeof(AutoPolarAlignVM))
+        {
+            VisualTree = new FrameworkElementFactory(typeof(AutoPolarAlignView))
+        };
+        Application.Current.Resources[typeof(AutoPolarAlignVM)] = dockableTemplate;
+
+        // DataTemplate: AutoPolarAlignSequenceItem → inline sequence editor view
+        var seqTemplate = new DataTemplate(typeof(AutoPolarAlignSequenceItem))
         {
             VisualTree = new FrameworkElementFactory(typeof(AutoPolarAlignSequenceItemView))
         };
-        Application.Current.Resources[typeof(AutoPolarAlignSequenceItem)] = template;
+        Application.Current.Resources[typeof(AutoPolarAlignSequenceItem)] = seqTemplate;
 
         return Task.CompletedTask;
     }
