@@ -15,6 +15,24 @@ public sealed class TpaaStartRequest
 
     [JsonPropertyName("Binning")]
     public int Binning { get; init; }
+
+    [JsonPropertyName("AzDegrees")]
+    public int AzDegrees { get; init; }
+
+    [JsonPropertyName("AzMinutes")]
+    public int AzMinutes { get; init; } = 0;
+
+    [JsonPropertyName("AzSeconds")]
+    public double AzSeconds { get; init; } = 0;
+
+    [JsonPropertyName("AltDegrees")]
+    public int AltDegrees { get; init; }
+
+    [JsonPropertyName("AltMinutes")]
+    public int AltMinutes { get; init; } = 0;
+
+    [JsonPropertyName("AltSeconds")]
+    public double AltSeconds { get; init; } = 0;
 }
 
 public sealed class TpaaStopRequest
