@@ -1,0 +1,51 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <AssemblyName>AutoPolarAlign.NinaPlugin</AssemblyName>
+    <RootNamespace>AutoPolarAlign.NinaPlugin</RootNamespace>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <NINARoot>C:\Program Files\N.I.N.A. - Nighttime Imaging 'N' Astronomy</NINARoot>
+    <NINAPluginOut>$(LocalAppData)\NINA\Plugins\3.0.0\AutoPolarAlign</NINAPluginOut>
+  </PropertyGroup>
+
+  <!-- NINA SDK references — Private=false so they are NOT copied to output (NINA supplies them at runtime) -->
+  <ItemGroup>
+    <Reference Include="NINA.Core">
+      <HintPath>$(NINARoot)\NINA.Core.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="NINA.WPF.Base">
+      <HintPath>$(NINARoot)\NINA.WPF.Base.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="NINA.Plugin">
+      <HintPath>$(NINARoot)\NINA.Plugin.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="NINA.Equipment">
+      <HintPath>$(NINARoot)\NINA.Equipment.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="System.ComponentModel.Composition">
+      <HintPath>$(NINARoot)\System.ComponentModel.Composition.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="System.IO.Ports" Version="8.*" />
+    <PackageReference Include="System.Text.Json" Version="8.*" />
+  </ItemGroup>
+
+  <!-- Copy plugin DLL to NINA plugins folder after build -->
+  <Target Name="DeployPlugin" AfterTargets="Build">
+    <MakeDir Directories="$(NINAPluginOut)" />
+    <Copy SourceFiles="$(OutputPath)$(AssemblyName).dll"
+          DestinationFolder="$(NINAPluginOut)"
+          OverwriteReadOnlyFiles="true" />
+    <Message Text="Plugin deployed to $(NINAPluginOut)" Importance="high" />
+  </Target>
+</Project>
