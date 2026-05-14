@@ -2,7 +2,7 @@ using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.ComponentModel.Composition;
 using System.IO.Ports;
-using System.Runtime.CompilerServices;
+using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
 using AutoPolarAlign.NinaPlugin.Alignment;
@@ -17,100 +17,111 @@ namespace AutoPolarAlign.NinaPlugin.Dockable;
 [Export(typeof(NINA.Equipment.Interfaces.ViewModel.IDockableVM))]
 public sealed class AutoPolarAlignVM : DockableVM
 {
-    // ── Sub-systems ───────────────────────────────────────────────────────────
-    public PluginSettings Settings { get; } = PluginSettings.Load();
     private readonly ApaSerial     _serial = new();
-    private TpaaWsClient? _tpaa;
-    private AlignmentLoop? _loop;
+    private TpaaWsClient?          _tpaa;
+    private AlignmentLoop?         _loop;
     private CancellationTokenSource? _loopCts;
-    private CancellationTokenSource  _connectionCts = new();
+    private readonly CancellationTokenSource _connectionCts = new();
 
-    // ── Observable state ──────────────────────────────────────────────────────
+    public PluginSettings Settings { get; } = PluginSettings.Load();
+
+    // ── Connection state ──────────────────────────────────────────────────────
+
     private bool _isConnected;
-    public bool IsConnected
-    {
-        get => _isConnected;
-        set { _isConnected = value; RaisePropertyChanged(); }
-    }
+    public bool IsConnected { get => _isConnected; set { _isConnected = value; RaisePropertyChanged(); } }
 
     private string _connectionStatus = "Disconnected";
-    public string ConnectionStatus
-    {
-        get => _connectionStatus;
-        set { _connectionStatus = value; RaisePropertyChanged(); }
-    }
+    public string ConnectionStatus { get => _connectionStatus; set { _connectionStatus = value; RaisePropertyChanged(); } }
+
+    // ── Alignment state ───────────────────────────────────────────────────────
 
     private string _statusText = "Waiting for connection…";
-    public string StatusText
-    {
-        get => _statusText;
-        set { _statusText = value; RaisePropertyChanged(); }
-    }
+    public string StatusText { get => _statusText; set { _statusText = value; RaisePropertyChanged(); } }
 
     private bool _isRunning;
-    public bool IsRunning
-    {
-        get => _isRunning;
-        set { _isRunning = value; RaisePropertyChanged(); }
-    }
+    public bool IsRunning { get => _isRunning; set { _isRunning = value; RaisePropertyChanged(); } }
 
     private int _currentIteration;
-    public int CurrentIteration
-    {
-        get => _currentIteration;
-        set { _currentIteration = value; RaisePropertyChanged(); }
-    }
+    public int CurrentIteration { get => _currentIteration; set { _currentIteration = value; RaisePropertyChanged(); } }
 
-    private double _azError;
-    public double AzError
-    {
-        get => _azError;
-        set { _azError = value; RaisePropertyChanged(); }
-    }
+    private double _azError, _altError, _totalError;
+    public double AzError    { get => _azError;    set { _azError    = value; RaisePropertyChanged(); } }
+    public double AltError   { get => _altError;   set { _altError   = value; RaisePropertyChanged(); } }
+    public double TotalError { get => _totalError; set { _totalError = value; RaisePropertyChanged(); } }
 
-    private double _altError;
-    public double AltError
-    {
-        get => _altError;
-        set { _altError = value; RaisePropertyChanged(); }
-    }
-
-    private double _totalError;
-    public double TotalError
-    {
-        get => _totalError;
-        set { _totalError = value; RaisePropertyChanged(); }
-    }
-
-    private string _coeffAzText = "learning…";
-    public string CoeffAzText
-    {
-        get => _coeffAzText;
-        set { _coeffAzText = value; RaisePropertyChanged(); }
-    }
-
+    private string _coeffAzText  = "learning…";
     private string _coeffAltText = "learning…";
-    public string CoeffAltText
-    {
-        get => _coeffAltText;
-        set { _coeffAltText = value; RaisePropertyChanged(); }
-    }
+    public string CoeffAzText  { get => _coeffAzText;  set { _coeffAzText  = value; RaisePropertyChanged(); } }
+    public string CoeffAltText { get => _coeffAltText; set { _coeffAltText = value; RaisePropertyChanged(); } }
 
-    public ObservableCollection<string> IterationLog   { get; } = new();
+    // ── Firmware config (loaded from GET CONFIG on connect) ───────────────────
+
+    private int _fwSpeedX = 200, _fwSpeedY = 200, _fwSpeedZ = 200;
+    private int _fwBacklashX, _fwBacklashY, _fwBacklashZ;
+    private int _fwAzMapX = 1, _fwAzMapY = -1;
+    private int _fwMicrostep = 8;
+
+    public int FwSpeedX    { get => _fwSpeedX;    set { _fwSpeedX    = value; RaisePropertyChanged(); } }
+    public int FwSpeedY    { get => _fwSpeedY;    set { _fwSpeedY    = value; RaisePropertyChanged(); } }
+    public int FwSpeedZ    { get => _fwSpeedZ;    set { _fwSpeedZ    = value; RaisePropertyChanged(); } }
+    public int FwBacklashX { get => _fwBacklashX; set { _fwBacklashX = value; RaisePropertyChanged(); } }
+    public int FwBacklashY { get => _fwBacklashY; set { _fwBacklashY = value; RaisePropertyChanged(); } }
+    public int FwBacklashZ { get => _fwBacklashZ; set { _fwBacklashZ = value; RaisePropertyChanged(); } }
+    public int FwAzMapX    { get => _fwAzMapX;    set { _fwAzMapX    = value; RaisePropertyChanged(); } }
+    public int FwAzMapY    { get => _fwAzMapY;    set { _fwAzMapY    = value; RaisePropertyChanged(); } }
+    public int FwMicrostep { get => _fwMicrostep; set { _fwMicrostep = value; RaisePropertyChanged(); } }
+
+    public int[] MicrostepOptions { get; } = { 1, 2, 4, 8, 16, 32 };
+    public int[] AzMapOptions     { get; } = { 1, -1 };
+
+    // ── Motor positions ───────────────────────────────────────────────────────
+
+    private long _posX, _posY, _posZ;
+    public long PositionX { get => _posX; set { _posX = value; RaisePropertyChanged(); } }
+    public long PositionY { get => _posY; set { _posY = value; RaisePropertyChanged(); } }
+    public long PositionZ { get => _posZ; set { _posZ = value; RaisePropertyChanged(); } }
+
+    private string _targetX = "0", _targetY = "0", _targetZ = "0";
+    public string TargetX { get => _targetX; set { _targetX = value; RaisePropertyChanged(); } }
+    public string TargetY { get => _targetY; set { _targetY = value; RaisePropertyChanged(); } }
+    public string TargetZ { get => _targetZ; set { _targetZ = value; RaisePropertyChanged(); } }
+
+    // ── Collections ───────────────────────────────────────────────────────────
+
+    public ObservableCollection<string> Log           { get; } = new();
     public ObservableCollection<string> AvailablePorts { get; } = new();
 
     // ── Commands ──────────────────────────────────────────────────────────────
-    public ICommand StartCommand        { get; }
-    public ICommand StopCommand         { get; }
-    public ICommand RefreshPortsCommand { get; }
-    public ICommand JogXPlusCommand     { get; }
-    public ICommand JogXMinusCommand    { get; }
-    public ICommand JogYPlusCommand     { get; }
-    public ICommand JogYMinusCommand    { get; }
-    public ICommand JogZPlusCommand     { get; }
-    public ICommand JogZMinusCommand    { get; }
-    public ICommand SaveConfigCommand   { get; }
-    public ICommand SaveSettingsCommand { get; }
+
+    public ICommand StartCommand              { get; }
+    public ICommand StopCommand               { get; }
+    public ICommand RefreshPortsCommand       { get; }
+    public ICommand RefreshPositionsCommand   { get; }
+    public ICommand MoveToXCommand            { get; }
+    public ICommand MoveToYCommand            { get; }
+    public ICommand MoveToZCommand            { get; }
+    public ICommand ApplyFirmwareCommand      { get; }
+    public ICommand SaveSettingsCommand       { get; }
+
+    // Jog: 3 speeds × 2 directions × 3 axes = 18 commands
+    public ICommand JogX_FwdFast  { get; }
+    public ICommand JogX_FwdMid   { get; }
+    public ICommand JogX_FwdSlow  { get; }
+    public ICommand JogX_RevFast  { get; }
+    public ICommand JogX_RevMid   { get; }
+    public ICommand JogX_RevSlow  { get; }
+    public ICommand JogY_FwdFast  { get; }
+    public ICommand JogY_FwdMid   { get; }
+    public ICommand JogY_FwdSlow  { get; }
+    public ICommand JogY_RevFast  { get; }
+    public ICommand JogY_RevMid   { get; }
+    public ICommand JogY_RevSlow  { get; }
+    public ICommand JogZ_FwdFast  { get; }
+    public ICommand JogZ_FwdMid   { get; }
+    public ICommand JogZ_FwdSlow  { get; }
+    public ICommand JogZ_RevFast  { get; }
+    public ICommand JogZ_RevMid   { get; }
+    public ICommand JogZ_RevSlow  { get; }
 
     [ImportingConstructor]
     public AutoPolarAlignVM(IProfileService profileService) : base(profileService)
@@ -118,32 +129,47 @@ public sealed class AutoPolarAlignVM : DockableVM
         Title = "Auto Polar Align";
 
         var pg = PathGeometry.CreateFromGeometry(Geometry.Parse(Plugin.IconPathData));
-        pg.FillRule = FillRule.EvenOdd;
-        pg.Freeze();
-        var gg = new GeometryGroup();
-        gg.Children.Add(pg);
-        gg.Freeze();
+        pg.FillRule = FillRule.EvenOdd; pg.Freeze();
+        var gg = new GeometryGroup(); gg.Children.Add(pg); gg.Freeze();
         ImageGeometry = gg;
 
-        StartCommand        = new AsyncRelayCommand(StartLoopAsync, () => IsConnected && !IsRunning);
-        StopCommand         = new RelayCommand(StopLoop,            () => IsRunning);
-        RefreshPortsCommand = new RelayCommand(RefreshPorts);
+        // ── Commands ──
+        StartCommand            = new AsyncRelayCommand(StartLoopAsync,   () => IsConnected && !IsRunning);
+        StopCommand             = new RelayCommand(StopLoop,              () => IsRunning);
+        RefreshPortsCommand     = new RelayCommand(RefreshPorts);
+        RefreshPositionsCommand = new AsyncRelayCommand(RefreshPositionsAsync, () => IsConnected);
+        MoveToXCommand          = new AsyncRelayCommand(() => MoveToAsync("X", TargetX), () => IsConnected);
+        MoveToYCommand          = new AsyncRelayCommand(() => MoveToAsync("Y", TargetY), () => IsConnected);
+        MoveToZCommand          = new AsyncRelayCommand(() => MoveToAsync("Z", TargetZ), () => IsConnected);
+        ApplyFirmwareCommand    = new AsyncRelayCommand(ApplyFirmwareAsync,  () => IsConnected);
+        SaveSettingsCommand     = new RelayCommand(Settings.Save);
 
-        JogXPlusCommand   = new AsyncRelayCommand(() => JogAsync("X", +1));
-        JogXMinusCommand  = new AsyncRelayCommand(() => JogAsync("X", -1));
-        JogYPlusCommand   = new AsyncRelayCommand(() => JogAsync("Y", +1));
-        JogYMinusCommand  = new AsyncRelayCommand(() => JogAsync("Y", -1));
-        JogZPlusCommand   = new AsyncRelayCommand(() => JogAsync("Z", +1));
-        JogZMinusCommand  = new AsyncRelayCommand(() => JogAsync("Z", -1));
-        SaveConfigCommand   = new AsyncRelayCommand(SaveArduinoConfigAsync);
-        SaveSettingsCommand = new RelayCommand(Settings.Save);
+        // Jog commands — speed factor: 1.0 = full ProbeSteps, 0.5 = half, 0.25 = quarter
+        JogX_FwdFast = new AsyncRelayCommand(() => JogAsync("X", +1, 1.00), () => IsConnected);
+        JogX_FwdMid  = new AsyncRelayCommand(() => JogAsync("X", +1, 0.50), () => IsConnected);
+        JogX_FwdSlow = new AsyncRelayCommand(() => JogAsync("X", +1, 0.25), () => IsConnected);
+        JogX_RevFast = new AsyncRelayCommand(() => JogAsync("X", -1, 1.00), () => IsConnected);
+        JogX_RevMid  = new AsyncRelayCommand(() => JogAsync("X", -1, 0.50), () => IsConnected);
+        JogX_RevSlow = new AsyncRelayCommand(() => JogAsync("X", -1, 0.25), () => IsConnected);
+        JogY_FwdFast = new AsyncRelayCommand(() => JogAsync("Y", +1, 1.00), () => IsConnected);
+        JogY_FwdMid  = new AsyncRelayCommand(() => JogAsync("Y", +1, 0.50), () => IsConnected);
+        JogY_FwdSlow = new AsyncRelayCommand(() => JogAsync("Y", +1, 0.25), () => IsConnected);
+        JogY_RevFast = new AsyncRelayCommand(() => JogAsync("Y", -1, 1.00), () => IsConnected);
+        JogY_RevMid  = new AsyncRelayCommand(() => JogAsync("Y", -1, 0.50), () => IsConnected);
+        JogY_RevSlow = new AsyncRelayCommand(() => JogAsync("Y", -1, 0.25), () => IsConnected);
+        JogZ_FwdFast = new AsyncRelayCommand(() => JogAsync("Z", +1, 1.00), () => IsConnected);
+        JogZ_FwdMid  = new AsyncRelayCommand(() => JogAsync("Z", +1, 0.50), () => IsConnected);
+        JogZ_FwdSlow = new AsyncRelayCommand(() => JogAsync("Z", +1, 0.25), () => IsConnected);
+        JogZ_RevFast = new AsyncRelayCommand(() => JogAsync("Z", -1, 1.00), () => IsConnected);
+        JogZ_RevMid  = new AsyncRelayCommand(() => JogAsync("Z", -1, 0.50), () => IsConnected);
+        JogZ_RevSlow = new AsyncRelayCommand(() => JogAsync("Z", -1, 0.25), () => IsConnected);
 
+        // ── Wire serial log to UI ──
+        _serial.Logged               += OnSerialLogged;
         _serial.UnexpectedDisconnect += OnUnexpectedDisconnect;
         Settings.PropertyChanged     += OnSettingsChanged;
 
         RefreshPorts();
-
-        // Auto-connect on startup.
         _ = ConnectionLoopAsync(_connectionCts.Token);
     }
 
@@ -153,20 +179,17 @@ public sealed class AutoPolarAlignVM : DockableVM
         foreach (var p in SerialPort.GetPortNames()) AvailablePorts.Add(p);
     }
 
+    private void OnSerialLogged(string msg)
+        => Application.Current.Dispatcher.InvokeAsync(() => Log.Add(msg));
+
     // ── Connection management ─────────────────────────────────────────────────
 
-    /// <summary>
-    /// Runs for the lifetime of the plugin: connects on startup, reconnects after drops.
-    /// Retries every 5 s until successful, then idles.
-    /// </summary>
     private async Task ConnectionLoopAsync(CancellationToken ct)
     {
         while (!ct.IsCancellationRequested)
         {
             if (!IsConnected && !string.IsNullOrWhiteSpace(Settings.ComPort))
-            {
                 await TryConnectAsync(ct);
-            }
             try { await Task.Delay(5000, ct); } catch (OperationCanceledException) { break; }
         }
     }
@@ -177,17 +200,16 @@ public sealed class AutoPolarAlignVM : DockableVM
         try
         {
             bool ok = await _serial.ConnectAsync(Settings.ComPort, ct);
-            if (!ok)
-            {
-                ConnectionStatus = "IDENTIFY failed";
-                return;
-            }
+            if (!ok) { ConnectionStatus = "IDENTIFY failed"; return; }
 
-            var cfg    = await _serial.QueryAsync("GET CONFIG", ct);
-            int azMapX = ParseAzMapX(cfg);
+            var cfg = await _serial.QueryAsync("GET CONFIG", ct);
+            ParseConfig(cfg);
+
+            var pos = await _serial.QueryAsync("GET POS", ct);
+            ParsePositions(pos);
 
             _tpaa = new TpaaWsClient(Settings);
-            _loop = new AlignmentLoop(_serial, _tpaa, Settings) { AzMapX = azMapX };
+            _loop = new AlignmentLoop(_serial, _tpaa, Settings) { AzMapX = FwAzMapX };
             _loop.IterationCompleted += OnIteration;
             _loop.LoopCompleted      += OnLoopCompleted;
             _loop.StatusChanged      += s => StatusText = s;
@@ -200,7 +222,7 @@ public sealed class AutoPolarAlignVM : DockableVM
         catch (Exception ex)
         {
             IsConnected      = false;
-            ConnectionStatus = $"Retrying…";
+            ConnectionStatus = "Retrying…";
             StatusText       = $"Connect error: {ex.Message}";
         }
     }
@@ -209,23 +231,21 @@ public sealed class AutoPolarAlignVM : DockableVM
     {
         IsConnected      = false;
         ConnectionStatus = "Disconnected — reconnecting…";
-        StatusText       = "Port closed unexpectedly. Will retry.";
-        _loop            = null;
+        StatusText       = "Port closed unexpectedly.";
+        _loop = null;
         _ = (_tpaa?.DisposeAsync());
-        _tpaa            = null;
-        // ConnectionLoopAsync is already running and will retry on the next 5 s tick.
+        _tpaa = null;
     }
 
     private void OnSettingsChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName != nameof(PluginSettings.ComPort)) return;
-        // Port changed by user — drop current connection and reconnect immediately.
         _serial.Disconnect();
         IsConnected      = false;
         ConnectionStatus = "Port changed — reconnecting…";
-        _loop            = null;
+        _loop = null;
         _ = (_tpaa?.DisposeAsync());
-        _tpaa            = null;
+        _tpaa = null;
         _ = TryConnectAsync(_connectionCts.Token);
     }
 
@@ -238,7 +258,7 @@ public sealed class AutoPolarAlignVM : DockableVM
         _loopCts         = new CancellationTokenSource();
         IsRunning        = true;
         CurrentIteration = 0;
-        IterationLog.Clear();
+        Log.Clear();
         CoeffAzText  = "learning…";
         CoeffAltText = "learning…";
 
@@ -256,26 +276,109 @@ public sealed class AutoPolarAlignVM : DockableVM
     {
         _loopCts?.Cancel();
         _ = _tpaa?.StopAsync();
-        _ = _serial.SendRawAsync("STOP");
+        _ = _serial.SendAsync("STOP");
     }
 
-    // ── Jog ───────────────────────────────────────────────────────────────────
+    // ── Jog & positions ───────────────────────────────────────────────────────
 
-    private async Task JogAsync(string axis, int sign)
+    private async Task JogAsync(string axis, int sign, double factor)
     {
         if (!IsConnected) return;
-        long steps = sign * Settings.ProbeSteps;
-        await _serial.SendRawAsync($"JOG {axis} {steps}");
+        var ct   = CancellationToken.None;
+        long steps = (long)(sign * Settings.ProbeSteps * factor);
+        await _serial.MoveAsync($"JOG {axis} {steps}", ct);
+        await RefreshPositionsAsync();
     }
 
-    private async Task SaveArduinoConfigAsync()
+    private async Task MoveToAsync(string axis, string targetStr)
     {
         if (!IsConnected) return;
-        await _serial.SendRawAsync("SET AZ_MAP +1 -1");
-        StatusText = "Config saved to Arduino.";
+        if (!long.TryParse(targetStr, out long pos)) return;
+        var ct = CancellationToken.None;
+        await _serial.MoveAsync($"MOVETO {axis} {pos}", ct);
+        await RefreshPositionsAsync();
     }
 
-    // ── Event handlers ────────────────────────────────────────────────────────
+    private async Task RefreshPositionsAsync()
+    {
+        if (!IsConnected) return;
+        var resp = await _serial.QueryAsync("GET POS", CancellationToken.None);
+        ParsePositions(resp);
+    }
+
+    // ── Firmware config ───────────────────────────────────────────────────────
+
+    private async Task ApplyFirmwareAsync()
+    {
+        if (!IsConnected) return;
+        var ct = CancellationToken.None;
+        await _serial.SendAsync($"SET SPEED X {FwSpeedX}",    ct);
+        await _serial.SendAsync($"SET SPEED Y {FwSpeedY}",    ct);
+        await _serial.SendAsync($"SET SPEED Z {FwSpeedZ}",    ct);
+        await _serial.SendAsync($"SET BACKLASH X {FwBacklashX}", ct);
+        await _serial.SendAsync($"SET BACKLASH Y {FwBacklashY}", ct);
+        await _serial.SendAsync($"SET BACKLASH Z {FwBacklashZ}", ct);
+        string mx = FwAzMapX > 0 ? "+1" : "-1";
+        string my = FwAzMapY > 0 ? "+1" : "-1";
+        await _serial.SendAsync($"SET AZ_MAP {mx} {my}", ct);
+        await _serial.SendAsync($"SET MICROSTEP_CFG {FwMicrostep}", ct);
+        if (_loop is not null) _loop.AzMapX = FwAzMapX;
+    }
+
+    // ── Parsing helpers ───────────────────────────────────────────────────────
+
+    private void ParseConfig(string cfg)
+    {
+        foreach (var part in cfg.Split('|'))
+        {
+            var kv = part.Split(':');
+            if (kv.Length < 2) continue;
+            var key = kv[0].Trim();
+            var val = kv[1].Trim();
+            switch (key)
+            {
+                case "SPEED_X": if (int.TryParse(val, out int sx)) FwSpeedX = sx; break;
+                case "SPEED_Y": if (int.TryParse(val, out int sy)) FwSpeedY = sy; break;
+                case "SPEED_Z": if (int.TryParse(val, out int sz)) FwSpeedZ = sz; break;
+                case "BACKLASH_X": if (int.TryParse(val, out int bx)) FwBacklashX = bx; break;
+                case "BACKLASH_Y": if (int.TryParse(val, out int by)) FwBacklashY = by; break;
+                case "BACKLASH_Z": if (int.TryParse(val, out int bz)) FwBacklashZ = bz; break;
+                case "MICROSTEP_CFG": if (int.TryParse(val, out int ms)) FwMicrostep = ms; break;
+                case "AZ_MAP":
+                    var parts = val.Split(',');
+                    if (parts.Length == 2)
+                    {
+                        FwAzMapX = parts[0].Trim().Contains('-') ? -1 : 1;
+                        FwAzMapY = parts[1].Trim().Contains('-') ? -1 : 1;
+                    }
+                    break;
+            }
+        }
+    }
+
+    private void ParsePositions(string pos)
+    {
+        foreach (var part in pos.Split('|'))
+        {
+            var kv = part.Split(':');
+            if (kv.Length < 2) continue;
+            switch (kv[0].Trim())
+            {
+                case "X":   if (long.TryParse(kv[1], out long x))  PositionX = x; break;
+                case "Y":   if (long.TryParse(kv[1], out long y))  PositionY = y; break;
+                case "Z":   if (long.TryParse(kv[1], out long z))  PositionZ = z; break;
+            }
+        }
+    }
+
+    private static int ParseAzMapX(string config)
+    {
+        var idx = config.IndexOf("AZ_MAP:", StringComparison.OrdinalIgnoreCase);
+        if (idx < 0) return 1;
+        return config[(idx + 7)..].TrimStart().StartsWith("-") ? -1 : 1;
+    }
+
+    // ── Iteration / loop events ───────────────────────────────────────────────
 
     private void OnIteration(IterationResult r)
     {
@@ -283,7 +386,8 @@ public sealed class AutoPolarAlignVM : DockableVM
         TotalError       = r.ErrorAfter;
         CoeffAzText  = r.CoeffAz  is null ? "learning…" : $"{r.CoeffAz.Value:F1} steps/arcmin";
         CoeffAltText = r.CoeffAlt is null ? "learning…" : $"{r.CoeffAlt.Value:F1} steps/arcmin";
-        IterationLog.Add($"#{r.Iteration}  {r.ErrorBefore:F2} -> {r.ErrorAfter:F2} arcmin  x{r.ImprovementFactor:F1}");
+        Application.Current.Dispatcher.InvokeAsync(() =>
+            Log.Add($"#{r.Iteration}  {r.ErrorBefore:F2} → {r.ErrorAfter:F2} arcmin  ×{r.ImprovementFactor:F1}"));
     }
 
     private void OnLoopCompleted(LoopCompletedArgs args)
@@ -296,13 +400,6 @@ public sealed class AutoPolarAlignVM : DockableVM
             LoopStopReason.Error         => $"Error: {args.ErrorMessage}",
             _                            => "Stopped."
         };
-        IterationLog.Add(StatusText);
-    }
-
-    private static int ParseAzMapX(string config)
-    {
-        var idx = config.IndexOf("AZ_MAP:", StringComparison.OrdinalIgnoreCase);
-        if (idx < 0) return 1;
-        return config[(idx + 7)..].TrimStart().StartsWith("-") ? -1 : 1;
+        Application.Current.Dispatcher.InvokeAsync(() => Log.Add(StatusText));
     }
 }

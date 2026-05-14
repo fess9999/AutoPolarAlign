@@ -3,11 +3,6 @@ using System.IO.Ports;
 
 namespace AutoPolarAlign.NinaPlugin.Hardware;
 
-/// <summary>
-/// Serial port wrapper for the AutoPolarAlign Arduino.
-/// Command pattern: send command → receive ACK → receive DONE:label
-/// Fires <see cref="UnexpectedDisconnect"/> when the port closes without an explicit Disconnect() call.
-/// </summary>
 public sealed class ApaSerial : IDisposable
 {
     public static ApaSerial? Current { get; private set; }
@@ -18,7 +13,10 @@ public sealed class ApaSerial : IDisposable
     private CancellationTokenSource? _readerCts;
     private bool _explicitDisconnect;
 
-    /// <summary>Raised on a background thread when the port closes unexpectedly.</summary>
+    /// <summary>Raised on the reader thread for every → command sent and ← line received.</summary>
+    public event Action<string>? Logged;
+
+    /// <summary>Raised on the reader thread when the port closes unexpectedly.</summary>
     public event Action? UnexpectedDisconnect;
 
     public bool IsConnected => _port?.IsOpen == true;
@@ -65,6 +63,7 @@ public sealed class ApaSerial : IDisposable
 
     // ── Command helpers ───────────────────────────────────────────────────────
 
+    /// <summary>Send command, wait for ACK then DONE:label.</summary>
     public async Task<string> MoveAsync(string command, CancellationToken ct)
     {
         WriteLine(command);
@@ -73,6 +72,7 @@ public sealed class ApaSerial : IDisposable
         return done["DONE:".Length..];
     }
 
+    /// <summary>Send command, return first response line.</summary>
     public async Task<string> QueryAsync(string command, CancellationToken ct = default)
     {
         DrainQueue();
@@ -80,7 +80,8 @@ public sealed class ApaSerial : IDisposable
         return await ReadLineAsync(ct);
     }
 
-    public async Task<string> SendRawAsync(string command, CancellationToken ct = default)
+    /// <summary>Send SET/RESET/STOP commands that reply with a single line (OK / ERROR).</summary>
+    public async Task<string> SendAsync(string command, CancellationToken ct = default)
         => await QueryAsync(command, ct);
 
     public async Task WaitDoneAsync(CancellationToken ct)
@@ -120,6 +121,7 @@ public sealed class ApaSerial : IDisposable
 
                 if (!string.IsNullOrEmpty(line))
                 {
+                    Logged?.Invoke($"← {line}");
                     _lineQueue.Enqueue(line);
                     _lineAvailable.Release();
                 }
@@ -128,7 +130,6 @@ public sealed class ApaSerial : IDisposable
         }
         catch (OperationCanceledException) { }
 
-        // If we dropped out without an explicit Disconnect(), the port died unexpectedly.
         if (!_explicitDisconnect && !ct.IsCancellationRequested)
         {
             if (Current == this) Current = null;
@@ -136,6 +137,12 @@ public sealed class ApaSerial : IDisposable
             _port = null;
             UnexpectedDisconnect?.Invoke();
         }
+    }
+
+    private void WriteLine(string cmd)
+    {
+        Logged?.Invoke($"→ {cmd}");
+        _port?.WriteLine(cmd);
     }
 
     private async Task<string> ReadLineAsync(CancellationToken ct)
@@ -152,7 +159,7 @@ public sealed class ApaSerial : IDisposable
             var line = await ReadLineAsync(ct);
             if (line == expected) return;
             if (line.StartsWith("ERROR:", StringComparison.Ordinal))
-                throw new InvalidOperationException($"Arduino error: {line}");
+                throw new InvalidOperationException($"Arduino: {line}");
         }
     }
 
@@ -163,11 +170,9 @@ public sealed class ApaSerial : IDisposable
             var line = await ReadLineAsync(ct);
             if (line.StartsWith(prefix, StringComparison.Ordinal)) return line;
             if (line.StartsWith("ERROR:", StringComparison.Ordinal))
-                throw new InvalidOperationException($"Arduino error: {line}");
+                throw new InvalidOperationException($"Arduino: {line}");
         }
     }
-
-    private void WriteLine(string cmd) => _port?.WriteLine(cmd);
 
     private void DrainQueue()
     {
