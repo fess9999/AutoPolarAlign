@@ -50,6 +50,12 @@ public class PluginSettings : INotifyPropertyChanged
     private int _binning = 1;
     public int Binning { get => _binning; set => Set(ref _binning, value); }
 
+    private int _tpaaAzimuthDeg = 300;
+    public int TpaaAzimuthDeg { get => _tpaaAzimuthDeg; set => Set(ref _tpaaAzimuthDeg, value); }
+
+    private int _tpaaAltitudeDeg = 45;
+    public int TpaaAltitudeDeg { get => _tpaaAltitudeDeg; set => Set(ref _tpaaAltitudeDeg, value); }
+
     private int _tpaaTimeoutSeconds = 120;
     public int TpaaTimeoutSeconds { get => _tpaaTimeoutSeconds; set => Set(ref _tpaaTimeoutSeconds, value); }
 
