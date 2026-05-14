@@ -146,7 +146,7 @@
 
                     <!-- ── Connection ── -->
                     <TextBlock Text="Connection" Style="{StaticResource H}"/>
-                    <TextBlock Text="Port is remembered and auto-connected on startup."
+                    <TextBlock Text="Select port and click Connect."
                                Foreground="#666666" FontSize="10" Margin="0,0,0,4" TextWrapping="Wrap"/>
                     <Grid>
                         <Grid.ColumnDefinitions>
@@ -158,6 +158,12 @@
                                    SelectedItem="{Binding Settings.ComPort}"/>
                         <Button    Grid.Column="2" Content="↻" Command="{Binding RefreshPortsCommand}" ToolTip="Refresh ports"/>
                     </Grid>
+                    <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                        <Button Content="Connect"    Width="80" Margin="0,0,6,0"
+                                Command="{Binding ConnectCommand}"/>
+                        <Button Content="Disconnect" Width="80"
+                                Command="{Binding DisconnectCommand}"/>
+                    </StackPanel>
                     <TextBlock Text="{Binding ConnectionStatus}" FontSize="11" Foreground="#AAAAAA" Margin="0,3,0,0"/>
 
                     <!-- ── Motor Jog  +  Positions side by side ── -->

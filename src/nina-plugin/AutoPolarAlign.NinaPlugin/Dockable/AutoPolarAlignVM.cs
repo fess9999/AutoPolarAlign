@@ -21,7 +21,7 @@ public sealed class AutoPolarAlignVM : DockableVM
     private TpaaWsClient?          _tpaa;
     private AlignmentLoop?         _loop;
     private CancellationTokenSource? _loopCts;
-    private readonly CancellationTokenSource _connectionCts = new();
+    private CancellationTokenSource _connectionCts = new();
 
     public PluginSettings Settings { get; } = PluginSettings.Load();
 
@@ -103,6 +103,8 @@ public sealed class AutoPolarAlignVM : DockableVM
         $">> = {(long)(Settings.ProbeSteps * 0.5)}   " +
         $"> = {(long)(Settings.ProbeSteps * 0.1)} steps";
 
+    public ICommand ConnectCommand            { get; }
+    public ICommand DisconnectCommand         { get; }
     public ICommand StartCommand              { get; }
     public ICommand StopCommand               { get; }
     public ICommand ClearLogCommand           { get; }
@@ -147,6 +149,8 @@ public sealed class AutoPolarAlignVM : DockableVM
 
         // ── Commands ──
         ClearLogCommand         = new RelayCommand(() => Log.Clear());
+        ConnectCommand          = new AsyncRelayCommand(ManualConnectAsync,  () => !IsConnected);
+        DisconnectCommand       = new RelayCommand(ManualDisconnect,         () => IsConnected);
         StartCommand            = new AsyncRelayCommand(StartLoopAsync,   () => IsConnected && !IsRunning);
         StopCommand             = new RelayCommand(StopLoop,              () => IsRunning);
         RefreshPortsCommand     = new RelayCommand(RefreshPorts);
@@ -186,7 +190,6 @@ public sealed class AutoPolarAlignVM : DockableVM
         Settings.PropertyChanged     += OnSettingsChanged;
 
         RefreshPorts();
-        _ = ConnectionLoopAsync(_connectionCts.Token);
     }
 
     private void RefreshPorts()
@@ -213,17 +216,35 @@ public sealed class AutoPolarAlignVM : DockableVM
 
     // ── Connection management ─────────────────────────────────────────────────
 
-    private async Task ConnectionLoopAsync(CancellationToken ct)
+    private async Task ManualConnectAsync()
     {
-        // Wait for NINA to finish plugin initialization before opening the serial port.
-        // Opening COM ports immediately during MEF composition causes a startup hang.
-        try { await Task.Delay(3000, ct); } catch (OperationCanceledException) { return; }
+        _connectionCts?.Cancel();
+        _connectionCts = new CancellationTokenSource();
+        await TryConnectAsync(_connectionCts.Token);
+        // After manual connect succeeds, start the reconnect loop.
+        _ = ReconnectLoopAsync(_connectionCts.Token);
+    }
 
+    private void ManualDisconnect()
+    {
+        _connectionCts?.Cancel();
+        _connectionCts = new CancellationTokenSource();
+        _serial.Disconnect();
+        IsConnected      = false;
+        ConnectionStatus = "Disconnected.";
+        StatusText       = "Disconnected.";
+        _loop = null;
+        _ = (_tpaa?.DisposeAsync());
+        _tpaa = null;
+    }
+
+    private async Task ReconnectLoopAsync(CancellationToken ct)
+    {
         while (!ct.IsCancellationRequested)
         {
+            try { await Task.Delay(5000, ct); } catch (OperationCanceledException) { break; }
             if (!IsConnected && !string.IsNullOrWhiteSpace(Settings.ComPort))
                 await TryConnectAsync(ct);
-            try { await Task.Delay(5000, ct); } catch (OperationCanceledException) { break; }
         }
     }
 
@@ -275,9 +296,10 @@ public sealed class AutoPolarAlignVM : DockableVM
         if (e.PropertyName == nameof(PluginSettings.ProbeSteps))
             RaisePropertyChanged(nameof(JogLegend));
         if (e.PropertyName != nameof(PluginSettings.ComPort)) return;
+        // Port changed — disconnect; user must reconnect manually.
         _serial.Disconnect();
         IsConnected      = false;
-        ConnectionStatus = "Port changed — reconnecting…";
+        ConnectionStatus = "Port changed — click Connect.";
         _loop = null;
         _ = (_tpaa?.DisposeAsync());
         _tpaa = null;
