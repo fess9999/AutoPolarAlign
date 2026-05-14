@@ -61,6 +61,7 @@ public sealed class AutoPolarAlignVM : DockableVM
     // ── Firmware config (loaded from GET CONFIG on connect) ───────────────────
 
     private int _fwSpeedX = 200, _fwSpeedY = 200, _fwSpeedZ = 200;
+    private int _fwAccelX = 100, _fwAccelY = 100, _fwAccelZ = 100;
     private int _fwBacklashX, _fwBacklashY, _fwBacklashZ;
     private int _fwAzMapX = 1, _fwAzMapY = -1;
     private int _fwMicrostep = 8;
@@ -68,6 +69,9 @@ public sealed class AutoPolarAlignVM : DockableVM
     public int FwSpeedX    { get => _fwSpeedX;    set { _fwSpeedX    = value; RaisePropertyChanged(); } }
     public int FwSpeedY    { get => _fwSpeedY;    set { _fwSpeedY    = value; RaisePropertyChanged(); } }
     public int FwSpeedZ    { get => _fwSpeedZ;    set { _fwSpeedZ    = value; RaisePropertyChanged(); } }
+    public int FwAccelX    { get => _fwAccelX;    set { _fwAccelX    = value; RaisePropertyChanged(); } }
+    public int FwAccelY    { get => _fwAccelY;    set { _fwAccelY    = value; RaisePropertyChanged(); } }
+    public int FwAccelZ    { get => _fwAccelZ;    set { _fwAccelZ    = value; RaisePropertyChanged(); } }
     public int FwBacklashX { get => _fwBacklashX; set { _fwBacklashX = value; RaisePropertyChanged(); } }
     public int FwBacklashY { get => _fwBacklashY; set { _fwBacklashY = value; RaisePropertyChanged(); } }
     public int FwBacklashZ { get => _fwBacklashZ; set { _fwBacklashZ = value; RaisePropertyChanged(); } }
@@ -397,6 +401,9 @@ public sealed class AutoPolarAlignVM : DockableVM
         await _serial.SendAsync($"SET SPEED X {FwSpeedX}",    ct);
         await _serial.SendAsync($"SET SPEED Y {FwSpeedY}",    ct);
         await _serial.SendAsync($"SET SPEED Z {FwSpeedZ}",    ct);
+        await _serial.SendAsync($"SET ACCEL X {FwAccelX}",    ct);
+        await _serial.SendAsync($"SET ACCEL Y {FwAccelY}",    ct);
+        await _serial.SendAsync($"SET ACCEL Z {FwAccelZ}",    ct);
         await _serial.SendAsync($"SET BACKLASH X {FwBacklashX}", ct);
         await _serial.SendAsync($"SET BACKLASH Y {FwBacklashY}", ct);
         await _serial.SendAsync($"SET BACKLASH Z {FwBacklashZ}", ct);
@@ -423,6 +430,9 @@ public sealed class AutoPolarAlignVM : DockableVM
                 case "SPEED_X": if (double.TryParse(val, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double sx)) FwSpeedX = (int)Math.Round(sx); break;
                 case "SPEED_Y": if (double.TryParse(val, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double sy)) FwSpeedY = (int)Math.Round(sy); break;
                 case "SPEED_Z": if (double.TryParse(val, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double sz)) FwSpeedZ = (int)Math.Round(sz); break;
+                case "ACCEL_X": if (double.TryParse(val, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double ax)) FwAccelX = (int)Math.Round(ax); break;
+                case "ACCEL_Y": if (double.TryParse(val, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double ay)) FwAccelY = (int)Math.Round(ay); break;
+                case "ACCEL_Z": if (double.TryParse(val, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double az)) FwAccelZ = (int)Math.Round(az); break;
                 case "BACKLASH_X": if (int.TryParse(val, out int bx)) FwBacklashX = bx; break;
                 case "BACKLASH_Y": if (int.TryParse(val, out int by)) FwBacklashY = by; break;
                 case "BACKLASH_Z": if (int.TryParse(val, out int bz)) FwBacklashZ = bz; break;
