@@ -152,24 +152,25 @@ public sealed class AutoPolarAlignVM : DockableVM
 
         // All jog commands share the IsMoving gate — prevents ERROR:BUSY from concurrent moves
         Func<bool> canJog = () => IsConnected && !IsMoving;
+        // >>> = full ProbeSteps, >> = half, > = tenth
         JogX_FwdFast = new AsyncRelayCommand(() => JogAsync("X", +1, 1.00), canJog);
         JogX_FwdMid  = new AsyncRelayCommand(() => JogAsync("X", +1, 0.50), canJog);
-        JogX_FwdSlow = new AsyncRelayCommand(() => JogAsync("X", +1, 0.25), canJog);
+        JogX_FwdSlow = new AsyncRelayCommand(() => JogAsync("X", +1, 0.10), canJog);
         JogX_RevFast = new AsyncRelayCommand(() => JogAsync("X", -1, 1.00), canJog);
         JogX_RevMid  = new AsyncRelayCommand(() => JogAsync("X", -1, 0.50), canJog);
-        JogX_RevSlow = new AsyncRelayCommand(() => JogAsync("X", -1, 0.25), canJog);
+        JogX_RevSlow = new AsyncRelayCommand(() => JogAsync("X", -1, 0.10), canJog);
         JogY_FwdFast = new AsyncRelayCommand(() => JogAsync("Y", +1, 1.00), canJog);
         JogY_FwdMid  = new AsyncRelayCommand(() => JogAsync("Y", +1, 0.50), canJog);
-        JogY_FwdSlow = new AsyncRelayCommand(() => JogAsync("Y", +1, 0.25), canJog);
+        JogY_FwdSlow = new AsyncRelayCommand(() => JogAsync("Y", +1, 0.10), canJog);
         JogY_RevFast = new AsyncRelayCommand(() => JogAsync("Y", -1, 1.00), canJog);
         JogY_RevMid  = new AsyncRelayCommand(() => JogAsync("Y", -1, 0.50), canJog);
-        JogY_RevSlow = new AsyncRelayCommand(() => JogAsync("Y", -1, 0.25), canJog);
+        JogY_RevSlow = new AsyncRelayCommand(() => JogAsync("Y", -1, 0.10), canJog);
         JogZ_FwdFast = new AsyncRelayCommand(() => JogAsync("Z", +1, 1.00), canJog);
         JogZ_FwdMid  = new AsyncRelayCommand(() => JogAsync("Z", +1, 0.50), canJog);
-        JogZ_FwdSlow = new AsyncRelayCommand(() => JogAsync("Z", +1, 0.25), canJog);
+        JogZ_FwdSlow = new AsyncRelayCommand(() => JogAsync("Z", +1, 0.10), canJog);
         JogZ_RevFast = new AsyncRelayCommand(() => JogAsync("Z", -1, 1.00), canJog);
         JogZ_RevMid  = new AsyncRelayCommand(() => JogAsync("Z", -1, 0.50), canJog);
-        JogZ_RevSlow = new AsyncRelayCommand(() => JogAsync("Z", -1, 0.25), canJog);
+        JogZ_RevSlow = new AsyncRelayCommand(() => JogAsync("Z", -1, 0.10), canJog);
 
         // ── Wire serial log to UI ──
         _serial.Logged               += OnSerialLogged;
