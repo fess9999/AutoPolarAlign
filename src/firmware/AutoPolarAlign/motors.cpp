@@ -12,9 +12,9 @@ static AccelStepper* steppers[AXIS_COUNT] = { &sX, &sY, &sZ };
 
 // ── Backlash state ────────────────────────────────────────────────────────────
 struct BacklashState {
-    int8_t  last_dir;      // +1, -1, 0 (unknown)
+    int8_t  last_dir;           // +1, -1, 0 (unknown)
     bool    compensating;
-    long    target_after;  // real move steps, queued during compensation
+    long    backlash_overshoot; // steps added to combined move, subtracted after
 };
 static BacklashState bl[AXIS_COUNT];
 
@@ -31,7 +31,7 @@ void motorsApplyConfig(uint8_t axis) {
 // ── Init ──────────────────────────────────────────────────────────────────────
 void motorsInit() {
     pinMode(PIN_ENABLE, OUTPUT);
-    motorsRelease(); // disabled at boot
+    motorsEnable(); // force enable at boot for diagnostics
 
     for (uint8_t i = 0; i < AXIS_COUNT; i++) {
         motorsApplyConfig(i);
@@ -65,36 +65,38 @@ void motorsResetPositions() {
 }
 
 // ── Relative move with backlash compensation ──────────────────────────────────
+// Backlash is folded into a single combined move — no pause or speed change.
+// After the move, position is corrected by subtracting the backlash overshoot.
 void motorsMove(uint8_t axis, long steps) {
     if (steps == 0) return;
 
     int8_t dir = (steps > 0) ? +1 : -1;
 
     if (gConfig.backlash[axis] > 0 && bl[axis].last_dir != 0 && dir != bl[axis].last_dir) {
-        // Direction reversal — inject backlash first
-        bl[axis].target_after = steps;
-        bl[axis].compensating = true;
-        steppers[axis]->setMaxSpeed(gConfig.backlash_speed[axis]);
-        steppers[axis]->move((long)gConfig.backlash[axis] * dir);
-        ledSetState(LED_BACKLASH);
+        // Direction reversal — combine backlash + real move into one smooth move
+        long combined = steps + (long)gConfig.backlash[axis] * dir;
+        bl[axis].backlash_overshoot = (long)gConfig.backlash[axis] * dir;
+        bl[axis].compensating       = true;
+        steppers[axis]->move(combined);
     } else {
-        bl[axis].last_dir     = dir;
-        bl[axis].compensating = false;
+        bl[axis].backlash_overshoot = 0;
+        bl[axis].compensating       = false;
         steppers[axis]->move(steps);
     }
+    bl[axis].last_dir = dir;
 }
 
 // ── Backlash check (called by motion tracker on distanceToGo() == 0) ─────────
 bool motorsBacklashCheck(uint8_t axis) {
     if (bl[axis].compensating) {
-        // Backlash injection done — issue the real move at normal speed
-        steppers[axis]->setMaxSpeed(gConfig.speed[axis]);
-        bl[axis].last_dir     = (bl[axis].target_after > 0) ? +1 : -1;
-        bl[axis].compensating = false;
-        steppers[axis]->move(bl[axis].target_after);
-        return false; // not done yet
+        // Correct position counter — remove the backlash overshoot
+        steppers[axis]->setCurrentPosition(
+            steppers[axis]->currentPosition() - bl[axis].backlash_overshoot
+        );
+        bl[axis].compensating       = false;
+        bl[axis].backlash_overshoot = 0;
     }
-    return true; // genuinely done
+    return true; // always done — single combined move
 }
 
 // ── Position queries ──────────────────────────────────────────────────────────

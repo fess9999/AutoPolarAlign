@@ -31,11 +31,8 @@ void motionUpdate() {
         if (gMove.axes_done & bit) continue;            // already confirmed done
 
         if (!motorsIsRunning(i)) {
-            if (motorsBacklashCheck(i)) {
-                // Genuinely done
-                gMove.axes_done |= bit;
-            }
-            // else backlash injection just started — will be picked up next loop
+            motorsBacklashCheck(i); // corrects position counter if backlash was applied
+            gMove.axes_done |= bit;
         }
     }
 
