@@ -175,6 +175,7 @@
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
 
                     <!-- ── TPAA / API ── -->
@@ -247,8 +248,20 @@
                                 Command="{Binding SaveSettingsCommand}"/>
                     </StackPanel>
 
-                    <!-- ── Motor Jog ── -->
+                    <!-- ── Log ── -->
                     <StackPanel Grid.Row="2">
+                        <TextBlock Text="Log" Style="{StaticResource SectionHeader}"/>
+                        <ListBox ItemsSource="{Binding IterationLog}"
+                                 Background="Transparent"
+                                 BorderBrush="#333333"
+                                 Foreground="#CCCCCC"
+                                 FontFamily="Consolas" FontSize="10"
+                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                 MinHeight="60" MaxHeight="150"/>
+                    </StackPanel>
+
+                    <!-- ── Motor Jog ── -->
+                    <StackPanel Grid.Row="4">
                         <TextBlock Text="Motor Jog" Style="{StaticResource SectionHeader}"/>
                         <TextBlock Text="Step size = Probe Steps setting" Foreground="#666666" FontSize="10" Margin="0,0,0,4"/>
                         <Grid>
