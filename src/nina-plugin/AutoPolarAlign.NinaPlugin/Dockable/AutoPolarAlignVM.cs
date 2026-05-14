@@ -41,6 +41,10 @@ public sealed class AutoPolarAlignVM : DockableVM
     private bool _isRunning;
     public bool IsRunning { get => _isRunning; set { _isRunning = value; RaisePropertyChanged(); } }
 
+    // Shared gate for all manual motor moves (jog, move-to) — prevents ERROR:BUSY
+    private bool _isMoving;
+    public bool IsMoving { get => _isMoving; set { _isMoving = value; RaisePropertyChanged(); } }
+
     private int _currentIteration;
     public int CurrentIteration { get => _currentIteration; set { _currentIteration = value; RaisePropertyChanged(); } }
 
@@ -138,33 +142,34 @@ public sealed class AutoPolarAlignVM : DockableVM
         StartCommand            = new AsyncRelayCommand(StartLoopAsync,   () => IsConnected && !IsRunning);
         StopCommand             = new RelayCommand(StopLoop,              () => IsRunning);
         RefreshPortsCommand     = new RelayCommand(RefreshPorts);
-        RefreshPositionsCommand = new AsyncRelayCommand(RefreshPositionsAsync, () => IsConnected);
-        MoveToXCommand          = new AsyncRelayCommand(() => MoveToAsync("X", TargetX), () => IsConnected);
-        MoveToYCommand          = new AsyncRelayCommand(() => MoveToAsync("Y", TargetY), () => IsConnected);
-        MoveToZCommand          = new AsyncRelayCommand(() => MoveToAsync("Z", TargetZ), () => IsConnected);
-        ApplyFirmwareCommand    = new AsyncRelayCommand(ApplyFirmwareAsync,  () => IsConnected);
-        ReadFirmwareCommand     = new AsyncRelayCommand(ReadFirmwareAsync,   () => IsConnected);
+        RefreshPositionsCommand = new AsyncRelayCommand(RefreshPositionsAsync, () => IsConnected && !IsMoving);
+        MoveToXCommand          = new AsyncRelayCommand(() => MoveToAsync("X", TargetX), () => IsConnected && !IsMoving);
+        MoveToYCommand          = new AsyncRelayCommand(() => MoveToAsync("Y", TargetY), () => IsConnected && !IsMoving);
+        MoveToZCommand          = new AsyncRelayCommand(() => MoveToAsync("Z", TargetZ), () => IsConnected && !IsMoving);
+        ApplyFirmwareCommand    = new AsyncRelayCommand(ApplyFirmwareAsync,  () => IsConnected && !IsMoving);
+        ReadFirmwareCommand     = new AsyncRelayCommand(ReadFirmwareAsync,   () => IsConnected && !IsMoving);
         SaveSettingsCommand     = new RelayCommand(Settings.Save);
 
-        // Jog commands — speed factor: 1.0 = full ProbeSteps, 0.5 = half, 0.25 = quarter
-        JogX_FwdFast = new AsyncRelayCommand(() => JogAsync("X", +1, 1.00), () => IsConnected);
-        JogX_FwdMid  = new AsyncRelayCommand(() => JogAsync("X", +1, 0.50), () => IsConnected);
-        JogX_FwdSlow = new AsyncRelayCommand(() => JogAsync("X", +1, 0.25), () => IsConnected);
-        JogX_RevFast = new AsyncRelayCommand(() => JogAsync("X", -1, 1.00), () => IsConnected);
-        JogX_RevMid  = new AsyncRelayCommand(() => JogAsync("X", -1, 0.50), () => IsConnected);
-        JogX_RevSlow = new AsyncRelayCommand(() => JogAsync("X", -1, 0.25), () => IsConnected);
-        JogY_FwdFast = new AsyncRelayCommand(() => JogAsync("Y", +1, 1.00), () => IsConnected);
-        JogY_FwdMid  = new AsyncRelayCommand(() => JogAsync("Y", +1, 0.50), () => IsConnected);
-        JogY_FwdSlow = new AsyncRelayCommand(() => JogAsync("Y", +1, 0.25), () => IsConnected);
-        JogY_RevFast = new AsyncRelayCommand(() => JogAsync("Y", -1, 1.00), () => IsConnected);
-        JogY_RevMid  = new AsyncRelayCommand(() => JogAsync("Y", -1, 0.50), () => IsConnected);
-        JogY_RevSlow = new AsyncRelayCommand(() => JogAsync("Y", -1, 0.25), () => IsConnected);
-        JogZ_FwdFast = new AsyncRelayCommand(() => JogAsync("Z", +1, 1.00), () => IsConnected);
-        JogZ_FwdMid  = new AsyncRelayCommand(() => JogAsync("Z", +1, 0.50), () => IsConnected);
-        JogZ_FwdSlow = new AsyncRelayCommand(() => JogAsync("Z", +1, 0.25), () => IsConnected);
-        JogZ_RevFast = new AsyncRelayCommand(() => JogAsync("Z", -1, 1.00), () => IsConnected);
-        JogZ_RevMid  = new AsyncRelayCommand(() => JogAsync("Z", -1, 0.50), () => IsConnected);
-        JogZ_RevSlow = new AsyncRelayCommand(() => JogAsync("Z", -1, 0.25), () => IsConnected);
+        // All jog commands share the IsMoving gate — prevents ERROR:BUSY from concurrent moves
+        Func<bool> canJog = () => IsConnected && !IsMoving;
+        JogX_FwdFast = new AsyncRelayCommand(() => JogAsync("X", +1, 1.00), canJog);
+        JogX_FwdMid  = new AsyncRelayCommand(() => JogAsync("X", +1, 0.50), canJog);
+        JogX_FwdSlow = new AsyncRelayCommand(() => JogAsync("X", +1, 0.25), canJog);
+        JogX_RevFast = new AsyncRelayCommand(() => JogAsync("X", -1, 1.00), canJog);
+        JogX_RevMid  = new AsyncRelayCommand(() => JogAsync("X", -1, 0.50), canJog);
+        JogX_RevSlow = new AsyncRelayCommand(() => JogAsync("X", -1, 0.25), canJog);
+        JogY_FwdFast = new AsyncRelayCommand(() => JogAsync("Y", +1, 1.00), canJog);
+        JogY_FwdMid  = new AsyncRelayCommand(() => JogAsync("Y", +1, 0.50), canJog);
+        JogY_FwdSlow = new AsyncRelayCommand(() => JogAsync("Y", +1, 0.25), canJog);
+        JogY_RevFast = new AsyncRelayCommand(() => JogAsync("Y", -1, 1.00), canJog);
+        JogY_RevMid  = new AsyncRelayCommand(() => JogAsync("Y", -1, 0.50), canJog);
+        JogY_RevSlow = new AsyncRelayCommand(() => JogAsync("Y", -1, 0.25), canJog);
+        JogZ_FwdFast = new AsyncRelayCommand(() => JogAsync("Z", +1, 1.00), canJog);
+        JogZ_FwdMid  = new AsyncRelayCommand(() => JogAsync("Z", +1, 0.50), canJog);
+        JogZ_FwdSlow = new AsyncRelayCommand(() => JogAsync("Z", +1, 0.25), canJog);
+        JogZ_RevFast = new AsyncRelayCommand(() => JogAsync("Z", -1, 1.00), canJog);
+        JogZ_RevMid  = new AsyncRelayCommand(() => JogAsync("Z", -1, 0.50), canJog);
+        JogZ_RevSlow = new AsyncRelayCommand(() => JogAsync("Z", -1, 0.25), canJog);
 
         // ── Wire serial log to UI ──
         _serial.Logged               += OnSerialLogged;
@@ -298,20 +303,30 @@ public sealed class AutoPolarAlignVM : DockableVM
 
     private async Task JogAsync(string axis, int sign, double factor)
     {
-        if (!IsConnected) return;
-        var ct   = CancellationToken.None;
-        long steps = (long)(sign * Settings.ProbeSteps * factor);
-        await _serial.MoveAsync($"JOG {axis} {steps}", ct);
-        await RefreshPositionsAsync();
+        if (!IsConnected || IsMoving) return;
+        IsMoving = true;
+        try
+        {
+            long steps = (long)(sign * Settings.ProbeSteps * factor);
+            await _serial.MoveAsync($"JOG {axis} {steps}", CancellationToken.None);
+            await RefreshPositionsAsync();
+        }
+        catch (Exception ex) { AppendLog($"! Jog error: {ex.Message}"); }
+        finally { IsMoving = false; }
     }
 
     private async Task MoveToAsync(string axis, string targetStr)
     {
-        if (!IsConnected) return;
+        if (!IsConnected || IsMoving) return;
         if (!long.TryParse(targetStr, out long pos)) return;
-        var ct = CancellationToken.None;
-        await _serial.MoveAsync($"MOVETO {axis} {pos}", ct);
-        await RefreshPositionsAsync();
+        IsMoving = true;
+        try
+        {
+            await _serial.MoveAsync($"MOVETO {axis} {pos}", CancellationToken.None);
+            await RefreshPositionsAsync();
+        }
+        catch (Exception ex) { AppendLog($"! Move error: {ex.Message}"); }
+        finally { IsMoving = false; }
     }
 
     private async Task RefreshPositionsAsync()
