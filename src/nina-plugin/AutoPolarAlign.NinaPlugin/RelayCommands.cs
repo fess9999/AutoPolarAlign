@@ -35,6 +35,8 @@ public sealed class AsyncRelayCommand : ICommand
         _isRunning = true;
         CommandManager.InvalidateRequerySuggested();
         try { await _execute(); }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"AsyncRelayCommand: {ex.Message}"); }
         finally
         {
             _isRunning = false;
