@@ -22,8 +22,8 @@ public class PluginSettings : INotifyPropertyChanged
     public string AdvancedApiUrl { get => _advancedApiUrl; set => Set(ref _advancedApiUrl, value); }
 
     // ── Alignment loop ────────────────────────────────────────────────────────
-    private double _toleranceArcsec = 60.0;   // 60 arcsec = 1 arcmin default
-    public double ToleranceArcsec { get => _toleranceArcsec; set => Set(ref _toleranceArcsec, value); }
+    private double _toleranceArcmin = 1.0;
+    public double ToleranceArcmin { get => _toleranceArcmin; set => Set(ref _toleranceArcmin, value); }
 
     private int _maxIterations = 10;
     public int MaxIterations { get => _maxIterations; set => Set(ref _maxIterations, value); }
@@ -49,12 +49,6 @@ public class PluginSettings : INotifyPropertyChanged
 
     private int _binning = 1;
     public int Binning { get => _binning; set => Set(ref _binning, value); }
-
-    private int _tpaaAzimuthDeg = 300;
-    public int TpaaAzimuthDeg { get => _tpaaAzimuthDeg; set => Set(ref _tpaaAzimuthDeg, value); }
-
-    private int _tpaaAltitudeDeg = 45;
-    public int TpaaAltitudeDeg { get => _tpaaAltitudeDeg; set => Set(ref _tpaaAltitudeDeg, value); }
 
     private int _tpaaTimeoutSeconds = 120;
     public int TpaaTimeoutSeconds { get => _tpaaTimeoutSeconds; set => Set(ref _tpaaTimeoutSeconds, value); }

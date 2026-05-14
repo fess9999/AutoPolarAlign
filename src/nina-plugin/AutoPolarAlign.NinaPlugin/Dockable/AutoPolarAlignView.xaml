@@ -22,8 +22,7 @@
             <Setter Property="VerticalAlignment" Value="Center"/>
             <Setter Property="FontSize" Value="11"/>
         </Style>
-        <!-- BasedOn inherits NINA's dark button style so jog buttons match the theme -->
-        <Style x:Key="Jog" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+        <Style x:Key="Jog" TargetType="Button">
             <Setter Property="Width" Value="32"/>
             <Setter Property="Height" Value="22"/>
             <Setter Property="Padding" Value="0"/>
@@ -127,11 +126,7 @@
 
                 <!-- Log -->
                 <StackPanel Grid.Row="5" Margin="0,6,0,0">
-                    <StackPanel Orientation="Horizontal">
-                        <TextBlock Text="Log" Style="{StaticResource H}" Margin="0,10,8,3"/>
-                        <Button Content="Clear" FontSize="10" Padding="6,0" VerticalAlignment="Center"
-                                Command="{Binding ClearLogCommand}"/>
-                    </StackPanel>
+                    <TextBlock Text="Log" Style="{StaticResource H}"/>
                     <ListBox x:Name="OperateLog" ItemsSource="{Binding Log}" Style="{StaticResource Log}" MinHeight="80"/>
                 </StackPanel>
             </Grid>
@@ -160,109 +155,97 @@
                     </Grid>
                     <TextBlock Text="{Binding ConnectionStatus}" FontSize="11" Foreground="#AAAAAA" Margin="0,3,0,0"/>
 
-                    <!-- ── Motor Jog  +  Positions side by side ── -->
-                    <TextBlock Text="Motor Jog" Style="{StaticResource H}"/>
-                    <TextBlock Foreground="#666666" FontSize="10" Margin="0,0,0,4">
-                        <TextBlock.Text>
-                            <MultiBinding StringFormat="&gt;&gt;&gt; = {0}   &gt;&gt; = {1}   &gt; = {2} steps">
-                                <Binding Path="JogStepFast"/>
-                                <Binding Path="JogStepMid"/>
-                                <Binding Path="JogStepSlow"/>
-                            </MultiBinding>
-                        </TextBlock.Text>
-                    </TextBlock>
+                    <!-- ── Positions ── -->
+                    <TextBlock Text="Motor Positions" Style="{StaticResource H}"/>
                     <Grid>
                         <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto"/>  <!-- jog section -->
-                            <ColumnDefinition Width="10"/>
-                            <ColumnDefinition Width="Auto"/> <!-- positions section (compact) -->
+                            <ColumnDefinition Width="65"/>
+                            <ColumnDefinition Width="75"/>
+                            <ColumnDefinition Width="75"/>
+                            <ColumnDefinition Width="40"/>
                         </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="22"/>
+                            <RowDefinition Height="26"/>
+                            <RowDefinition Height="26"/>
+                            <RowDefinition Height="26"/>
+                            <RowDefinition Height="26"/>
+                        </Grid.RowDefinitions>
+                        <TextBlock Grid.Row="0" Grid.Column="1" Text="Current"  Style="{StaticResource Lbl}" HorizontalAlignment="Center"/>
+                        <TextBlock Grid.Row="0" Grid.Column="2" Text="Move to" Style="{StaticResource Lbl}" HorizontalAlignment="Center"/>
 
-                        <!-- Jog buttons -->
-                        <Grid Grid.Column="0">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="55"/>
-                                <ColumnDefinition Width="32"/>
-                                <ColumnDefinition Width="32"/>
-                                <ColumnDefinition Width="32"/>
-                                <ColumnDefinition Width="6"/>
-                                <ColumnDefinition Width="32"/>
-                                <ColumnDefinition Width="32"/>
-                                <ColumnDefinition Width="32"/>
-                            </Grid.ColumnDefinitions>
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="20"/>
-                                <RowDefinition Height="28"/>
-                                <RowDefinition Height="28"/>
-                                <RowDefinition Height="28"/>
-                            </Grid.RowDefinitions>
+                        <TextBlock Grid.Row="1" Grid.Column="0" Text="X (AZ-L)" Style="{StaticResource Lbl}" FontSize="10"/>
+                        <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding PositionX}" FontFamily="Consolas" FontSize="11" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                        <TextBox   Grid.Row="1" Grid.Column="2" Text="{Binding TargetX, UpdateSourceTrigger=PropertyChanged}" FontSize="11" Margin="2,2"/>
+                        <Button    Grid.Row="1" Grid.Column="3" Content="Go" FontSize="10" Margin="2,2" Command="{Binding MoveToXCommand}"/>
 
-                            <TextBlock Grid.Row="0" Grid.Column="1" Text="&lt;&lt;&lt;" Style="{StaticResource Lbl}" HorizontalAlignment="Center" FontSize="10"/>
-                            <TextBlock Grid.Row="0" Grid.Column="2" Text="&lt;&lt;"  Style="{StaticResource Lbl}" HorizontalAlignment="Center" FontSize="10"/>
-                            <TextBlock Grid.Row="0" Grid.Column="3" Text="&lt;"     Style="{StaticResource Lbl}" HorizontalAlignment="Center" FontSize="10"/>
-                            <TextBlock Grid.Row="0" Grid.Column="5" Text="&gt;"     Style="{StaticResource Lbl}" HorizontalAlignment="Center" FontSize="10"/>
-                            <TextBlock Grid.Row="0" Grid.Column="6" Text="&gt;&gt;" Style="{StaticResource Lbl}" HorizontalAlignment="Center" FontSize="10"/>
-                            <TextBlock Grid.Row="0" Grid.Column="7" Text="&gt;&gt;&gt;" Style="{StaticResource Lbl}" HorizontalAlignment="Center" FontSize="10"/>
+                        <TextBlock Grid.Row="2" Grid.Column="0" Text="Y (AZ-R)" Style="{StaticResource Lbl}" FontSize="10"/>
+                        <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding PositionY}" FontFamily="Consolas" FontSize="11" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                        <TextBox   Grid.Row="2" Grid.Column="2" Text="{Binding TargetY, UpdateSourceTrigger=PropertyChanged}" FontSize="11" Margin="2,2"/>
+                        <Button    Grid.Row="2" Grid.Column="3" Content="Go" FontSize="10" Margin="2,2" Command="{Binding MoveToYCommand}"/>
 
-                            <TextBlock Grid.Row="1" Grid.Column="0" Text="X (AZ-L)" Style="{StaticResource Lbl}" FontSize="10" VerticalAlignment="Center"/>
-                            <Button Grid.Row="1" Grid.Column="1" Content="&lt;&lt;&lt;" Style="{StaticResource Jog}" Command="{Binding JogX_RevFast}"/>
-                            <Button Grid.Row="1" Grid.Column="2" Content="&lt;&lt;"  Style="{StaticResource Jog}" Command="{Binding JogX_RevMid}"/>
-                            <Button Grid.Row="1" Grid.Column="3" Content="&lt;"     Style="{StaticResource Jog}" Command="{Binding JogX_RevSlow}"/>
-                            <Button Grid.Row="1" Grid.Column="5" Content="&gt;"     Style="{StaticResource Jog}" Command="{Binding JogX_FwdSlow}"/>
-                            <Button Grid.Row="1" Grid.Column="6" Content="&gt;&gt;" Style="{StaticResource Jog}" Command="{Binding JogX_FwdMid}"/>
-                            <Button Grid.Row="1" Grid.Column="7" Content="&gt;&gt;&gt;" Style="{StaticResource Jog}" Command="{Binding JogX_FwdFast}"/>
+                        <TextBlock Grid.Row="3" Grid.Column="0" Text="Z (ALT)"  Style="{StaticResource Lbl}" FontSize="10"/>
+                        <TextBlock Grid.Row="3" Grid.Column="1" Text="{Binding PositionZ}" FontFamily="Consolas" FontSize="11" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                        <TextBox   Grid.Row="3" Grid.Column="2" Text="{Binding TargetZ, UpdateSourceTrigger=PropertyChanged}" FontSize="11" Margin="2,2"/>
+                        <Button    Grid.Row="3" Grid.Column="3" Content="Go" FontSize="10" Margin="2,2" Command="{Binding MoveToZCommand}"/>
 
-                            <TextBlock Grid.Row="2" Grid.Column="0" Text="Y (AZ-R)" Style="{StaticResource Lbl}" FontSize="10" VerticalAlignment="Center"/>
-                            <Button Grid.Row="2" Grid.Column="1" Content="&lt;&lt;&lt;" Style="{StaticResource Jog}" Command="{Binding JogY_RevFast}"/>
-                            <Button Grid.Row="2" Grid.Column="2" Content="&lt;&lt;"  Style="{StaticResource Jog}" Command="{Binding JogY_RevMid}"/>
-                            <Button Grid.Row="2" Grid.Column="3" Content="&lt;"     Style="{StaticResource Jog}" Command="{Binding JogY_RevSlow}"/>
-                            <Button Grid.Row="2" Grid.Column="5" Content="&gt;"     Style="{StaticResource Jog}" Command="{Binding JogY_FwdSlow}"/>
-                            <Button Grid.Row="2" Grid.Column="6" Content="&gt;&gt;" Style="{StaticResource Jog}" Command="{Binding JogY_FwdMid}"/>
-                            <Button Grid.Row="2" Grid.Column="7" Content="&gt;&gt;&gt;" Style="{StaticResource Jog}" Command="{Binding JogY_FwdFast}"/>
+                        <Button Grid.Row="4" Grid.Column="1" Grid.ColumnSpan="3"
+                                Content="↻ Refresh positions" FontSize="10" Margin="2,2"
+                                Command="{Binding RefreshPositionsCommand}"/>
+                    </Grid>
 
-                            <TextBlock Grid.Row="3" Grid.Column="0" Text="Z (ALT)"  Style="{StaticResource Lbl}" FontSize="10" VerticalAlignment="Center"/>
-                            <Button Grid.Row="3" Grid.Column="1" Content="&lt;&lt;&lt;" Style="{StaticResource Jog}" Command="{Binding JogZ_RevFast}"/>
-                            <Button Grid.Row="3" Grid.Column="2" Content="&lt;&lt;"  Style="{StaticResource Jog}" Command="{Binding JogZ_RevMid}"/>
-                            <Button Grid.Row="3" Grid.Column="3" Content="&lt;"     Style="{StaticResource Jog}" Command="{Binding JogZ_RevSlow}"/>
-                            <Button Grid.Row="3" Grid.Column="5" Content="&gt;"     Style="{StaticResource Jog}" Command="{Binding JogZ_FwdSlow}"/>
-                            <Button Grid.Row="3" Grid.Column="6" Content="&gt;&gt;" Style="{StaticResource Jog}" Command="{Binding JogZ_FwdMid}"/>
-                            <Button Grid.Row="3" Grid.Column="7" Content="&gt;&gt;&gt;" Style="{StaticResource Jog}" Command="{Binding JogZ_FwdFast}"/>
-                        </Grid>
+                    <!-- ── Motor Jog ── -->
+                    <TextBlock Text="Motor Jog" Style="{StaticResource H}"/>
+                    <TextBlock Text="&gt;&gt;&gt; = Probe Steps   &gt;&gt; = ÷2   &gt; = ÷4"
+                               Foreground="#666666" FontSize="10" Margin="0,0,0,4"/>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="58"/>
+                            <ColumnDefinition Width="32"/>
+                            <ColumnDefinition Width="32"/>
+                            <ColumnDefinition Width="32"/>
+                            <ColumnDefinition Width="8"/>
+                            <ColumnDefinition Width="32"/>
+                            <ColumnDefinition Width="32"/>
+                            <ColumnDefinition Width="32"/>
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="20"/>
+                            <RowDefinition Height="28"/>
+                            <RowDefinition Height="28"/>
+                            <RowDefinition Height="28"/>
+                        </Grid.RowDefinitions>
 
-                        <!-- Positions (fixed widths so it stays compact) -->
-                        <Grid Grid.Column="2">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="70"/>  <!-- current pos -->
-                                <ColumnDefinition Width="62"/>  <!-- move-to input -->
-                                <ColumnDefinition Width="30"/>  <!-- Go button -->
-                            </Grid.ColumnDefinitions>
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="20"/>
-                                <RowDefinition Height="28"/>
-                                <RowDefinition Height="28"/>
-                                <RowDefinition Height="28"/>
-                                <RowDefinition Height="26"/>
-                            </Grid.RowDefinitions>
+                        <TextBlock Grid.Row="0" Grid.Column="1" Text="&lt;&lt;&lt;" Style="{StaticResource Lbl}" HorizontalAlignment="Center" FontSize="10"/>
+                        <TextBlock Grid.Row="0" Grid.Column="2" Text="&lt;&lt;"  Style="{StaticResource Lbl}" HorizontalAlignment="Center" FontSize="10"/>
+                        <TextBlock Grid.Row="0" Grid.Column="3" Text="&lt;"     Style="{StaticResource Lbl}" HorizontalAlignment="Center" FontSize="10"/>
+                        <TextBlock Grid.Row="0" Grid.Column="5" Text="&gt;"     Style="{StaticResource Lbl}" HorizontalAlignment="Center" FontSize="10"/>
+                        <TextBlock Grid.Row="0" Grid.Column="6" Text="&gt;&gt;" Style="{StaticResource Lbl}" HorizontalAlignment="Center" FontSize="10"/>
+                        <TextBlock Grid.Row="0" Grid.Column="7" Text="&gt;&gt;&gt;" Style="{StaticResource Lbl}" HorizontalAlignment="Center" FontSize="10"/>
 
-                            <TextBlock Grid.Row="0" Grid.Column="0" Text="Pos" Style="{StaticResource Lbl}" HorizontalAlignment="Center" FontSize="10"/>
-                            <TextBlock Grid.Row="0" Grid.Column="1" Text="Go to" Style="{StaticResource Lbl}" HorizontalAlignment="Center" FontSize="10"/>
+                        <TextBlock Grid.Row="1" Grid.Column="0" Text="X (AZ-L)" Style="{StaticResource Lbl}" FontSize="10" VerticalAlignment="Center"/>
+                        <Button Grid.Row="1" Grid.Column="1" Content="&lt;&lt;&lt;" Style="{StaticResource Jog}" Command="{Binding JogX_RevFast}"/>
+                        <Button Grid.Row="1" Grid.Column="2" Content="&lt;&lt;"  Style="{StaticResource Jog}" Command="{Binding JogX_RevMid}"/>
+                        <Button Grid.Row="1" Grid.Column="3" Content="&lt;"     Style="{StaticResource Jog}" Command="{Binding JogX_RevSlow}"/>
+                        <Button Grid.Row="1" Grid.Column="5" Content="&gt;"     Style="{StaticResource Jog}" Command="{Binding JogX_FwdSlow}"/>
+                        <Button Grid.Row="1" Grid.Column="6" Content="&gt;&gt;" Style="{StaticResource Jog}" Command="{Binding JogX_FwdMid}"/>
+                        <Button Grid.Row="1" Grid.Column="7" Content="&gt;&gt;&gt;" Style="{StaticResource Jog}" Command="{Binding JogX_FwdFast}"/>
 
-                            <TextBlock Grid.Row="1" Grid.Column="0" Text="{Binding PositionX}" FontFamily="Consolas" FontSize="11" VerticalAlignment="Center" HorizontalAlignment="Center"/>
-                            <TextBox   Grid.Row="1" Grid.Column="1" Text="{Binding TargetX, UpdateSourceTrigger=PropertyChanged}" FontSize="11" Margin="2,2"/>
-                            <Button    Grid.Row="1" Grid.Column="2" Content="Go" FontSize="10" Margin="2,2" Command="{Binding MoveToXCommand}"/>
+                        <TextBlock Grid.Row="2" Grid.Column="0" Text="Y (AZ-R)" Style="{StaticResource Lbl}" FontSize="10" VerticalAlignment="Center"/>
+                        <Button Grid.Row="2" Grid.Column="1" Content="&lt;&lt;&lt;" Style="{StaticResource Jog}" Command="{Binding JogY_RevFast}"/>
+                        <Button Grid.Row="2" Grid.Column="2" Content="&lt;&lt;"  Style="{StaticResource Jog}" Command="{Binding JogY_RevMid}"/>
+                        <Button Grid.Row="2" Grid.Column="3" Content="&lt;"     Style="{StaticResource Jog}" Command="{Binding JogY_RevSlow}"/>
+                        <Button Grid.Row="2" Grid.Column="5" Content="&gt;"     Style="{StaticResource Jog}" Command="{Binding JogY_FwdSlow}"/>
+                        <Button Grid.Row="2" Grid.Column="6" Content="&gt;&gt;" Style="{StaticResource Jog}" Command="{Binding JogY_FwdMid}"/>
+                        <Button Grid.Row="2" Grid.Column="7" Content="&gt;&gt;&gt;" Style="{StaticResource Jog}" Command="{Binding JogY_FwdFast}"/>
 
-                            <TextBlock Grid.Row="2" Grid.Column="0" Text="{Binding PositionY}" FontFamily="Consolas" FontSize="11" VerticalAlignment="Center" HorizontalAlignment="Center"/>
-                            <TextBox   Grid.Row="2" Grid.Column="1" Text="{Binding TargetY, UpdateSourceTrigger=PropertyChanged}" FontSize="11" Margin="2,2"/>
-                            <Button    Grid.Row="2" Grid.Column="2" Content="Go" FontSize="10" Margin="2,2" Command="{Binding MoveToYCommand}"/>
-
-                            <TextBlock Grid.Row="3" Grid.Column="0" Text="{Binding PositionZ}" FontFamily="Consolas" FontSize="11" VerticalAlignment="Center" HorizontalAlignment="Center"/>
-                            <TextBox   Grid.Row="3" Grid.Column="1" Text="{Binding TargetZ, UpdateSourceTrigger=PropertyChanged}" FontSize="11" Margin="2,2"/>
-                            <Button    Grid.Row="3" Grid.Column="2" Content="Go" FontSize="10" Margin="2,2" Command="{Binding MoveToZCommand}"/>
-
-                            <Button Grid.Row="4" Grid.Column="0" Grid.ColumnSpan="3"
-                                    Content="↻ Refresh" FontSize="10" Margin="2,2"
-                                    Command="{Binding RefreshPositionsCommand}"/>
-                        </Grid>
+                        <TextBlock Grid.Row="3" Grid.Column="0" Text="Z (ALT)"  Style="{StaticResource Lbl}" FontSize="10" VerticalAlignment="Center"/>
+                        <Button Grid.Row="3" Grid.Column="1" Content="&lt;&lt;&lt;" Style="{StaticResource Jog}" Command="{Binding JogZ_RevFast}"/>
+                        <Button Grid.Row="3" Grid.Column="2" Content="&lt;&lt;"  Style="{StaticResource Jog}" Command="{Binding JogZ_RevMid}"/>
+                        <Button Grid.Row="3" Grid.Column="3" Content="&lt;"     Style="{StaticResource Jog}" Command="{Binding JogZ_RevSlow}"/>
+                        <Button Grid.Row="3" Grid.Column="5" Content="&gt;"     Style="{StaticResource Jog}" Command="{Binding JogZ_FwdSlow}"/>
+                        <Button Grid.Row="3" Grid.Column="6" Content="&gt;&gt;" Style="{StaticResource Jog}" Command="{Binding JogZ_FwdMid}"/>
+                        <Button Grid.Row="3" Grid.Column="7" Content="&gt;&gt;&gt;" Style="{StaticResource Jog}" Command="{Binding JogZ_FwdFast}"/>
                     </Grid>
 
                     <!-- ── TPAA / API ── -->
@@ -272,7 +255,7 @@
                             <ColumnDefinition Width="90"/><ColumnDefinition Width="*"/>
                         </Grid.ColumnDefinitions>
                         <Grid.RowDefinitions>
-                            <RowDefinition Height="24"/><RowDefinition Height="24"/><RowDefinition Height="24"/>
+                            <RowDefinition Height="24"/><RowDefinition Height="24"/>
                         </Grid.RowDefinitions>
                         <TextBlock Grid.Row="0" Grid.Column="0" Text="URL:" Style="{StaticResource Lbl}"/>
                         <TextBox   Grid.Row="0" Grid.Column="1" Text="{Binding Settings.AdvancedApiUrl, UpdateSourceTrigger=LostFocus}" FontSize="11"/>
@@ -283,14 +266,6 @@
                             <TextBox Width="42" Text="{Binding Settings.Gain}" FontSize="11"/>
                             <TextBlock Text="  Bin:" Style="{StaticResource Lbl}" Margin="8,0,4,0"/>
                             <TextBox Width="30" Text="{Binding Settings.Binning}" FontSize="11"/>
-                        </StackPanel>
-
-                        <TextBlock Grid.Row="2" Grid.Column="0" Text="AZ / ALT:" Style="{StaticResource Lbl}"/>
-                        <StackPanel Grid.Row="2" Grid.Column="1" Orientation="Horizontal">
-                            <TextBox Width="46" Text="{Binding Settings.TpaaAzimuthDeg}" FontSize="11"/>
-                            <TextBlock Text="°  ALT:" Style="{StaticResource Lbl}" Margin="4,0,4,0"/>
-                            <TextBox Width="46" Text="{Binding Settings.TpaaAltitudeDeg}" FontSize="11"/>
-                            <TextBlock Text="°" Style="{StaticResource Lbl}" Margin="3,0,0,0"/>
                         </StackPanel>
                     </Grid>
 
@@ -314,8 +289,8 @@
                                     <RowDefinition Height="24"/><RowDefinition Height="24"/><RowDefinition Height="24"/>
                                 </Grid.RowDefinitions>
                                 <TextBlock Grid.Row="0" Grid.Column="0" Text="Tolerance:"     Style="{StaticResource Lbl}"/>
-                                <TextBox   Grid.Row="0" Grid.Column="1" Text="{Binding Settings.ToleranceArcsec}" FontSize="11"/>
-                                <TextBlock Grid.Row="0" Grid.Column="2" Text="&quot;" Style="{StaticResource Lbl}" Margin="3,0,0,0"/>
+                                <TextBox   Grid.Row="0" Grid.Column="1" Text="{Binding Settings.ToleranceArcmin}" FontSize="11"/>
+                                <TextBlock Grid.Row="0" Grid.Column="2" Text="'" Style="{StaticResource Lbl}" Margin="3,0,0,0"/>
                                 <TextBlock Grid.Row="1" Grid.Column="0" Text="Max iterations:" Style="{StaticResource Lbl}"/>
                                 <TextBox   Grid.Row="1" Grid.Column="1" Text="{Binding Settings.MaxIterations}" FontSize="11"/>
                                 <TextBlock Grid.Row="2" Grid.Column="0" Text="Probe steps:"   Style="{StaticResource Lbl}"/>
@@ -381,11 +356,7 @@
                     </Grid>
 
                     <!-- ── Log ── -->
-                    <StackPanel Orientation="Horizontal">
-                        <TextBlock Text="Log" Style="{StaticResource H}" Margin="0,10,8,3"/>
-                        <Button Content="Clear" FontSize="10" Padding="6,0" VerticalAlignment="Center"
-                                Command="{Binding ClearLogCommand}"/>
-                    </StackPanel>
+                    <TextBlock Text="Log" Style="{StaticResource H}"/>
                     <ListBox x:Name="SetupLog" ItemsSource="{Binding Log}" Style="{StaticResource Log}"
                              MinHeight="80" MaxHeight="200"/>
 

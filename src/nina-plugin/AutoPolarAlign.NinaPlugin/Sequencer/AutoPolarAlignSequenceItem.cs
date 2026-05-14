@@ -19,11 +19,11 @@ public sealed class AutoPolarAlignSequenceItem : SequenceItem
     private readonly PluginSettings _defaults = PluginSettings.Load();
 
     // ── Per-step overrides (shown in sequence editor) ─────────────────────────
-    private double _toleranceArcsec;
-    public double ToleranceArcsec
+    private double _toleranceArcmin;
+    public double ToleranceArcmin
     {
-        get => _toleranceArcsec;
-        set { _toleranceArcsec = value; RaisePropertyChanged(); }
+        get => _toleranceArcmin;
+        set { _toleranceArcmin = value; RaisePropertyChanged(); }
     }
 
     private int _maxIterations;
@@ -35,7 +35,8 @@ public sealed class AutoPolarAlignSequenceItem : SequenceItem
 
     public AutoPolarAlignSequenceItem()
     {
-        _toleranceArcsec = _defaults.ToleranceArcsec;
+        // Seed from plugin-wide defaults so sequences get sensible values immediately.
+        _toleranceArcmin = _defaults.ToleranceArcmin;
         _maxIterations   = _defaults.MaxIterations;
     }
 
@@ -48,7 +49,7 @@ public sealed class AutoPolarAlignSequenceItem : SequenceItem
 
         // Build a settings overlay that respects per-step overrides.
         var settings = PluginSettings.Load();
-        settings.ToleranceArcsec = ToleranceArcsec;
+        settings.ToleranceArcmin = ToleranceArcmin;
         settings.MaxIterations   = MaxIterations;
 
         await using var tpaa = new TpaaWsClient(settings);
@@ -75,7 +76,7 @@ public sealed class AutoPolarAlignSequenceItem : SequenceItem
     // ── Clone (sequencer requires this) ───────────────────────────────────────
     public override object Clone() => new AutoPolarAlignSequenceItem
     {
-        ToleranceArcsec = ToleranceArcsec,
+        ToleranceArcmin = ToleranceArcmin,
         MaxIterations   = MaxIterations
     };
 

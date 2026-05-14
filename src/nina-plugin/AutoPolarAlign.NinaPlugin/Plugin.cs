@@ -1,8 +1,6 @@
 using System.ComponentModel.Composition;
 using System.Windows;
 using System.Windows.Media;
-using AutoPolarAlign.NinaPlugin.Dockable;
-using AutoPolarAlign.NinaPlugin.Sequencer;
 using NINA.Plugin.Interfaces;
 using NINA.Plugin.ManifestDefinition;
 
@@ -27,7 +25,12 @@ public class Plugin : IPluginManifest
     public IPluginInstallerDetails Installer    => null!;
     public IPluginDescription      Descriptions => null!;
 
-    public const string IconKey      = "AutoPolarAlignIconGeometry";
+    // Resource key referenced by ExportMetadata("Icon") on the sequence item.
+    public const string IconKey = "AutoPolarAlignIconGeometry";
+
+    // Polar-scope reticle path (20×20 grid, EvenOdd):
+    //   outer ring  = polar scope circular frame
+    //   north arrow = align to celestial north pole
     public const string IconPathData =
         "M 10,1.5 A 8.5,8.5 0 0,1 18.5,10 A 8.5,8.5 0 0,1 10,18.5 " +
         "A 8.5,8.5 0 0,1 1.5,10 A 8.5,8.5 0 0,1 10,1.5 Z " +
@@ -38,30 +41,16 @@ public class Plugin : IPluginManifest
 
     public Task Initialize()
     {
-        // NINA may call Initialize() from a background thread. All WPF resource
-        // and DependencyObject operations must run on the UI thread to avoid
-        // deadlocking with WPF's internal resource-dictionary lock.
-        return Application.Current.Dispatcher.InvokeAsync(() =>
-        {
-            var geom = PathGeometry.CreateFromGeometry(Geometry.Parse(IconPathData));
-            geom.FillRule = FillRule.EvenOdd;
-            geom.Freeze();
-            Application.Current.Resources[IconKey] = geom;
+        // Register the icon geometry for the sequence item to look up.
+        var geom = PathGeometry.CreateFromGeometry(Geometry.Parse(IconPathData));
+        geom.FillRule = FillRule.EvenOdd;
+        geom.Freeze();
+        Application.Current.Resources[IconKey] = geom;
 
-            // Dockable panel — NINA looks up by key "{fullNamespace}.{ClassName}_Dockable"
-            var dockableTemplate = new DataTemplate(typeof(AutoPolarAlignVM))
-            {
-                VisualTree = new FrameworkElementFactory(typeof(AutoPolarAlignView))
-            };
-            Application.Current.Resources["AutoPolarAlign.NinaPlugin.Dockable.AutoPolarAlignVM_Dockable"] = dockableTemplate;
+        // DataTemplates for dockable panel and sequence item are registered via
+        // the MEF-exported ResourceDictionary in Dockable/DataTemplates.xaml.
 
-            // Sequence item
-            var seqTemplate = new DataTemplate(typeof(AutoPolarAlignSequenceItem))
-            {
-                VisualTree = new FrameworkElementFactory(typeof(AutoPolarAlignSequenceItemView))
-            };
-            Application.Current.Resources[typeof(AutoPolarAlignSequenceItem)] = seqTemplate;
-        }).Task;
+        return Task.CompletedTask;
     }
 
     public Task Teardown() => Task.CompletedTask;

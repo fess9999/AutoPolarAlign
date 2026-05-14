@@ -9,9 +9,9 @@
 
         <TextBlock Text="Tolerance:" VerticalAlignment="Center" Margin="0,0,6,0"/>
         <TextBox Width="55"
-                 Text="{Binding ToleranceArcsec, StringFormat={}{0:F0}, UpdateSourceTrigger=LostFocus}"
+                 Text="{Binding ToleranceArcmin, StringFormat={}{0:F1}, UpdateSourceTrigger=LostFocus}"
                  VerticalContentAlignment="Center"/>
-        <TextBlock Text="arcsec" VerticalAlignment="Center" Margin="4,0,16,0"/>
+        <TextBlock Text="arcmin" VerticalAlignment="Center" Margin="4,0,16,0"/>
 
         <TextBlock Text="Max iterations:" VerticalAlignment="Center" Margin="0,0,6,0"/>
         <TextBox Width="45"

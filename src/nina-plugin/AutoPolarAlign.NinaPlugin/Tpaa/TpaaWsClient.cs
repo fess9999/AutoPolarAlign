@@ -45,9 +45,7 @@ public sealed class TpaaWsClient : IAsyncDisposable
         {
             ExposureTime = _settings.ExposureSeconds,
             Gain         = _settings.Gain,
-            Binning      = _settings.Binning,
-            AzDegrees    = _settings.TpaaAzimuthDeg,
-            AltDegrees   = _settings.TpaaAltitudeDeg
+            Binning      = _settings.Binning
         };
 
         await SendAsync(JsonSerializer.Serialize(request), ct);
