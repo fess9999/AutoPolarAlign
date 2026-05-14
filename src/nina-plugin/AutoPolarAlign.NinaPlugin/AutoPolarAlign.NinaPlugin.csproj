@@ -29,6 +29,10 @@
       <HintPath>$(NINARoot)\NINA.Equipment.dll</HintPath>
       <Private>false</Private>
     </Reference>
+    <Reference Include="NINA.Profile">
+      <HintPath>$(NINARoot)\NINA.Profile.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
     <Reference Include="NINA.Sequencer">
       <HintPath>$(NINARoot)\NINA.Sequencer.dll</HintPath>
       <Private>false</Private>

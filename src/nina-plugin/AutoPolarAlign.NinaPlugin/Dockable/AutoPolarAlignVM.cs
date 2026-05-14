@@ -1,65 +1,20 @@
 using System.Collections.ObjectModel;
-using System.ComponentModel;
-using System.Windows;
 using System.ComponentModel.Composition;
 using System.IO.Ports;
-using System.Runtime.CompilerServices;
 using System.Windows.Input;
 using System.Windows.Media;
 using AutoPolarAlign.NinaPlugin.Alignment;
 using AutoPolarAlign.NinaPlugin.Hardware;
 using AutoPolarAlign.NinaPlugin.Settings;
 using AutoPolarAlign.NinaPlugin.Tpaa;
-using NINA.Core.Model;
-using NINA.Equipment.Interfaces.ViewModel;
+using NINA.Profile.Interfaces;
+using NINA.WPF.Base.ViewModel;
 
 namespace AutoPolarAlign.NinaPlugin.Dockable;
 
-[Export(typeof(IDockableVM))]
-public sealed class AutoPolarAlignVM : INotifyPropertyChanged, IDockableVM
+[Export(typeof(NINA.Equipment.Interfaces.ViewModel.IDockableVM))]
+public sealed class AutoPolarAlignVM : DockableVM
 {
-    // ── IDockableVM implementation ────────────────────────────────────────────
-    private string _title = "Auto Polar Align";
-    public string Title { get => _title; set => Set(ref _title, value); }
-
-    private bool _isSizeable = true;
-    public bool IsSizeable { get => _isSizeable; set => Set(ref _isSizeable, value); }
-
-    private bool _canClose = true;
-    public bool CanClose { get => _canClose; set => Set(ref _canClose, value); }
-
-    private string _contentId = "AutoPolarAlignVM";
-    public string ContentId { get => _contentId; set => Set(ref _contentId, value); }
-
-    private bool _isVisible = true;
-    public bool IsVisible { get => _isVisible; set => Set(ref _isVisible, value); }
-
-    private bool _isClosed;
-    public bool IsClosed { get => _isClosed; set => Set(ref _isClosed, value); }
-
-    private object? _anchor;
-    public object? Anchor { get => _anchor; set => Set(ref _anchor, value); }
-
-    private ApplicationStatus? _applicationStatus;
-    public ApplicationStatus? ApplicationStatus
-    {
-        get => _applicationStatus;
-        set => Set(ref _applicationStatus, value);
-    }
-
-    private bool _hasSettings;
-    public bool HasSettings { get => _hasSettings; set => Set(ref _hasSettings, value); }
-
-    private bool _isTool;
-    public bool IsTool { get => _isTool; set => Set(ref _isTool, value); }
-
-    private GeometryGroup? _imageGeometry;
-    public GeometryGroup? ImageGeometry { get => _imageGeometry; set => Set(ref _imageGeometry, value); }
-
-    public ICommand HideCommand { get; }
-
-    public void Hide(object o) { IsVisible = false; IsClosed = true; }
-
     // ── Sub-systems ───────────────────────────────────────────────────────────
     public PluginSettings Settings { get; } = PluginSettings.Load();
     private ApaSerial     _serial  = new();
@@ -69,33 +24,33 @@ public sealed class AutoPolarAlignVM : INotifyPropertyChanged, IDockableVM
 
     // ── Observable state ──────────────────────────────────────────────────────
     private bool _isConnected;
-    public bool IsConnected { get => _isConnected; set => Set(ref _isConnected, value); }
+    public bool IsConnected { get => _isConnected; set { _isConnected = value; RaisePropertyChanged(); } }
 
     private string _statusText = "Disconnected.";
-    public string StatusText { get => _statusText; set => Set(ref _statusText, value); }
+    public string StatusText { get => _statusText; set { _statusText = value; RaisePropertyChanged(); } }
 
     private bool _isRunning;
-    public bool IsRunning { get => _isRunning; set => Set(ref _isRunning, value); }
+    public bool IsRunning { get => _isRunning; set { _isRunning = value; RaisePropertyChanged(); } }
 
     private int _currentIteration;
-    public int CurrentIteration { get => _currentIteration; set => Set(ref _currentIteration, value); }
+    public int CurrentIteration { get => _currentIteration; set { _currentIteration = value; RaisePropertyChanged(); } }
 
     private double _azError;
-    public double AzError { get => _azError; set => Set(ref _azError, value); }
+    public double AzError { get => _azError; set { _azError = value; RaisePropertyChanged(); } }
 
     private double _altError;
-    public double AltError { get => _altError; set => Set(ref _altError, value); }
+    public double AltError { get => _altError; set { _altError = value; RaisePropertyChanged(); } }
 
     private double _totalError;
-    public double TotalError { get => _totalError; set => Set(ref _totalError, value); }
+    public double TotalError { get => _totalError; set { _totalError = value; RaisePropertyChanged(); } }
 
     private string _coeffAzText = "learning…";
-    public string CoeffAzText { get => _coeffAzText; set => Set(ref _coeffAzText, value); }
+    public string CoeffAzText { get => _coeffAzText; set { _coeffAzText = value; RaisePropertyChanged(); } }
 
     private string _coeffAltText = "learning…";
-    public string CoeffAltText { get => _coeffAltText; set => Set(ref _coeffAltText, value); }
+    public string CoeffAltText { get => _coeffAltText; set { _coeffAltText = value; RaisePropertyChanged(); } }
 
-    public ObservableCollection<string> IterationLog { get; } = new();
+    public ObservableCollection<string> IterationLog  { get; } = new();
     public ObservableCollection<string> AvailablePorts { get; } = new();
 
     // ── Commands ──────────────────────────────────────────────────────────────
@@ -113,10 +68,11 @@ public sealed class AutoPolarAlignVM : INotifyPropertyChanged, IDockableVM
     public ICommand SaveConfigCommand   { get; }
     public ICommand SaveSettingsCommand { get; }
 
-    public AutoPolarAlignVM()
+    [ImportingConstructor]
+    public AutoPolarAlignVM(IProfileService profileService) : base(profileService)
     {
-        HideCommand = new RelayCommand(() => Hide(this));
-        // Build icon directly from the path constant — avoids init-order dependency.
+        Title = "Auto Polar Align";
+
         var pg = PathGeometry.CreateFromGeometry(Geometry.Parse(Plugin.IconPathData));
         pg.FillRule = FillRule.EvenOdd;
         pg.Freeze();
@@ -260,15 +216,5 @@ public sealed class AutoPolarAlignVM : INotifyPropertyChanged, IDockableVM
         var idx = config.IndexOf("AZ_MAP:", StringComparison.OrdinalIgnoreCase);
         if (idx < 0) return 1;
         return config[(idx + 7)..].TrimStart().StartsWith("-") ? -1 : 1;
-    }
-
-    // ── INotifyPropertyChanged ────────────────────────────────────────────────
-    public event PropertyChangedEventHandler? PropertyChanged;
-
-    private void Set<T>(ref T field, T value, [CallerMemberName] string? name = null)
-    {
-        if (Equals(field, value)) return;
-        field = value;
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
     }
 }

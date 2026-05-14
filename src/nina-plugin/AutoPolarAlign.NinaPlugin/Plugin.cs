@@ -1,8 +1,6 @@
 using System.ComponentModel.Composition;
 using System.Windows;
 using System.Windows.Media;
-using AutoPolarAlign.NinaPlugin.Dockable;
-using AutoPolarAlign.NinaPlugin.Sequencer;
 using NINA.Plugin.Interfaces;
 using NINA.Plugin.ManifestDefinition;
 
@@ -43,24 +41,14 @@ public class Plugin : IPluginManifest
 
     public Task Initialize()
     {
+        // Register the icon geometry for the sequence item to look up.
         var geom = PathGeometry.CreateFromGeometry(Geometry.Parse(IconPathData));
         geom.FillRule = FillRule.EvenOdd;
         geom.Freeze();
         Application.Current.Resources[IconKey] = geom;
 
-        // DataTemplate: AutoPolarAlignVM → AutoPolarAlignView (dockable panel content)
-        var dockableTemplate = new DataTemplate(typeof(AutoPolarAlignVM))
-        {
-            VisualTree = new FrameworkElementFactory(typeof(AutoPolarAlignView))
-        };
-        Application.Current.Resources[typeof(AutoPolarAlignVM)] = dockableTemplate;
-
-        // DataTemplate: AutoPolarAlignSequenceItem → inline sequence editor view
-        var seqTemplate = new DataTemplate(typeof(AutoPolarAlignSequenceItem))
-        {
-            VisualTree = new FrameworkElementFactory(typeof(AutoPolarAlignSequenceItemView))
-        };
-        Application.Current.Resources[typeof(AutoPolarAlignSequenceItem)] = seqTemplate;
+        // DataTemplates for dockable panel and sequence item are registered via
+        // the MEF-exported ResourceDictionary in Dockable/DataTemplates.xaml.
 
         return Task.CompletedTask;
     }
