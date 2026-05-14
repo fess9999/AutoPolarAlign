@@ -12,10 +12,9 @@ void configLoadDefaults() {
     gConfig.az_map_y      = DEFAULT_AZ_MAP_Y;
     gConfig.led_enabled   = DEFAULT_LED_ENABLED;
     for (int i = 0; i < AXIS_COUNT; i++) {
-        gConfig.speed[i]          = DEFAULT_SPEED;
-        gConfig.accel[i]          = DEFAULT_ACCEL;
-        gConfig.backlash[i]       = DEFAULT_BACKLASH;
-        gConfig.backlash_speed[i] = DEFAULT_BACKLASH_SPEED;
+        gConfig.speed[i]    = DEFAULT_SPEED;
+        gConfig.accel[i]    = DEFAULT_ACCEL;
+        gConfig.backlash[i] = DEFAULT_BACKLASH;
     }
 }
 

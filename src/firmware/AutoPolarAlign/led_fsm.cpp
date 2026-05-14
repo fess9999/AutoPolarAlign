@@ -10,12 +10,11 @@
 
 struct PatternStep { uint16_t on_ms; uint16_t off_ms; };
 
-static const PatternStep PAT_BOOT[]     = { {50, 100} };  // × 3
-static const PatternStep PAT_IDLE[]     = { {50, 950} };  // loop
-static const PatternStep PAT_MOVING[]   = { {100, 100} }; // loop
-static const PatternStep PAT_BACKLASH[] = { {300, 300} }; // loop
-static const PatternStep PAT_ACK[]      = { {20, 0} };    // × 1
-static const PatternStep PAT_ERROR[]    = { {50, 100}, {50, 500} }; // loop (double-blink)
+static const PatternStep PAT_BOOT[]   = { {50, 100} };  // × 3
+static const PatternStep PAT_IDLE[]   = { {50, 950} };  // loop
+static const PatternStep PAT_MOVING[] = { {100, 100} }; // loop
+static const PatternStep PAT_ACK[]    = { {20, 0} };    // × 1
+static const PatternStep PAT_ERROR[]  = { {50, 100}, {50, 500} }; // loop (double-blink)
 
 struct PatternDef {
     const PatternStep* steps;
@@ -24,13 +23,12 @@ struct PatternDef {
 };
 
 static const PatternDef PATTERNS[] = {
-    /* LED_IDLE     */ { PAT_IDLE,     1, -1 },
-    /* LED_MOVING   */ { PAT_MOVING,   1, -1 },
-    /* LED_BACKLASH */ { PAT_BACKLASH, 1, -1 },
-    /* LED_ACK      */ { PAT_ACK,      1,  1 },
-    /* LED_ERROR    */ { PAT_ERROR,    2, -1 },
-    /* LED_BOOT     */ { PAT_BOOT,     1,  3 },
-    /* LED_OFF      */ { nullptr,      0, -1 },
+    /* LED_IDLE    */ { PAT_IDLE,   1, -1 },
+    /* LED_MOVING  */ { PAT_MOVING, 1, -1 },
+    /* LED_ACK     */ { PAT_ACK,    1,  1 },
+    /* LED_ERROR   */ { PAT_ERROR,  2, -1 },
+    /* LED_BOOT    */ { PAT_BOOT,   1,  3 },
+    /* LED_OFF     */ { nullptr,    0, -1 },
 };
 
 // ── State ─────────────────────────────────────────────────────────────────────

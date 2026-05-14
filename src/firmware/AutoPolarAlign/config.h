@@ -26,14 +26,13 @@
 #define FW_VERSION "1.0"
 
 // ── EEPROM ───────────────────────────────────────────────────────────────────
-#define EEPROM_MAGIC      0xA17C
+#define EEPROM_MAGIC      0xA17D  // bumped: removed backlash_speed from struct
 #define EEPROM_BASE_ADDR  0
 
 // ── Motion defaults ──────────────────────────────────────────────────────────
-#define DEFAULT_SPEED          200.0f   // steps/sec
-#define DEFAULT_ACCEL          100.0f   // steps/sec²
-#define DEFAULT_BACKLASH_SPEED 400.0f   // steps/sec during backlash injection
-#define DEFAULT_BACKLASH       0        // steps (0 = disabled)
+#define DEFAULT_SPEED    200.0f   // steps/sec
+#define DEFAULT_ACCEL    100.0f   // steps/sec²
+#define DEFAULT_BACKLASH 0        // steps (0 = disabled)
 #define DEFAULT_MICROSTEP_CFG  8    // TMC2208 standalone with MS1=MS2=LOW = 1/8
 #define DEFAULT_AZ_MAP_X       (+1)
 #define DEFAULT_AZ_MAP_Y       (-1)

@@ -124,13 +124,10 @@ static void handleGetConfig() {
         Serial.print(gConfig.az_map_x > 0 ? "+1" : "-1");
         Serial.print(',');
         Serial.print(gConfig.az_map_y > 0 ? "+1" : "-1");
-    Serial.print(F("|BACKLASH_X:"));       Serial.print(gConfig.backlash[AXIS_X]);
-    Serial.print(F("|BACKLASH_Y:"));       Serial.print(gConfig.backlash[AXIS_Y]);
-    Serial.print(F("|BACKLASH_Z:"));       Serial.print(gConfig.backlash[AXIS_Z]);
-    Serial.print(F("|BACKLASH_SPEED_X:")); Serial.print(gConfig.backlash_speed[AXIS_X]);
-    Serial.print(F("|BACKLASH_SPEED_Y:")); Serial.print(gConfig.backlash_speed[AXIS_Y]);
-    Serial.print(F("|BACKLASH_SPEED_Z:")); Serial.print(gConfig.backlash_speed[AXIS_Z]);
-    Serial.print(F("|LED:"));             Serial.println(gConfig.led_enabled ? F("ON") : F("OFF"));
+    Serial.print(F("|BACKLASH_X:")); Serial.print(gConfig.backlash[AXIS_X]);
+    Serial.print(F("|BACKLASH_Y:")); Serial.print(gConfig.backlash[AXIS_Y]);
+    Serial.print(F("|BACKLASH_Z:")); Serial.print(gConfig.backlash[AXIS_Z]);
+    Serial.print(F("|LED:"));        Serial.println(gConfig.led_enabled ? F("ON") : F("OFF"));
 }
 
 static void handleGetBacklash() {
@@ -185,20 +182,40 @@ static void handleSetBacklash() {
     replyOK();
 }
 
-static void handleSetBacklashSpeed() {
-    // SET BACKLASH_SPEED X/Y/Z <steps/s>
-    int8_t ax = parseAxis(2);
-    if (ax < 0 || tokenCount < 4) { replyErr(F("ARGS")); return; }
-    gConfig.backlash_speed[ax] = tokenFloat(3);
-    configSave();
-    replyOK();
-}
 
 static void handleSetLed() {
     if (tokenCount < 3) { replyErr(F("ARGS")); return; }
     gConfig.led_enabled = tokenIs(2, "ON");
     configSave();
     replyOK();
+}
+
+// ── Diagnostic: manual step pulse, bypasses AccelStepper ─────────────────────
+static void handleTest() {
+    // TEST X|Y|Z <steps> — one step per second, blocking
+    int8_t ax = parseAxis(1);
+    if (ax < 0 || tokenCount < 3) { replyErr(F("ARGS")); return; }
+
+    const uint8_t stepPins[3] = { PIN_X_STEP, PIN_Y_STEP, PIN_Z_STEP };
+    const uint8_t dirPins[3]  = { PIN_X_DIR,  PIN_Y_DIR,  PIN_Z_DIR  };
+
+    long steps = tokenLong(2);
+    uint8_t sPin = stepPins[ax];
+    uint8_t dPin = dirPins[ax];
+
+    digitalWrite(dPin, steps > 0 ? HIGH : LOW);
+    if (steps < 0) steps = -steps;
+
+    motorsEnable();
+    for (long i = 0; i < steps; i++) {
+        digitalWrite(PIN_LED, HIGH);
+        digitalWrite(sPin, HIGH);
+        delay(500);
+        digitalWrite(PIN_LED, LOW);
+        digitalWrite(sPin, LOW);
+        delay(500);
+    }
+    Serial.println(F("OK"));
 }
 
 // ── Motion handlers ───────────────────────────────────────────────────────────
@@ -312,11 +329,11 @@ void serialDispatch(char* buf, uint8_t len) {
     else if (tokenIs(0, "MOVETO") && tokenIs(1, "ALT"))   handleMoveToAlt();
     else if (tokenIs(0, "MOVETO"))                        handleMoveTo();
     else if (tokenIs(0, "JOG"))                           handleJog();
+    else if (tokenIs(0, "TEST"))                          handleTest();
     else if (tokenIs(0, "SET") && tokenIs(1, "SPEED"))         handleSetSpeed();
     else if (tokenIs(0, "SET") && tokenIs(1, "ACCEL"))         handleSetAccel();
     else if (tokenIs(0, "SET") && tokenIs(1, "MICROSTEP_CFG")) handleSetMicrostep();
     else if (tokenIs(0, "SET") && tokenIs(1, "AZ_MAP"))        handleSetAzMap();
-    else if (tokenIs(0, "SET") && tokenIs(1, "BACKLASH_SPEED"))handleSetBacklashSpeed();
     else if (tokenIs(0, "SET") && tokenIs(1, "BACKLASH"))      handleSetBacklash();
     else if (tokenIs(0, "SET") && tokenIs(1, "LED"))           handleSetLed();
     else replyErr(F("UNKNOWN"));
