@@ -38,27 +38,30 @@ public class Plugin : IPluginManifest
 
     public Task Initialize()
     {
-        // Icon geometry
-        var geom = PathGeometry.CreateFromGeometry(Geometry.Parse(IconPathData));
-        geom.FillRule = FillRule.EvenOdd;
-        geom.Freeze();
-        Application.Current.Resources[IconKey] = geom;
-
-        // Dockable panel — key must match "{fullNamespace}.{ClassName}_Dockable"
-        var dockableTemplate = new DataTemplate(typeof(AutoPolarAlignVM))
+        // NINA may call Initialize() from a background thread. All WPF resource
+        // and DependencyObject operations must run on the UI thread to avoid
+        // deadlocking with WPF's internal resource-dictionary lock.
+        return Application.Current.Dispatcher.InvokeAsync(() =>
         {
-            VisualTree = new FrameworkElementFactory(typeof(AutoPolarAlignView))
-        };
-        Application.Current.Resources["AutoPolarAlign.NinaPlugin.Dockable.AutoPolarAlignVM_Dockable"] = dockableTemplate;
+            var geom = PathGeometry.CreateFromGeometry(Geometry.Parse(IconPathData));
+            geom.FillRule = FillRule.EvenOdd;
+            geom.Freeze();
+            Application.Current.Resources[IconKey] = geom;
 
-        // Sequence item — use type as key for DataType-based DataTemplate lookup
-        var seqTemplate = new DataTemplate(typeof(AutoPolarAlignSequenceItem))
-        {
-            VisualTree = new FrameworkElementFactory(typeof(AutoPolarAlignSequenceItemView))
-        };
-        Application.Current.Resources[typeof(AutoPolarAlignSequenceItem)] = seqTemplate;
+            // Dockable panel — NINA looks up by key "{fullNamespace}.{ClassName}_Dockable"
+            var dockableTemplate = new DataTemplate(typeof(AutoPolarAlignVM))
+            {
+                VisualTree = new FrameworkElementFactory(typeof(AutoPolarAlignView))
+            };
+            Application.Current.Resources["AutoPolarAlign.NinaPlugin.Dockable.AutoPolarAlignVM_Dockable"] = dockableTemplate;
 
-        return Task.CompletedTask;
+            // Sequence item
+            var seqTemplate = new DataTemplate(typeof(AutoPolarAlignSequenceItem))
+            {
+                VisualTree = new FrameworkElementFactory(typeof(AutoPolarAlignSequenceItemView))
+            };
+            Application.Current.Resources[typeof(AutoPolarAlignSequenceItem)] = seqTemplate;
+        }).Task;
     }
 
     public Task Teardown() => Task.CompletedTask;

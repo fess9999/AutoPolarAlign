@@ -139,10 +139,14 @@ public sealed class AutoPolarAlignVM : DockableVM
     {
         Title = "Auto Polar Align";
 
-        var pg = PathGeometry.CreateFromGeometry(Geometry.Parse(Plugin.IconPathData));
-        pg.FillRule = FillRule.EvenOdd; pg.Freeze();
-        var gg = new GeometryGroup(); gg.Children.Add(pg); gg.Freeze();
-        ImageGeometry = gg;
+        // DependencyObject creation must be on the UI thread.
+        Application.Current.Dispatcher.InvokeAsync(() =>
+        {
+            var pg = PathGeometry.CreateFromGeometry(Geometry.Parse(Plugin.IconPathData));
+            pg.FillRule = FillRule.EvenOdd; pg.Freeze();
+            var gg = new GeometryGroup(); gg.Children.Add(pg); gg.Freeze();
+            ImageGeometry = gg;
+        });
 
         // ── Commands ──
         ClearLogCommand         = new RelayCommand(() => Log.Clear());
