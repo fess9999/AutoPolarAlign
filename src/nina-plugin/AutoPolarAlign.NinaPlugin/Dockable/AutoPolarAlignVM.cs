@@ -272,12 +272,17 @@ public sealed class AutoPolarAlignVM : DockableVM
             ConnectionStatus = $"Connected — {Settings.ComPort}";
             StatusText       = "Ready.";
         }
-        catch (OperationCanceledException) { }
+        catch (OperationCanceledException)
+        {
+            IsConnected      = false;
+            ConnectionStatus = "Connect timeout — check port and Arduino.";
+            StatusText       = "No response from Arduino within 10 s.";
+        }
         catch (Exception ex)
         {
             IsConnected      = false;
-            ConnectionStatus = "Retrying…";
-            StatusText       = $"Connect error: {ex.Message}";
+            ConnectionStatus = $"Connect failed: {ex.Message}";
+            StatusText       = ex.Message;
         }
     }
 

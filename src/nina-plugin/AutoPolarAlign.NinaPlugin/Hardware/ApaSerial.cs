@@ -35,15 +35,23 @@ public sealed class ApaSerial : IDisposable
             WriteTimeout = 2000,
             NewLine      = "\r\n"
         };
-        _port.Open();
+        // Open on a thread-pool thread so the UI stays responsive.
+        await Task.Run(() => _port.Open(), ct);
 
         _readerCts = new CancellationTokenSource();
-        _ = ReadLoopAsync(_readerCts.Token);
+        // ReadLoopAsync calls SerialPort.ReadLine() which is synchronous and blocks for up to
+        // ReadTimeout ms on each call. Must run on a dedicated thread pool thread, never inline
+        // on the UI thread (which would freeze NINA during every 2-second timeout cycle).
+        _ = Task.Run(() => ReadLoopAsync(_readerCts.Token), _readerCts.Token);
 
-        await Task.Delay(200, ct);
+        await Task.Delay(500, ct);
         DrainQueue();
 
-        var reply = await QueryAsync("IDENTIFY", ct);
+        // Apply a 10-second timeout so a non-responsive Arduino fails quickly.
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(10));
+
+        var reply = await QueryAsync("IDENTIFY", timeout.Token);
         bool ok = reply.StartsWith("APA:", StringComparison.Ordinal);
         if (ok) Current = this;
         return ok;
