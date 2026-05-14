@@ -101,7 +101,6 @@ public sealed class AutoPolarAlignVM : DockableVM
     public ICommand MoveToYCommand            { get; }
     public ICommand MoveToZCommand            { get; }
     public ICommand ApplyFirmwareCommand      { get; }
-    public ICommand ReadFirmwareCommand       { get; }
     public ICommand SaveSettingsCommand       { get; }
 
     // Jog: 3 speeds × 2 directions × 3 axes = 18 commands
@@ -143,7 +142,6 @@ public sealed class AutoPolarAlignVM : DockableVM
         MoveToYCommand          = new AsyncRelayCommand(() => MoveToAsync("Y", TargetY), () => IsConnected);
         MoveToZCommand          = new AsyncRelayCommand(() => MoveToAsync("Z", TargetZ), () => IsConnected);
         ApplyFirmwareCommand    = new AsyncRelayCommand(ApplyFirmwareAsync,  () => IsConnected);
-        ReadFirmwareCommand     = new AsyncRelayCommand(ReadFirmwareAsync,   () => IsConnected);
         SaveSettingsCommand     = new RelayCommand(Settings.Save);
 
         // Jog commands — speed factor: 1.0 = full ProbeSteps, 0.5 = half, 0.25 = quarter
@@ -322,16 +320,6 @@ public sealed class AutoPolarAlignVM : DockableVM
     }
 
     // ── Firmware config ───────────────────────────────────────────────────────
-
-    private async Task ReadFirmwareAsync()
-    {
-        if (!IsConnected) return;
-        var ct  = CancellationToken.None;
-        var cfg = await _serial.QueryAsync("GET CONFIG", ct);
-        ParseConfig(cfg);
-        var pos = await _serial.QueryAsync("GET POS", ct);
-        ParsePositions(pos);
-    }
 
     private async Task ApplyFirmwareAsync()
     {
