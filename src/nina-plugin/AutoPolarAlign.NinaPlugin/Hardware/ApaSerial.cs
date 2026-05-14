@@ -6,17 +6,20 @@ namespace AutoPolarAlign.NinaPlugin.Hardware;
 /// <summary>
 /// Serial port wrapper for the AutoPolarAlign Arduino.
 /// Command pattern: send command → receive ACK → receive DONE:label
-/// Query commands (IDENTIFY, GET *) respond synchronously with a single line.
+/// Fires <see cref="UnexpectedDisconnect"/> when the port closes without an explicit Disconnect() call.
 /// </summary>
 public sealed class ApaSerial : IDisposable
 {
-    // Shared connection — dockable VM sets this; sequence item reads it.
     public static ApaSerial? Current { get; private set; }
 
     private SerialPort? _port;
     private readonly ConcurrentQueue<string> _lineQueue = new();
     private readonly SemaphoreSlim _lineAvailable = new(0);
     private CancellationTokenSource? _readerCts;
+    private bool _explicitDisconnect;
+
+    /// <summary>Raised on a background thread when the port closes unexpectedly.</summary>
+    public event Action? UnexpectedDisconnect;
 
     public bool IsConnected => _port?.IsOpen == true;
 
@@ -24,7 +27,10 @@ public sealed class ApaSerial : IDisposable
 
     public async Task<bool> ConnectAsync(string comPort, CancellationToken ct = default)
     {
+        _explicitDisconnect = true;
         Disconnect();
+        _explicitDisconnect = false;
+
         _port = new SerialPort(comPort, 115200, Parity.None, 8, StopBits.One)
         {
             ReadTimeout  = 2000,
@@ -36,7 +42,6 @@ public sealed class ApaSerial : IDisposable
         _readerCts = new CancellationTokenSource();
         _ = ReadLoopAsync(_readerCts.Token);
 
-        // Flush any startup noise, then identify
         await Task.Delay(200, ct);
         DrainQueue();
 
@@ -48,6 +53,7 @@ public sealed class ApaSerial : IDisposable
 
     public void Disconnect()
     {
+        _explicitDisconnect = true;
         if (Current == this) Current = null;
         _readerCts?.Cancel();
         _readerCts = null;
@@ -59,7 +65,6 @@ public sealed class ApaSerial : IDisposable
 
     // ── Command helpers ───────────────────────────────────────────────────────
 
-    /// <summary>Send command, wait for ACK then DONE:label. Returns the label after colon.</summary>
     public async Task<string> MoveAsync(string command, CancellationToken ct)
     {
         WriteLine(command);
@@ -68,7 +73,6 @@ public sealed class ApaSerial : IDisposable
         return done["DONE:".Length..];
     }
 
-    /// <summary>Send command, wait for the first response line.</summary>
     public async Task<string> QueryAsync(string command, CancellationToken ct = default)
     {
         DrainQueue();
@@ -76,33 +80,20 @@ public sealed class ApaSerial : IDisposable
         return await ReadLineAsync(ct);
     }
 
-    /// <summary>Send any raw command, return first response line (OK, ACK, value, etc.).</summary>
     public async Task<string> SendRawAsync(string command, CancellationToken ct = default)
         => await QueryAsync(command, ct);
 
-    /// <summary>Waits for DONE after an already-sent motion command (e.g. pre-retract JOG).</summary>
     public async Task WaitDoneAsync(CancellationToken ct)
         => await WaitForPrefixAsync("DONE:", ct);
 
-    // ── AZ/ALT move with safety retract ──────────────────────────────────────
-
-    /// <summary>
-    /// Move AZ by azSteps and ALT by altSteps simultaneously, with a safety
-    /// pre-retract of the opposing AZ motor before each AZ correction.
-    /// azMapX / azMapY must be +1 or -1 (read from GET CONFIG on connect).
-    /// </summary>
     public async Task MoveWithSafetyAsync(long azSteps, long altSteps,
         int azMapX, int safetyRetractSteps, CancellationToken ct)
     {
         if (azSteps != 0 && safetyRetractSteps > 0)
         {
-            // Determine which motor retracts: for positive AZ, az_map_x=+1 means X pushes → retract Y
-            // For negative AZ, X retracts → retract X first.
-            // "Retract" always = negative steps on that motor (physical retraction convention).
             string retractCmd = (azSteps > 0 && azMapX > 0) || (azSteps < 0 && azMapX < 0)
-                ? $"JOG Y -{safetyRetractSteps}"   // X pushes, retract Y
-                : $"JOG X -{safetyRetractSteps}";  // Y pushes, retract X
-
+                ? $"JOG Y -{safetyRetractSteps}"
+                : $"JOG X -{safetyRetractSteps}";
             await MoveAsync(retractCmd, ct);
         }
 
@@ -136,6 +127,15 @@ public sealed class ApaSerial : IDisposable
             }
         }
         catch (OperationCanceledException) { }
+
+        // If we dropped out without an explicit Disconnect(), the port died unexpectedly.
+        if (!_explicitDisconnect && !ct.IsCancellationRequested)
+        {
+            if (Current == this) Current = null;
+            _port?.Dispose();
+            _port = null;
+            UnexpectedDisconnect?.Invoke();
+        }
     }
 
     private async Task<string> ReadLineAsync(CancellationToken ct)

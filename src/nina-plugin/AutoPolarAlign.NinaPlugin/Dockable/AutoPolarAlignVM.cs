@@ -1,6 +1,8 @@
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.ComponentModel.Composition;
 using System.IO.Ports;
+using System.Runtime.CompilerServices;
 using System.Windows.Input;
 using System.Windows.Media;
 using AutoPolarAlign.NinaPlugin.Alignment;
@@ -17,45 +19,87 @@ public sealed class AutoPolarAlignVM : DockableVM
 {
     // ── Sub-systems ───────────────────────────────────────────────────────────
     public PluginSettings Settings { get; } = PluginSettings.Load();
-    private ApaSerial     _serial  = new();
+    private readonly ApaSerial     _serial = new();
     private TpaaWsClient? _tpaa;
     private AlignmentLoop? _loop;
     private CancellationTokenSource? _loopCts;
+    private CancellationTokenSource  _connectionCts = new();
 
     // ── Observable state ──────────────────────────────────────────────────────
     private bool _isConnected;
-    public bool IsConnected { get => _isConnected; set { _isConnected = value; RaisePropertyChanged(); } }
+    public bool IsConnected
+    {
+        get => _isConnected;
+        set { _isConnected = value; RaisePropertyChanged(); }
+    }
 
-    private string _statusText = "Disconnected.";
-    public string StatusText { get => _statusText; set { _statusText = value; RaisePropertyChanged(); } }
+    private string _connectionStatus = "Disconnected";
+    public string ConnectionStatus
+    {
+        get => _connectionStatus;
+        set { _connectionStatus = value; RaisePropertyChanged(); }
+    }
+
+    private string _statusText = "Waiting for connection…";
+    public string StatusText
+    {
+        get => _statusText;
+        set { _statusText = value; RaisePropertyChanged(); }
+    }
 
     private bool _isRunning;
-    public bool IsRunning { get => _isRunning; set { _isRunning = value; RaisePropertyChanged(); } }
+    public bool IsRunning
+    {
+        get => _isRunning;
+        set { _isRunning = value; RaisePropertyChanged(); }
+    }
 
     private int _currentIteration;
-    public int CurrentIteration { get => _currentIteration; set { _currentIteration = value; RaisePropertyChanged(); } }
+    public int CurrentIteration
+    {
+        get => _currentIteration;
+        set { _currentIteration = value; RaisePropertyChanged(); }
+    }
 
     private double _azError;
-    public double AzError { get => _azError; set { _azError = value; RaisePropertyChanged(); } }
+    public double AzError
+    {
+        get => _azError;
+        set { _azError = value; RaisePropertyChanged(); }
+    }
 
     private double _altError;
-    public double AltError { get => _altError; set { _altError = value; RaisePropertyChanged(); } }
+    public double AltError
+    {
+        get => _altError;
+        set { _altError = value; RaisePropertyChanged(); }
+    }
 
     private double _totalError;
-    public double TotalError { get => _totalError; set { _totalError = value; RaisePropertyChanged(); } }
+    public double TotalError
+    {
+        get => _totalError;
+        set { _totalError = value; RaisePropertyChanged(); }
+    }
 
     private string _coeffAzText = "learning…";
-    public string CoeffAzText { get => _coeffAzText; set { _coeffAzText = value; RaisePropertyChanged(); } }
+    public string CoeffAzText
+    {
+        get => _coeffAzText;
+        set { _coeffAzText = value; RaisePropertyChanged(); }
+    }
 
     private string _coeffAltText = "learning…";
-    public string CoeffAltText { get => _coeffAltText; set { _coeffAltText = value; RaisePropertyChanged(); } }
+    public string CoeffAltText
+    {
+        get => _coeffAltText;
+        set { _coeffAltText = value; RaisePropertyChanged(); }
+    }
 
-    public ObservableCollection<string> IterationLog  { get; } = new();
+    public ObservableCollection<string> IterationLog   { get; } = new();
     public ObservableCollection<string> AvailablePorts { get; } = new();
 
     // ── Commands ──────────────────────────────────────────────────────────────
-    public ICommand ConnectCommand      { get; }
-    public ICommand DisconnectCommand   { get; }
     public ICommand StartCommand        { get; }
     public ICommand StopCommand         { get; }
     public ICommand RefreshPortsCommand { get; }
@@ -81,8 +125,6 @@ public sealed class AutoPolarAlignVM : DockableVM
         gg.Freeze();
         ImageGeometry = gg;
 
-        ConnectCommand      = new AsyncRelayCommand(ConnectAsync,   () => !IsConnected);
-        DisconnectCommand   = new RelayCommand(Disconnect,          () => IsConnected);
         StartCommand        = new AsyncRelayCommand(StartLoopAsync, () => IsConnected && !IsRunning);
         StopCommand         = new RelayCommand(StopLoop,            () => IsRunning);
         RefreshPortsCommand = new RelayCommand(RefreshPorts);
@@ -96,7 +138,13 @@ public sealed class AutoPolarAlignVM : DockableVM
         SaveConfigCommand   = new AsyncRelayCommand(SaveArduinoConfigAsync);
         SaveSettingsCommand = new RelayCommand(Settings.Save);
 
+        _serial.UnexpectedDisconnect += OnUnexpectedDisconnect;
+        Settings.PropertyChanged     += OnSettingsChanged;
+
         RefreshPorts();
+
+        // Auto-connect on startup.
+        _ = ConnectionLoopAsync(_connectionCts.Token);
     }
 
     private void RefreshPorts()
@@ -105,16 +153,37 @@ public sealed class AutoPolarAlignVM : DockableVM
         foreach (var p in SerialPort.GetPortNames()) AvailablePorts.Add(p);
     }
 
-    // ── Connect ───────────────────────────────────────────────────────────────
-    private async Task ConnectAsync()
+    // ── Connection management ─────────────────────────────────────────────────
+
+    /// <summary>
+    /// Runs for the lifetime of the plugin: connects on startup, reconnects after drops.
+    /// Retries every 5 s until successful, then idles.
+    /// </summary>
+    private async Task ConnectionLoopAsync(CancellationToken ct)
     {
-        StatusText = $"Connecting to {Settings.ComPort}…";
+        while (!ct.IsCancellationRequested)
+        {
+            if (!IsConnected && !string.IsNullOrWhiteSpace(Settings.ComPort))
+            {
+                await TryConnectAsync(ct);
+            }
+            try { await Task.Delay(5000, ct); } catch (OperationCanceledException) { break; }
+        }
+    }
+
+    private async Task TryConnectAsync(CancellationToken ct)
+    {
+        ConnectionStatus = $"Connecting {Settings.ComPort}…";
         try
         {
-            bool ok = await _serial.ConnectAsync(Settings.ComPort);
-            if (!ok) { StatusText = "IDENTIFY failed — wrong port?"; return; }
+            bool ok = await _serial.ConnectAsync(Settings.ComPort, ct);
+            if (!ok)
+            {
+                ConnectionStatus = "IDENTIFY failed";
+                return;
+            }
 
-            var cfg    = await _serial.QueryAsync("GET CONFIG");
+            var cfg    = await _serial.QueryAsync("GET CONFIG", ct);
             int azMapX = ParseAzMapX(cfg);
 
             _tpaa = new TpaaWsClient(Settings);
@@ -123,27 +192,45 @@ public sealed class AutoPolarAlignVM : DockableVM
             _loop.LoopCompleted      += OnLoopCompleted;
             _loop.StatusChanged      += s => StatusText = s;
 
-            IsConnected = true;
-            StatusText  = "Connected.";
+            IsConnected      = true;
+            ConnectionStatus = $"Connected — {Settings.ComPort}";
+            StatusText       = "Ready.";
         }
+        catch (OperationCanceledException) { }
         catch (Exception ex)
         {
-            StatusText = $"Connect failed: {ex.Message}";
+            IsConnected      = false;
+            ConnectionStatus = $"Retrying…";
+            StatusText       = $"Connect error: {ex.Message}";
         }
     }
 
-    private void Disconnect()
+    private void OnUnexpectedDisconnect()
     {
-        StopLoop();
-        _serial.Disconnect();
+        IsConnected      = false;
+        ConnectionStatus = "Disconnected — reconnecting…";
+        StatusText       = "Port closed unexpectedly. Will retry.";
+        _loop            = null;
         _ = (_tpaa?.DisposeAsync());
-        _tpaa = null;
-        _loop = null;
-        IsConnected = false;
-        StatusText  = "Disconnected.";
+        _tpaa            = null;
+        // ConnectionLoopAsync is already running and will retry on the next 5 s tick.
+    }
+
+    private void OnSettingsChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName != nameof(PluginSettings.ComPort)) return;
+        // Port changed by user — drop current connection and reconnect immediately.
+        _serial.Disconnect();
+        IsConnected      = false;
+        ConnectionStatus = "Port changed — reconnecting…";
+        _loop            = null;
+        _ = (_tpaa?.DisposeAsync());
+        _tpaa            = null;
+        _ = TryConnectAsync(_connectionCts.Token);
     }
 
     // ── Alignment loop ────────────────────────────────────────────────────────
+
     private async Task StartLoopAsync()
     {
         if (_loop is null) return;
@@ -173,6 +260,7 @@ public sealed class AutoPolarAlignVM : DockableVM
     }
 
     // ── Jog ───────────────────────────────────────────────────────────────────
+
     private async Task JogAsync(string axis, int sign)
     {
         if (!IsConnected) return;
@@ -180,7 +268,6 @@ public sealed class AutoPolarAlignVM : DockableVM
         await _serial.SendRawAsync($"JOG {axis} {steps}");
     }
 
-    // ── Arduino config save ───────────────────────────────────────────────────
     private async Task SaveArduinoConfigAsync()
     {
         if (!IsConnected) return;
@@ -189,6 +276,7 @@ public sealed class AutoPolarAlignVM : DockableVM
     }
 
     // ── Event handlers ────────────────────────────────────────────────────────
+
     private void OnIteration(IterationResult r)
     {
         CurrentIteration = r.Iteration;
