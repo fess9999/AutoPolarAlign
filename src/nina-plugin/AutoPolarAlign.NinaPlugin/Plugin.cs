@@ -49,7 +49,7 @@ public class Plugin : IPluginManifest
             // North arrow: rectangle body (downward stem)
             "M 8.5,9.5 L 11.5,9.5 L 11.5,15.5 L 8.5,15.5 Z";
 
-        var geom = (PathGeometry)Geometry.Parse(pathData);
+        var geom = PathGeometry.CreateFromGeometry(Geometry.Parse(pathData));
         geom.FillRule = FillRule.EvenOdd;
         geom.Freeze();
         Application.Current.Resources[IconKey] = geom;
