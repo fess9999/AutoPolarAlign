@@ -97,10 +97,11 @@ public sealed class AutoPolarAlignVM : DockableVM
 
     // ── Commands ──────────────────────────────────────────────────────────────
 
-    // Computed jog step sizes for legend display
-    public long JogStepFast => (long)(Settings.ProbeSteps * 1.00);
-    public long JogStepMid  => (long)(Settings.ProbeSteps * 0.50);
-    public long JogStepSlow => (long)(Settings.ProbeSteps * 0.10);
+    // Single string avoids MultiBinding (caused startup hang when dock restored before plugin init)
+    public string JogLegend =>
+        $">>> = {(long)(Settings.ProbeSteps)}   " +
+        $">> = {(long)(Settings.ProbeSteps * 0.5)}   " +
+        $"> = {(long)(Settings.ProbeSteps * 0.1)} steps";
 
     public ICommand StartCommand              { get; }
     public ICommand StopCommand               { get; }
@@ -214,6 +215,10 @@ public sealed class AutoPolarAlignVM : DockableVM
 
     private async Task ConnectionLoopAsync(CancellationToken ct)
     {
+        // Wait for NINA to finish plugin initialization before opening the serial port.
+        // Opening COM ports immediately during MEF composition causes a startup hang.
+        try { await Task.Delay(3000, ct); } catch (OperationCanceledException) { return; }
+
         while (!ct.IsCancellationRequested)
         {
             if (!IsConnected && !string.IsNullOrWhiteSpace(Settings.ComPort))
@@ -268,11 +273,7 @@ public sealed class AutoPolarAlignVM : DockableVM
     private void OnSettingsChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName == nameof(PluginSettings.ProbeSteps))
-        {
-            RaisePropertyChanged(nameof(JogStepFast));
-            RaisePropertyChanged(nameof(JogStepMid));
-            RaisePropertyChanged(nameof(JogStepSlow));
-        }
+            RaisePropertyChanged(nameof(JogLegend));
         if (e.PropertyName != nameof(PluginSettings.ComPort)) return;
         _serial.Disconnect();
         IsConnected      = false;

@@ -162,15 +162,7 @@
 
                     <!-- ── Motor Jog  +  Positions side by side ── -->
                     <TextBlock Text="Motor Jog" Style="{StaticResource H}"/>
-                    <TextBlock Foreground="#666666" FontSize="10" Margin="0,0,0,4">
-                        <TextBlock.Text>
-                            <MultiBinding StringFormat="&gt;&gt;&gt; = {0}   &gt;&gt; = {1}   &gt; = {2} steps">
-                                <Binding Path="JogStepFast"/>
-                                <Binding Path="JogStepMid"/>
-                                <Binding Path="JogStepSlow"/>
-                            </MultiBinding>
-                        </TextBlock.Text>
-                    </TextBlock>
+                    <TextBlock Text="{Binding JogLegend}" Foreground="#666666" FontSize="10" Margin="0,0,0,4"/>
                     <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto"/>  <!-- jog section -->
