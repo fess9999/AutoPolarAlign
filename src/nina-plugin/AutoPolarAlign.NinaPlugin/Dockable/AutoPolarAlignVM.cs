@@ -201,7 +201,7 @@ public sealed class AutoPolarAlignVM : DockableVM
         if (Application.Current?.Dispatcher.CheckAccess() == true)
             AppendLog(msg);
         else
-            Application.Current?.Dispatcher.Invoke(() => AppendLog(msg));
+            Application.Current?.Dispatcher.BeginInvoke(new Action(() => AppendLog(msg)));
     }
 
     private void AppendLog(string msg)
