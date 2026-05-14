@@ -29,6 +29,14 @@
       <HintPath>$(NINARoot)\NINA.Equipment.dll</HintPath>
       <Private>false</Private>
     </Reference>
+    <Reference Include="NINA.Sequencer">
+      <HintPath>$(NINARoot)\NINA.Sequencer.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="CommunityToolkit.Mvvm">
+      <HintPath>$(NINARoot)\CommunityToolkit.Mvvm.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
     <Reference Include="System.ComponentModel.Composition">
       <HintPath>$(NINARoot)\System.ComponentModel.Composition.dll</HintPath>
       <Private>false</Private>

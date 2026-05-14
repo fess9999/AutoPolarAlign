@@ -1,4 +1,6 @@
 using System.ComponentModel.Composition;
+using System.Windows;
+using AutoPolarAlign.NinaPlugin.Sequencer;
 using NINA.Plugin.Interfaces;
 using NINA.Plugin.ManifestDefinition;
 
@@ -24,6 +26,16 @@ public class Plugin : IPluginManifest
     public IPluginInstallerDetails Installer    => null!;
     public IPluginDescription      Descriptions => null!;
 
-    public Task Initialize() => Task.CompletedTask;
-    public Task Teardown()   => Task.CompletedTask;
+    public Task Initialize()
+    {
+        // Register the DataTemplate that links AutoPolarAlignSequenceItem → its view.
+        var template = new DataTemplate(typeof(AutoPolarAlignSequenceItem))
+        {
+            VisualTree = new FrameworkElementFactory(typeof(AutoPolarAlignSequenceItemView))
+        };
+        Application.Current.Resources[typeof(AutoPolarAlignSequenceItem)] = template;
+        return Task.CompletedTask;
+    }
+
+    public Task Teardown() => Task.CompletedTask;
 }

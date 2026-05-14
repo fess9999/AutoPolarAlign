@@ -10,6 +10,9 @@ namespace AutoPolarAlign.NinaPlugin.Hardware;
 /// </summary>
 public sealed class ApaSerial : IDisposable
 {
+    // Shared connection — dockable VM sets this; sequence item reads it.
+    public static ApaSerial? Current { get; private set; }
+
     private SerialPort? _port;
     private readonly ConcurrentQueue<string> _lineQueue = new();
     private readonly SemaphoreSlim _lineAvailable = new(0);
@@ -38,11 +41,14 @@ public sealed class ApaSerial : IDisposable
         DrainQueue();
 
         var reply = await QueryAsync("IDENTIFY", ct);
-        return reply.StartsWith("APA:", StringComparison.Ordinal);
+        bool ok = reply.StartsWith("APA:", StringComparison.Ordinal);
+        if (ok) Current = this;
+        return ok;
     }
 
     public void Disconnect()
     {
+        if (Current == this) Current = null;
         _readerCts?.Cancel();
         _readerCts = null;
         try { _port?.Close(); } catch { }
