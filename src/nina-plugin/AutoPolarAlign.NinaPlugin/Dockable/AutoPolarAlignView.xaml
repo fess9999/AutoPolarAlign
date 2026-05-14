@@ -295,8 +295,8 @@
                                     <RowDefinition Height="24"/><RowDefinition Height="24"/><RowDefinition Height="24"/>
                                 </Grid.RowDefinitions>
                                 <TextBlock Grid.Row="0" Grid.Column="0" Text="Tolerance:"     Style="{StaticResource Lbl}"/>
-                                <TextBox   Grid.Row="0" Grid.Column="1" Text="{Binding Settings.ToleranceArcmin}" FontSize="11"/>
-                                <TextBlock Grid.Row="0" Grid.Column="2" Text="'" Style="{StaticResource Lbl}" Margin="3,0,0,0"/>
+                                <TextBox   Grid.Row="0" Grid.Column="1" Text="{Binding Settings.ToleranceArcsec}" FontSize="11"/>
+                                <TextBlock Grid.Row="0" Grid.Column="2" Text="&quot;" Style="{StaticResource Lbl}" Margin="3,0,0,0"/>
                                 <TextBlock Grid.Row="1" Grid.Column="0" Text="Max iterations:" Style="{StaticResource Lbl}"/>
                                 <TextBox   Grid.Row="1" Grid.Column="1" Text="{Binding Settings.MaxIterations}" FontSize="11"/>
                                 <TextBlock Grid.Row="2" Grid.Column="0" Text="Probe steps:"   Style="{StaticResource Lbl}"/>
