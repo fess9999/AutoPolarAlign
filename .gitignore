@@ -18,6 +18,9 @@ packages/
 # Claude Code local settings (personal overrides)
 .claude/settings.local.json
 
+# Stray reference clones (delete manually; should not be here)
+nina.plugin.polaralignment/
+
 # General
 *.log
 .DS_Store
