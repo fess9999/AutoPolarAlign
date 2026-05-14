@@ -97,8 +97,14 @@ public sealed class AutoPolarAlignVM : DockableVM
 
     // ── Commands ──────────────────────────────────────────────────────────────
 
+    // Computed jog step sizes for legend display
+    public long JogStepFast => (long)(Settings.ProbeSteps * 1.00);
+    public long JogStepMid  => (long)(Settings.ProbeSteps * 0.50);
+    public long JogStepSlow => (long)(Settings.ProbeSteps * 0.10);
+
     public ICommand StartCommand              { get; }
     public ICommand StopCommand               { get; }
+    public ICommand ClearLogCommand           { get; }
     public ICommand RefreshPortsCommand       { get; }
     public ICommand RefreshPositionsCommand   { get; }
     public ICommand MoveToXCommand            { get; }
@@ -139,6 +145,7 @@ public sealed class AutoPolarAlignVM : DockableVM
         ImageGeometry = gg;
 
         // ── Commands ──
+        ClearLogCommand         = new RelayCommand(() => Log.Clear());
         StartCommand            = new AsyncRelayCommand(StartLoopAsync,   () => IsConnected && !IsRunning);
         StopCommand             = new RelayCommand(StopLoop,              () => IsRunning);
         RefreshPortsCommand     = new RelayCommand(RefreshPorts);
@@ -260,6 +267,12 @@ public sealed class AutoPolarAlignVM : DockableVM
 
     private void OnSettingsChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName == nameof(PluginSettings.ProbeSteps))
+        {
+            RaisePropertyChanged(nameof(JogStepFast));
+            RaisePropertyChanged(nameof(JogStepMid));
+            RaisePropertyChanged(nameof(JogStepSlow));
+        }
         if (e.PropertyName != nameof(PluginSettings.ComPort)) return;
         _serial.Disconnect();
         IsConnected      = false;
