@@ -179,8 +179,21 @@ public sealed class AutoPolarAlignVM : DockableVM
         foreach (var p in SerialPort.GetPortNames()) AvailablePorts.Add(p);
     }
 
+    private const int MaxLogLines = 400;
+
     private void OnSerialLogged(string msg)
-        => Application.Current.Dispatcher.InvokeAsync(() => Log.Add(msg));
+    {
+        if (Application.Current?.Dispatcher.CheckAccess() == true)
+            AppendLog(msg);
+        else
+            Application.Current?.Dispatcher.Invoke(() => AppendLog(msg));
+    }
+
+    private void AppendLog(string msg)
+    {
+        Log.Add(msg);
+        while (Log.Count > MaxLogLines) Log.RemoveAt(0);
+    }
 
     // ── Connection management ─────────────────────────────────────────────────
 
@@ -337,9 +350,10 @@ public sealed class AutoPolarAlignVM : DockableVM
             var val = kv[1].Trim();
             switch (key)
             {
-                case "SPEED_X": if (int.TryParse(val, out int sx)) FwSpeedX = sx; break;
-                case "SPEED_Y": if (int.TryParse(val, out int sy)) FwSpeedY = sy; break;
-                case "SPEED_Z": if (int.TryParse(val, out int sz)) FwSpeedZ = sz; break;
+                // Speed values come back as floats (e.g. "200.00") — parse as double then round.
+                case "SPEED_X": if (double.TryParse(val, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double sx)) FwSpeedX = (int)Math.Round(sx); break;
+                case "SPEED_Y": if (double.TryParse(val, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double sy)) FwSpeedY = (int)Math.Round(sy); break;
+                case "SPEED_Z": if (double.TryParse(val, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double sz)) FwSpeedZ = (int)Math.Round(sz); break;
                 case "BACKLASH_X": if (int.TryParse(val, out int bx)) FwBacklashX = bx; break;
                 case "BACKLASH_Y": if (int.TryParse(val, out int by)) FwBacklashY = by; break;
                 case "BACKLASH_Z": if (int.TryParse(val, out int bz)) FwBacklashZ = bz; break;
@@ -386,8 +400,7 @@ public sealed class AutoPolarAlignVM : DockableVM
         TotalError       = r.ErrorAfter;
         CoeffAzText  = r.CoeffAz  is null ? "learning…" : $"{r.CoeffAz.Value:F1} steps/arcmin";
         CoeffAltText = r.CoeffAlt is null ? "learning…" : $"{r.CoeffAlt.Value:F1} steps/arcmin";
-        Application.Current.Dispatcher.InvokeAsync(() =>
-            Log.Add($"#{r.Iteration}  {r.ErrorBefore:F2} → {r.ErrorAfter:F2} arcmin  ×{r.ImprovementFactor:F1}"));
+        AppendLog($"#{r.Iteration}  {r.ErrorBefore:F2} → {r.ErrorAfter:F2} arcmin  ×{r.ImprovementFactor:F1}");
     }
 
     private void OnLoopCompleted(LoopCompletedArgs args)
@@ -400,6 +413,6 @@ public sealed class AutoPolarAlignVM : DockableVM
             LoopStopReason.Error         => $"Error: {args.ErrorMessage}",
             _                            => "Stopped."
         };
-        Application.Current.Dispatcher.InvokeAsync(() => Log.Add(StatusText));
+        AppendLog(StatusText);
     }
 }
