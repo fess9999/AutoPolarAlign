@@ -22,8 +22,8 @@ public class PluginSettings : INotifyPropertyChanged
     public string AdvancedApiUrl { get => _advancedApiUrl; set => Set(ref _advancedApiUrl, value); }
 
     // ── Alignment loop ────────────────────────────────────────────────────────
-    private double _toleranceArcmin = 1.0;
-    public double ToleranceArcmin { get => _toleranceArcmin; set => Set(ref _toleranceArcmin, value); }
+    private double _toleranceArcsec = 60.0;   // 60 arcsec = 1 arcmin default
+    public double ToleranceArcsec { get => _toleranceArcsec; set => Set(ref _toleranceArcsec, value); }
 
     private int _maxIterations = 10;
     public int MaxIterations { get => _maxIterations; set => Set(ref _maxIterations, value); }

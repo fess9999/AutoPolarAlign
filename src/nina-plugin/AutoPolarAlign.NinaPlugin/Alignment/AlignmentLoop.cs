@@ -80,11 +80,11 @@ public sealed class AlignmentLoop
             ct.ThrowIfCancellationRequested();
 
             // ── Termination check ────────────────────────────────────────────
-            if (current.TotalError < _settings.ToleranceArcmin)
+            if (current.TotalError < _settings.ToleranceArcsec / 60.0)   // TPAA reports arcmin; tolerance is in arcsec
             {
                 StatusChanged?.Invoke($"Error {current.TotalError:F2}' below tolerance — confirming…");
                 var confirm = await _tpaa.RunOneAlignmentAsync(ct);
-                if (confirm.TotalError < _settings.ToleranceArcmin)
+                if (confirm.TotalError < _settings.ToleranceArcsec / 60.0)
                 {
                     LoopCompleted?.Invoke(new LoopCompletedArgs
                     {
