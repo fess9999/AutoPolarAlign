@@ -3,9 +3,13 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:conv="clr-namespace:NINA.Core.Utility.Converters;assembly=NINA.Core"
              mc:Ignorable="d" d:DesignHeight="600" d:DesignWidth="400">
 
     <UserControl.Resources>
+        <!-- Define converters locally — NINA's global resources are not accessible from plugin XAML -->
+        <BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter"/>
+        <conv:InverseBooleanToVisibilityCollapsedConverter x:Key="InverseBooleanToVisibilityConverter"/>
         <Style x:Key="HeaderStyle" TargetType="TextBlock">
             <Setter Property="FontWeight" Value="SemiBold"/>
             <Setter Property="Margin" Value="0,8,0,4"/>
@@ -36,10 +40,10 @@
                         <Button Content="↻" Width="28" Margin="4,0" Command="{Binding RefreshPortsCommand}" ToolTip="Refresh COM ports"/>
                         <Button Content="Connect"    Width="80" Margin="4,0"
                                 Command="{Binding ConnectCommand}"
-                                Visibility="{Binding IsConnected, Converter={StaticResource InverseBoolToVisibilityConverter}, FallbackValue=Visible}"/>
+                                Visibility="{Binding IsConnected, Converter={StaticResource InverseBooleanToVisibilityConverter}, FallbackValue=Visible}"/>
                         <Button Content="Disconnect" Width="80" Margin="4,0"
                                 Command="{Binding DisconnectCommand}"
-                                Visibility="{Binding IsConnected, Converter={StaticResource BoolToVisibilityConverter}, FallbackValue=Collapsed}"/>
+                                Visibility="{Binding IsConnected, Converter={StaticResource BooleanToVisibilityConverter}, FallbackValue=Collapsed}"/>
                     </StackPanel>
 
                     <!-- Control -->
