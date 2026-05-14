@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
+using System.Windows;
 using System.ComponentModel.Composition;
 using System.IO.Ports;
 using System.Runtime.CompilerServices;
@@ -115,6 +116,14 @@ public sealed class AutoPolarAlignVM : INotifyPropertyChanged, IDockableVM
     public AutoPolarAlignVM()
     {
         HideCommand = new RelayCommand(() => Hide(this));
+        // Set panel icon — same geometry as the sequence item.
+        // ImageGeometry is GeometryGroup per IDockableVM — wrap the PathGeometry.
+        if (Application.Current?.Resources[Plugin.IconKey] is PathGeometry pg)
+        {
+            var gg = new GeometryGroup();
+            gg.Children.Add(pg);
+            ImageGeometry = gg;
+        }
 
         ConnectCommand      = new AsyncRelayCommand(ConnectAsync,   () => !IsConnected);
         DisconnectCommand   = new RelayCommand(Disconnect,          () => IsConnected);

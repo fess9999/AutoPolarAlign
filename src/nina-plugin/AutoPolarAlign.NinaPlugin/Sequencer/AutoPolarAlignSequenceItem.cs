@@ -12,7 +12,7 @@ namespace AutoPolarAlign.NinaPlugin.Sequencer;
 [Export(typeof(ISequenceItem))]
 [ExportMetadata("Name",        "Auto Polar Align")]
 [ExportMetadata("Description", "Run automated polar alignment via TPAA and motorized screws.")]
-[ExportMetadata("Icon",        "RotateLeftSVG")]
+[ExportMetadata("Icon",        Plugin.IconKey)]
 [ExportMetadata("Category",    "Telescope")]
 public sealed class AutoPolarAlignSequenceItem : SequenceItem
 {
