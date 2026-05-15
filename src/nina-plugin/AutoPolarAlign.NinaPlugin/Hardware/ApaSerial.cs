@@ -95,6 +95,24 @@ public sealed class ApaSerial : IDisposable
     public async Task WaitDoneAsync(CancellationToken ct)
         => await WaitForPrefixAsync("DONE:", ct);
 
+    public async Task<(long X, long Y, long Z)> ReadPositionsAsync(CancellationToken ct = default)
+    {
+        var resp = await QueryAsync("GET POS", ct);
+        long x = 0, y = 0, z = 0;
+        foreach (var part in resp.Split('|'))
+        {
+            var kv = part.Split(':');
+            if (kv.Length < 2) continue;
+            switch (kv[0].Trim())
+            {
+                case "X": long.TryParse(kv[1], out x); break;
+                case "Y": long.TryParse(kv[1], out y); break;
+                case "Z": long.TryParse(kv[1], out z); break;
+            }
+        }
+        return (x, y, z);
+    }
+
     public async Task MoveWithSafetyAsync(long azSteps, long altSteps,
         int azMapX, int safetyRetractSteps, CancellationToken ct)
     {

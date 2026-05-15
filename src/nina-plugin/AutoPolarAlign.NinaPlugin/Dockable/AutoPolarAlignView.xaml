@@ -75,8 +75,11 @@
                 <StackPanel Grid.Row="1">
                     <TextBlock Text="Alignment" Style="{StaticResource H}"/>
                     <StackPanel Orientation="Horizontal">
-                        <Button Content="Start" Width="72" Margin="0,0,6,0" Command="{Binding StartCommand}"/>
-                        <Button Content="Stop"  Width="72"                  Command="{Binding StopCommand}"/>
+                        <Button Content="Start"       Width="72" Margin="0,0,6,0" Command="{Binding StartCommand}"/>
+                        <Button Content="Stop"        Width="72" Margin="0,0,6,0" Command="{Binding StopCommand}"/>
+                        <Button Content="Home Screws" Margin="0,0,0,0"
+                                Command="{Binding HomeScrewsCommand}"
+                                ToolTip="Move both screws to their contact positions after PA"/>
                     </StackPanel>
                 </StackPanel>
 

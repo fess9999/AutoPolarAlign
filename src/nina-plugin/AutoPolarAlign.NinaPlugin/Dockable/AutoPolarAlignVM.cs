@@ -111,6 +111,7 @@ public sealed class AutoPolarAlignVM : DockableVM
     public ICommand DisconnectCommand         { get; }
     public ICommand StartCommand              { get; }
     public ICommand StopCommand               { get; }
+    public ICommand HomeScrewsCommand         { get; }
     public ICommand ClearLogCommand           { get; }
     public ICommand RefreshPortsCommand       { get; }
     public ICommand RefreshPositionsCommand   { get; }
@@ -156,6 +157,7 @@ public sealed class AutoPolarAlignVM : DockableVM
         ConnectCommand          = new AsyncRelayCommand(ManualConnectAsync,  () => !IsConnected);
         DisconnectCommand       = new RelayCommand(ManualDisconnect,         () => IsConnected);
         StartCommand            = new AsyncRelayCommand(StartLoopAsync,   () => IsConnected && !IsRunning);
+        HomeScrewsCommand       = new AsyncRelayCommand(HomeScrewsAsync,  () => IsConnected && !IsRunning && _loop?.LastContactX.HasValue == true);
         StopCommand             = new RelayCommand(StopLoop,              () => IsRunning);
         RefreshPortsCommand     = new RelayCommand(RefreshPorts);
         RefreshPositionsCommand = new AsyncRelayCommand(RefreshPositionsAsync, () => IsConnected && !IsMoving);
@@ -343,6 +345,12 @@ public sealed class AutoPolarAlignVM : DockableVM
         _loopCts?.Cancel();
         _ = _tpaa?.StopAsync();
         _ = _serial.SendAsync("STOP");
+    }
+
+    private async Task HomeScrewsAsync()
+    {
+        if (_loop is null) return;
+        await _loop.HomeScrewsAsync(CancellationToken.None);
     }
 
     // ── Jog & positions ───────────────────────────────────────────────────────

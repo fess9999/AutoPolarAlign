@@ -7,10 +7,10 @@ namespace AutoPolarAlign.NinaPlugin.Alignment;
 public sealed class IterationResult
 {
     public int    Iteration          { get; init; }
-    public double ErrorBefore        { get; init; }   // arcmin
-    public double ErrorAfter         { get; init; }   // arcmin
-    public double ImprovementFactor  { get; init; }   // errorBefore/errorAfter
-    public double? CoeffAz           { get; init; }   // steps/arcmin (null = not yet derived)
+    public double ErrorBefore        { get; init; }
+    public double ErrorAfter         { get; init; }
+    public double ImprovementFactor  { get; init; }
+    public double? CoeffAz           { get; init; }
     public double? CoeffAlt          { get; init; }
 }
 
@@ -18,25 +18,41 @@ public enum LoopStopReason { Converged, MaxIterations, Cancelled, Error }
 
 public sealed class LoopCompletedArgs
 {
-    public LoopStopReason Reason         { get; init; }
-    public double         FinalError     { get; init; }
-    public int            Iterations     { get; init; }
-    public string?        ErrorMessage   { get; init; }
+    public LoopStopReason Reason        { get; init; }
+    public double         FinalError    { get; init; }
+    public int            Iterations    { get; init; }
+    public string?        ErrorMessage  { get; init; }
 }
 
 public sealed class AlignmentLoop
 {
-    private readonly ApaSerial       _arduino;
-    private readonly TpaaWsClient    _tpaa;
-    private readonly PluginSettings  _settings;
+    private readonly ApaSerial      _arduino;
+    private readonly TpaaWsClient   _tpaa;
+    private readonly PluginSettings _settings;
 
-    // Learned step/arcmin coefficients — null until first successful measurement.
-    // Sign is baked in: negative means positive steps increased the error.
     private double? _stepsPerArcminAz;
     private double? _stepsPerArcminAlt;
 
-    // AZ_MAP values read from Arduino config on connect.
     public int AzMapX { get; set; } = 1;
+
+    // ── Contact position memory ──────────────────────────────────────────────
+    // AccelStepper positions where each motor's screw tip touches the rod.
+    // Updated by dead-reckoning after every correction:
+    //   When X pushes N:  lastContactX += N,  lastContactY -= N
+    //   When Y pushes N:  lastContactY += N,  lastContactX -= N
+    // Initialized from real positions after first TPAA-confirmed correction.
+    private long? _lastContactX;
+    private long? _lastContactY;
+
+    // Expose so VM can display and persist between sessions
+    public long? LastContactX => _lastContactX;
+    public long? LastContactY => _lastContactY;
+
+    public void SetContactPositions(long? x, long? y)
+    {
+        _lastContactX = x;
+        _lastContactY = y;
+    }
 
     public event Action<IterationResult>?   IterationCompleted;
     public event Action<LoopCompletedArgs>? LoopCompleted;
@@ -49,17 +65,18 @@ public sealed class AlignmentLoop
         _settings = settings;
     }
 
-    /// <summary>Reset learned coefficients. Call at session start.</summary>
     public void ResetCoefficients()
     {
         _stepsPerArcminAz  = null;
         _stepsPerArcminAlt = null;
     }
 
+    // ── Main loop ────────────────────────────────────────────────────────────
+
     public async Task RunAsync(CancellationToken ct)
     {
-        int   probeSteps     = _settings.ProbeSteps;
-        int   probeRetries   = 0;
+        int  probeSteps   = _settings.ProbeSteps;
+        int  probeRetries = 0;
         const int MaxProbeRetries = 3;
 
         TpaaResult current;
@@ -79,8 +96,8 @@ public sealed class AlignmentLoop
         {
             ct.ThrowIfCancellationRequested();
 
-            // ── Termination check ────────────────────────────────────────────
-            if (current.TotalError < _settings.ToleranceArcsec / 60.0)   // TPAA reports arcmin; tolerance is in arcsec
+            // ── Convergence check ────────────────────────────────────────────
+            if (current.TotalError < _settings.ToleranceArcsec / 60.0)
             {
                 StatusChanged?.Invoke($"Error {current.TotalError:F2}' below tolerance — confirming…");
                 var confirm = await _tpaa.RunOneAlignmentAsync(ct);
@@ -88,13 +105,13 @@ public sealed class AlignmentLoop
                 {
                     LoopCompleted?.Invoke(new LoopCompletedArgs
                     {
-                        Reason       = LoopStopReason.Converged,
-                        FinalError   = confirm.TotalError,
-                        Iterations   = iteration
+                        Reason     = LoopStopReason.Converged,
+                        FinalError = confirm.TotalError,
+                        Iterations = iteration
                     });
+                    await HomeScrewsAsync(ct);
                     return;
                 }
-                // One measurement was noisy — use the fresh result and keep correcting.
                 current = confirm;
             }
 
@@ -112,14 +129,9 @@ public sealed class AlignmentLoop
                 StatusChanged?.Invoke($"Iteration {iteration}: AZ correction {azSteps} steps…");
             }
 
-            if (_stepsPerArcminAlt is null)
-            {
-                altSteps = probeSteps;
-            }
-            else
-            {
-                altSteps = (long)(current.AltitudeError * _stepsPerArcminAlt.Value * _settings.CorrectionFactor);
-            }
+            altSteps = _stepsPerArcminAlt is null
+                ? probeSteps
+                : (long)(current.AltitudeError * _stepsPerArcminAlt.Value * _settings.CorrectionFactor);
 
             var before = current;
 
@@ -128,8 +140,7 @@ public sealed class AlignmentLoop
             {
                 await _arduino.MoveWithSafetyAsync(
                     azSteps, altSteps,
-                    AzMapX, _settings.SafetyRetractSteps,
-                    ct);
+                    AzMapX, _settings.SafetyRetractSteps, ct);
             }
             catch (Exception ex)
             {
@@ -137,6 +148,11 @@ public sealed class AlignmentLoop
                     { Reason = LoopStopReason.Error, ErrorMessage = $"Arduino: {ex.Message}" });
                 return;
             }
+
+            // ── Update contact positions (dead-reckoning) ────────────────────
+            // Read actual motor positions after the move.
+            var (posX, posY, _) = await _arduino.ReadPositionsAsync(ct);
+            UpdateContactPositions(azSteps, posX, posY);
 
             // ── Measure result ───────────────────────────────────────────────
             StatusChanged?.Invoke($"Iteration {iteration}: measuring result…");
@@ -150,17 +166,10 @@ public sealed class AlignmentLoop
             bool altUpdated = false;
 
             if (Math.Abs(azReduced)  > _settings.NoiseFloorArcmin && azSteps  != 0)
-            {
-                _stepsPerArcminAz  = azSteps  / azReduced;
-                azUpdated = true;
-            }
+            { _stepsPerArcminAz  = azSteps  / azReduced; azUpdated  = true; }
             if (Math.Abs(altReduced) > _settings.NoiseFloorArcmin && altSteps != 0)
-            {
-                _stepsPerArcminAlt = altSteps / altReduced;
-                altUpdated = true;
-            }
+            { _stepsPerArcminAlt = altSteps / altReduced; altUpdated = true; }
 
-            // Probe retry: if first probe didn't produce measurable change, double it.
             if (_stepsPerArcminAz is null && !azUpdated && _stepsPerArcminAlt is null && !altUpdated)
             {
                 if (probeRetries < MaxProbeRetries)
@@ -174,7 +183,7 @@ public sealed class AlignmentLoop
                     LoopCompleted?.Invoke(new LoopCompletedArgs
                     {
                         Reason       = LoopStopReason.Error,
-                        ErrorMessage = "Probe steps produced no measurable mount movement. Check serial connection, motor power, and AZ_MAP."
+                        ErrorMessage = "No measurable mount movement. Check serial, motor power, and AZ_MAP."
                     });
                     return;
                 }
@@ -201,5 +210,85 @@ public sealed class AlignmentLoop
             FinalError = current.TotalError,
             Iterations = _settings.MaxIterations
         });
+    }
+
+    // ── Contact position management ──────────────────────────────────────────
+
+    private void UpdateContactPositions(long azSteps, long posX, long posY)
+    {
+        // Determine which motor pushed based on sign of azSteps and AZ map.
+        bool xPushed = (azSteps > 0 && AzMapX > 0) || (azSteps < 0 && AzMapX < 0);
+        long n = Math.Abs(azSteps);
+
+        if (n == 0) return;
+
+        if (xPushed)
+        {
+            // X was pushing (always in contact throughout) → its contact = current position.
+            // Y was retracted → Y's contact drifted down by n (device moved toward Y).
+            _lastContactX = posX;
+            if (_lastContactY.HasValue)
+                _lastContactY -= n;
+            else
+                // First X correction: estimate Y contact from current Y + what was retracted.
+                _lastContactY = posY + _settings.SafetyRetractSteps + n;
+        }
+        else
+        {
+            // Y was pushing.
+            _lastContactY = posY;
+            if (_lastContactX.HasValue)
+                _lastContactX -= n;
+            else
+                _lastContactX = posX + _settings.SafetyRetractSteps + n;
+        }
+    }
+
+    // ── Post-PA homing ───────────────────────────────────────────────────────
+
+    /// <summary>
+    /// After convergence: move both screws to their contact positions so the rod
+    /// is held from both sides, ready for the next session.
+    /// The last-pushing motor is already at contact; only the retracted one moves.
+    /// </summary>
+    public async Task HomeScrewsAsync(CancellationToken ct)
+    {
+        if (!_lastContactX.HasValue || !_lastContactY.HasValue)
+        {
+            StatusChanged?.Invoke("Contact positions unknown — skipping home.");
+            return;
+        }
+
+        StatusChanged?.Invoke("Homing screws to contact…");
+
+        try
+        {
+            // Read current positions to decide which motor is away from contact.
+            var (posX, posY, _) = await _arduino.ReadPositionsAsync(ct);
+
+            long targetX = _lastContactX.Value;
+            long targetY = _lastContactY.Value;
+
+            // Move the motor that is furthest from its contact point first
+            // (it is the retracted one — safe to extend, the other self-locks).
+            bool xFurther = Math.Abs(posX - targetX) >= Math.Abs(posY - targetY);
+
+            if (xFurther)
+            {
+                await _arduino.MoveAsync($"MOVETO X {targetX}", ct);
+                await _arduino.MoveAsync($"MOVETO Y {targetY}", ct);
+            }
+            else
+            {
+                await _arduino.MoveAsync($"MOVETO Y {targetY}", ct);
+                await _arduino.MoveAsync($"MOVETO X {targetX}", ct);
+            }
+
+            StatusChanged?.Invoke($"Screws homed. X→{targetX}  Y→{targetY}");
+        }
+        catch (Exception ex)
+        {
+            StatusChanged?.Invoke($"Homing failed: {ex.Message}");
+        }
     }
 }
