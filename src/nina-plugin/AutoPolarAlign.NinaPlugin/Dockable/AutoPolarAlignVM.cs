@@ -18,7 +18,7 @@ namespace AutoPolarAlign.NinaPlugin.Dockable;
 public sealed class AutoPolarAlignVM : DockableVM
 {
     private readonly ApaSerial     _serial = new();
-    private TpaaWsClient?          _tpaa;
+    private ITpaaClient?           _tpaa;
     private AlignmentLoop?         _loop;
     private CancellationTokenSource? _loopCts;
     private CancellationTokenSource _connectionCts = new();
@@ -268,7 +268,25 @@ public sealed class AutoPolarAlignVM : DockableVM
             var pos = await _serial.QueryAsync("GET POS", ct);
             ParsePositions(pos);
 
-            _tpaa = new TpaaWsClient(Settings);
+            if (Settings.SimulationMode)
+            {
+                var sim = new TpaaSimulator(_serial)
+                {
+                    InitialAzErrorArcmin   = Settings.SimInitialAzError,
+                    InitialAltErrorArcmin  = Settings.SimInitialAltError,
+                    TrueStepsPerArcminAz   = Settings.SimTrueStepsPerArcminAz,
+                    TrueStepsPerArcminAlt  = Settings.SimTrueStepsPerArcminAlt,
+                    NoiseArcmin            = Settings.SimNoiseArcmin,
+                    PlateSolveDelayMs      = Settings.SimPlateSolveDelayMs,
+                    AzMapX                 = FwAzMapX
+                };
+                _tpaa = sim;
+                AppendLog("[SIM] TPAA simulation mode active");
+            }
+            else
+            {
+                _tpaa = new TpaaWsClient(Settings);
+            }
             _loop = new AlignmentLoop(_serial, _tpaa, Settings) { AzMapX = FwAzMapX };
             _loop.IterationCompleted += OnIteration;
             _loop.LoopCompleted      += OnLoopCompleted;

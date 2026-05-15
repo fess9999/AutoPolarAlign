@@ -59,6 +59,22 @@ public class PluginSettings : INotifyPropertyChanged
     private int _tpaaTimeoutSeconds = 120;
     public int TpaaTimeoutSeconds { get => _tpaaTimeoutSeconds; set => Set(ref _tpaaTimeoutSeconds, value); }
 
+    // ── TPAA Simulation ───────────────────────────────────────────────────────
+    private bool   _simulationMode;
+    public  bool   SimulationMode           { get => _simulationMode;            set => Set(ref _simulationMode,            value); }
+    private double _simInitialAzError  = 5.0;
+    public  double SimInitialAzError        { get => _simInitialAzError;         set => Set(ref _simInitialAzError,         value); }
+    private double _simInitialAltError = 2.0;
+    public  double SimInitialAltError       { get => _simInitialAltError;        set => Set(ref _simInitialAltError,        value); }
+    private double _simTrueStepsAz     = 230.0;
+    public  double SimTrueStepsPerArcminAz  { get => _simTrueStepsAz;           set => Set(ref _simTrueStepsAz,            value); }
+    private double _simTrueStepsAlt    = 180.0;
+    public  double SimTrueStepsPerArcminAlt { get => _simTrueStepsAlt;          set => Set(ref _simTrueStepsAlt,           value); }
+    private double _simNoise           = 0.08;
+    public  double SimNoiseArcmin           { get => _simNoise;                  set => Set(ref _simNoise,                  value); }
+    private int    _simDelay           = 500;
+    public  int    SimPlateSolveDelayMs     { get => _simDelay;                  set => Set(ref _simDelay,                  value); }
+
     // ── Persistence ───────────────────────────────────────────────────────────
     public static PluginSettings Load()
     {

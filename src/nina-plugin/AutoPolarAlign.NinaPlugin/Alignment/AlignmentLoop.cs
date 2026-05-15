@@ -26,8 +26,8 @@ public sealed class LoopCompletedArgs
 
 public sealed class AlignmentLoop
 {
-    private readonly ApaSerial      _arduino;
-    private readonly TpaaWsClient   _tpaa;
+    private readonly ApaSerial   _arduino;
+    private readonly ITpaaClient _tpaa;
     private readonly PluginSettings _settings;
 
     private double? _stepsPerArcminAz;
@@ -58,7 +58,7 @@ public sealed class AlignmentLoop
     public event Action<LoopCompletedArgs>? LoopCompleted;
     public event Action<string>?            StatusChanged;
 
-    public AlignmentLoop(ApaSerial arduino, TpaaWsClient tpaa, PluginSettings settings)
+    public AlignmentLoop(ApaSerial arduino, ITpaaClient tpaa, PluginSettings settings)
     {
         _arduino  = arduino;
         _tpaa     = tpaa;

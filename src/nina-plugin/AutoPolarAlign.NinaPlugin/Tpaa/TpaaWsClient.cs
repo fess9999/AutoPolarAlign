@@ -10,7 +10,7 @@ namespace AutoPolarAlign.NinaPlugin.Tpaa;
 /// WebSocket client for TPAA via the NINA Advanced API.
 /// Endpoint: ws://localhost:1888/v2/tppa
 /// </summary>
-public sealed class TpaaWsClient : IAsyncDisposable
+public sealed class TpaaWsClient : ITpaaClient
 {
     private ClientWebSocket? _ws;
     private readonly PluginSettings _settings;

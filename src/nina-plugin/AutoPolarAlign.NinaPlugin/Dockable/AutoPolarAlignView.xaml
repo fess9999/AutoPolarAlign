@@ -402,6 +402,59 @@
                                  MinHeight="80" MaxHeight="200" Margin="0,4,0,0"/>
                     </Expander>
 
+                    <!-- ── TPAA Simulation ── -->
+                    <Expander Margin="0,8,0,0" IsExpanded="False">
+                        <Expander.Header>
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="TPAA Simulation" FontWeight="Bold" FontSize="11"
+                                           Foreground="{DynamicResource PrimaryBrush}"/>
+                                <CheckBox Content="Enable" Margin="10,0,0,0" FontSize="11"
+                                          IsChecked="{Binding Settings.SimulationMode}"
+                                          VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Expander.Header>
+                        <StackPanel Margin="0,6,0,0">
+                            <TextBlock Text="Arduino is real. Only TPAA responses are simulated."
+                                       Foreground="#666666" FontSize="10" Margin="0,0,0,6" TextWrapping="Wrap"/>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="130"/>
+                                    <ColumnDefinition Width="65"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="24"/><RowDefinition Height="24"/>
+                                    <RowDefinition Height="24"/><RowDefinition Height="24"/>
+                                    <RowDefinition Height="24"/><RowDefinition Height="24"/>
+                                </Grid.RowDefinitions>
+
+                                <TextBlock Grid.Row="0" Grid.Column="0" Text="Initial AZ error:" Style="{StaticResource Lbl}"/>
+                                <TextBox   Grid.Row="0" Grid.Column="1" Text="{Binding Settings.SimInitialAzError}" FontSize="11"/>
+                                <TextBlock Grid.Row="0" Grid.Column="2" Text="arcmin" Style="{StaticResource Lbl}" Margin="4,0,0,0"/>
+
+                                <TextBlock Grid.Row="1" Grid.Column="0" Text="Initial ALT error:" Style="{StaticResource Lbl}"/>
+                                <TextBox   Grid.Row="1" Grid.Column="1" Text="{Binding Settings.SimInitialAltError}" FontSize="11"/>
+                                <TextBlock Grid.Row="1" Grid.Column="2" Text="arcmin" Style="{StaticResource Lbl}" Margin="4,0,0,0"/>
+
+                                <TextBlock Grid.Row="2" Grid.Column="0" Text="True steps/' AZ:" Style="{StaticResource Lbl}"/>
+                                <TextBox   Grid.Row="2" Grid.Column="1" Text="{Binding Settings.SimTrueStepsPerArcminAz}" FontSize="11"/>
+                                <TextBlock Grid.Row="2" Grid.Column="2" Foreground="#666" FontSize="10" VerticalAlignment="Center" Margin="4,0,0,0"
+                                           Text="(algorithm must discover this)"/>
+
+                                <TextBlock Grid.Row="3" Grid.Column="0" Text="True steps/' ALT:" Style="{StaticResource Lbl}"/>
+                                <TextBox   Grid.Row="3" Grid.Column="1" Text="{Binding Settings.SimTrueStepsPerArcminAlt}" FontSize="11"/>
+
+                                <TextBlock Grid.Row="4" Grid.Column="0" Text="Noise:" Style="{StaticResource Lbl}"/>
+                                <TextBox   Grid.Row="4" Grid.Column="1" Text="{Binding Settings.SimNoiseArcmin}" FontSize="11"/>
+                                <TextBlock Grid.Row="4" Grid.Column="2" Text="arcmin ±" Style="{StaticResource Lbl}" Margin="4,0,0,0"/>
+
+                                <TextBlock Grid.Row="5" Grid.Column="0" Text="Plate-solve delay:" Style="{StaticResource Lbl}"/>
+                                <TextBox   Grid.Row="5" Grid.Column="1" Text="{Binding Settings.SimPlateSolveDelayMs}" FontSize="11"/>
+                                <TextBlock Grid.Row="5" Grid.Column="2" Text="ms" Style="{StaticResource Lbl}" Margin="4,0,0,0"/>
+                            </Grid>
+                        </StackPanel>
+                    </Expander>
+
                 </StackPanel>
             </ScrollViewer>
         </TabItem>
