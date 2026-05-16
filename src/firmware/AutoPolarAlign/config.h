@@ -17,6 +17,10 @@
 #define AXIS_Z      2
 #define AXIS_COUNT  3
 
+// ── TMC2208 UART (SoftwareSerial, write-only broadcast to all 3 drivers) ─────
+#define PIN_TMC_TX   9    // → all three PDN_UART pads
+#define PIN_TMC_RX  10    // → same junction (for future reads)
+
 // ── Serial ───────────────────────────────────────────────────────────────────
 #define SERIAL_BAUD      115200
 #define SERIAL_BUF_SIZE   96
@@ -26,14 +30,14 @@
 #define FW_VERSION "1.0"
 
 // ── EEPROM ───────────────────────────────────────────────────────────────────
-#define EEPROM_MAGIC      0xA17D  // bumped: removed backlash_speed from struct
+#define EEPROM_MAGIC      0xA183  // bumped: DRV8825 full step
 #define EEPROM_BASE_ADDR  0
 
 // ── Motion defaults ──────────────────────────────────────────────────────────
-#define DEFAULT_SPEED    200.0f   // steps/sec
-#define DEFAULT_ACCEL    100.0f   // steps/sec²
+#define DEFAULT_SPEED   1500.0f   // steps/sec (full step DRV8825) — tune up from here
+#define DEFAULT_ACCEL   1000.0f   // steps/sec²
 #define DEFAULT_BACKLASH 0        // steps (0 = disabled)
-#define DEFAULT_MICROSTEP_CFG  8    // TMC2208 standalone with MS1=MS2=LOW = 1/8
+#define DEFAULT_MICROSTEP_CFG  1  // full step — DRV8825 MS1=MS2=MS3=LOW
 #define DEFAULT_AZ_MAP_X       (+1)
 #define DEFAULT_AZ_MAP_Y       (-1)
 #define DEFAULT_LED_ENABLED    true

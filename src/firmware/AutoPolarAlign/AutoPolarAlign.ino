@@ -9,6 +9,7 @@
 
 #include "config.h"
 #include "eeprom_config.h"
+#include "tmc_config.h"
 #include "motors.h"
 #include "motion_tracker.h"
 #include "serial_parser.h"
@@ -17,6 +18,7 @@
 void setup() {
     Serial.begin(SERIAL_BAUD);
     configLoad();
+    // tmcInit();  // DRV8825 — no UART needed
     motorsInit();
     ledInit();
     Serial.println(F("APA:READY"));

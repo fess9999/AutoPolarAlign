@@ -4,6 +4,7 @@
 #include "motors.h"
 #include "motion_tracker.h"
 #include "led_fsm.h"
+#include "tmc_config.h"
 #include <Arduino.h>
 #include <stdlib.h>
 #include <string.h>
@@ -323,6 +324,9 @@ void serialDispatch(char* buf, uint8_t len) {
     else if (tokenIs(0, "GET")  && tokenIs(1, "POS"))     handleGetPos();
     else if (tokenIs(0, "GET")  && tokenIs(1, "CONFIG"))  handleGetConfig();
     else if (tokenIs(0, "GET")  && tokenIs(1, "BACKLASH"))handleGetBacklash();
+    else if (tokenIs(0, "GET")  && tokenIs(1, "TMC"))     tmcPrintStatus();
+    else if (tokenIs(0, "SET")  && tokenIs(1, "TMC"))     tmcApply();
+    else if (tokenIs(0, "TEST") && tokenIs(1, "TMC"))     tmcLoopbackTest();
     else if (tokenIs(0, "MOVE") && tokenIs(1, "AZ"))      handleMoveAz();
     else if (tokenIs(0, "MOVE") && tokenIs(1, "ALT"))     handleMoveAlt();
     else if (tokenIs(0, "MOVETO") && tokenIs(1, "AZ"))    handleMoveToAz();
