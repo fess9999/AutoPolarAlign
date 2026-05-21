@@ -157,7 +157,7 @@ public sealed class AutoPolarAlignVM : DockableVM
         ConnectCommand          = new AsyncRelayCommand(ManualConnectAsync,  () => !IsConnected);
         DisconnectCommand       = new RelayCommand(ManualDisconnect,         () => IsConnected);
         StartCommand            = new AsyncRelayCommand(StartLoopAsync,   () => IsConnected && !IsRunning);
-        HomeScrewsCommand       = new AsyncRelayCommand(HomeScrewsAsync,  () => IsConnected && !IsRunning && _loop?.LastContactX.HasValue == true);
+        HomeScrewsCommand       = new AsyncRelayCommand(HomeScrewsAsync,  () => IsConnected && !IsRunning);
         StopCommand             = new RelayCommand(StopLoop,              () => IsRunning);
         RefreshPortsCommand     = new RelayCommand(RefreshPorts);
         RefreshPositionsCommand = new AsyncRelayCommand(RefreshPositionsAsync, () => IsConnected && !IsMoving);

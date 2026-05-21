@@ -16,6 +16,9 @@ public sealed class ApaSerial : IDisposable
     /// <summary>Raised on the reader thread for every → command sent and ← line received.</summary>
     public event Action<string>? Logged;
 
+    /// <summary>Raised on the reader thread when a screw touches the rod ("L" or "R").</summary>
+    public event Action<string>? TouchDetected;
+
     /// <summary>Raised on the reader thread when the port closes unexpectedly.</summary>
     public event Action? UnexpectedDisconnect;
 
@@ -113,23 +116,17 @@ public sealed class ApaSerial : IDisposable
         return (x, y, z);
     }
 
-    public async Task MoveWithSafetyAsync(long azSteps, long altSteps,
-        int azMapX, int safetyRetractSteps, CancellationToken ct)
+    /// <summary>
+    /// Seek one AZ motor toward its contact point.
+    /// Returns the stepper position at the moment the touch pin fires.
+    /// Throws if maxSteps is exhausted without contact.
+    /// </summary>
+    public async Task<long> SeekAsync(string axis, int maxSteps, CancellationToken ct)
     {
-        if (azSteps != 0 && safetyRetractSteps > 0)
-        {
-            string retractCmd = (azSteps > 0 && azMapX > 0) || (azSteps < 0 && azMapX < 0)
-                ? $"JOG Y -{safetyRetractSteps}"
-                : $"JOG X -{safetyRetractSteps}";
-            await MoveAsync(retractCmd, ct);
-        }
-
-        if (azSteps != 0 && altSteps != 0)
-            await MoveAsync($"MOVE AZ {azSteps} ALT {altSteps}", ct);
-        else if (azSteps != 0)
-            await MoveAsync($"MOVE AZ {azSteps}", ct);
-        else if (altSteps != 0)
-            await MoveAsync($"MOVE ALT {altSteps}", ct);
+        var done = await MoveAsync($"SEEK {axis} {maxSteps}", ct);
+        // done = "SEEK:X:1234"
+        var parts = done.Split(':');
+        return parts.Length >= 3 && long.TryParse(parts[2], out var pos) ? pos : 0;
     }
 
     // ── Reader loop ───────────────────────────────────────────────────────────
@@ -148,6 +145,11 @@ public sealed class ApaSerial : IDisposable
                 if (!string.IsNullOrEmpty(line))
                 {
                     Logged?.Invoke($"← {line}");
+                    if (line.StartsWith("TOUCH ", StringComparison.Ordinal))
+                    {
+                        TouchDetected?.Invoke(line[6..]);
+                        continue;
+                    }
                     _lineQueue.Enqueue(line);
                     _lineAvailable.Release();
                 }

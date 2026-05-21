@@ -219,6 +219,42 @@ static void handleTest() {
     Serial.println(F("OK"));
 }
 
+// ── Touch / Seek handlers ─────────────────────────────────────────────────────
+
+static void handleGetTouch() {
+    Serial.print(F("L:"));
+    Serial.print(digitalRead(PIN_TOUCH_L) == LOW ? 1 : 0);
+    Serial.print(F("|R:"));
+    Serial.println(digitalRead(PIN_TOUCH_R) == LOW ? 1 : 0);
+}
+
+static void handleSeek() {
+    // SEEK X|Y <maxSteps>  — drive motor toward contact; stop and report position on touch
+    int8_t ax = parseAxis(1);
+    if ((ax != AXIS_X && ax != AXIS_Y) || tokenCount < 3) { replyErr(F("ARGS")); return; }
+    if (motionIsActive()) { replyErr(F("BUSY")); return; }
+
+    long    maxSteps = tokenLong(2);
+    uint8_t pin      = (ax == AXIS_X) ? PIN_TOUCH_L : PIN_TOUCH_R;
+
+    replyACK();
+
+    // Already touching — report position without moving
+    if (digitalRead(pin) == LOW) {
+        Serial.print(F("DONE:SEEK:"));
+        Serial.print((char)(ax == AXIS_X ? 'X' : 'Y'));
+        Serial.print(':');
+        Serial.println(motorsGetPos((uint8_t)ax));
+        ledSetState(LED_IDLE);
+        return;
+    }
+
+    motorsEnable();
+    motorsMove((uint8_t)ax, maxSteps);
+    motionStartSeek((uint8_t)ax, pin);
+    ledSetState(LED_MOVING);
+}
+
 // ── Motion handlers ───────────────────────────────────────────────────────────
 
 static void handleMoveAz() {
@@ -333,6 +369,8 @@ void serialDispatch(char* buf, uint8_t len) {
     else if (tokenIs(0, "MOVETO") && tokenIs(1, "ALT"))   handleMoveToAlt();
     else if (tokenIs(0, "MOVETO"))                        handleMoveTo();
     else if (tokenIs(0, "JOG"))                           handleJog();
+    else if (tokenIs(0, "SEEK"))                          handleSeek();
+    else if (tokenIs(0, "GET") && tokenIs(1, "TOUCH"))    handleGetTouch();
     else if (tokenIs(0, "TEST"))                          handleTest();
     else if (tokenIs(0, "SET") && tokenIs(1, "SPEED"))         handleSetSpeed();
     else if (tokenIs(0, "SET") && tokenIs(1, "ACCEL"))         handleSetAccel();

@@ -44,15 +44,9 @@ public sealed class AlignmentLoop
     private long? _lastContactX;
     private long? _lastContactY;
 
-    // Expose so VM can display and persist between sessions
+    // Expose so VM can display last known contact (updated after each SEEK)
     public long? LastContactX => _lastContactX;
     public long? LastContactY => _lastContactY;
-
-    public void SetContactPositions(long? x, long? y)
-    {
-        _lastContactX = x;
-        _lastContactY = y;
-    }
 
     public event Action<IterationResult>?   IterationCompleted;
     public event Action<LoopCompletedArgs>? LoopCompleted;
@@ -135,12 +129,29 @@ public sealed class AlignmentLoop
 
             var before = current;
 
-            // ── Apply correction ─────────────────────────────────────────────
+            // ── Apply correction (retract → seek contact → push) ─────────────
             try
             {
-                await _arduino.MoveWithSafetyAsync(
-                    azSteps, altSteps,
-                    AzMapX, _settings.SafetyRetractSteps, ct);
+                bool xPushes    = (azSteps > 0 && AzMapX > 0) || (azSteps < 0 && AzMapX < 0);
+                string pushAxis    = xPushes ? "X" : "Y";
+                string retractAxis = xPushes ? "Y" : "X";
+
+                // 1. Retract idle motor so it cannot block the rod
+                await _arduino.MoveAsync($"JOG {retractAxis} -{_settings.SafetyRetractSteps}", ct);
+
+                // 2. Seek pushing motor until it touches the rod
+                long contactPos = await _arduino.SeekAsync(pushAxis, _settings.SeekRangeSteps, ct);
+                if (xPushes) _lastContactX = contactPos;
+                else         _lastContactY = contactPos;
+
+                // 3. Push correction steps from confirmed contact
+                long pushSteps = Math.Abs(azSteps);
+                if (pushSteps > 0)
+                    await _arduino.MoveAsync($"JOG {pushAxis} {pushSteps}", ct);
+
+                // 4. ALT correction (independent axis)
+                if (altSteps != 0)
+                    await _arduino.MoveAsync($"MOVE ALT {altSteps}", ct);
             }
             catch (Exception ex)
             {
@@ -148,11 +159,6 @@ public sealed class AlignmentLoop
                     { Reason = LoopStopReason.Error, ErrorMessage = $"Arduino: {ex.Message}" });
                 return;
             }
-
-            // ── Update contact positions (dead-reckoning) ────────────────────
-            // Read actual motor positions after the move.
-            var (posX, posY, _) = await _arduino.ReadPositionsAsync(ct);
-            UpdateContactPositions(azSteps, posX, posY);
 
             // ── Measure result ───────────────────────────────────────────────
             StatusChanged?.Invoke($"Iteration {iteration}: measuring result…");
@@ -214,35 +220,6 @@ public sealed class AlignmentLoop
 
     // ── Contact position management ──────────────────────────────────────────
 
-    private void UpdateContactPositions(long azSteps, long posX, long posY)
-    {
-        // Determine which motor pushed based on sign of azSteps and AZ map.
-        bool xPushed = (azSteps > 0 && AzMapX > 0) || (azSteps < 0 && AzMapX < 0);
-        long n = Math.Abs(azSteps);
-
-        if (n == 0) return;
-
-        if (xPushed)
-        {
-            // X was pushing (always in contact throughout) → its contact = current position.
-            // Y was retracted → Y's contact drifted down by n (device moved toward Y).
-            _lastContactX = posX;
-            if (_lastContactY.HasValue)
-                _lastContactY -= n;
-            else
-                // First X correction: estimate Y contact from current Y + what was retracted.
-                _lastContactY = posY + _settings.SafetyRetractSteps + n;
-        }
-        else
-        {
-            // Y was pushing.
-            _lastContactY = posY;
-            if (_lastContactX.HasValue)
-                _lastContactX -= n;
-            else
-                _lastContactX = posX + _settings.SafetyRetractSteps + n;
-        }
-    }
 
     // ── Post-PA homing ───────────────────────────────────────────────────────
 
@@ -253,38 +230,14 @@ public sealed class AlignmentLoop
     /// </summary>
     public async Task HomeScrewsAsync(CancellationToken ct)
     {
-        if (!_lastContactX.HasValue || !_lastContactY.HasValue)
-        {
-            StatusChanged?.Invoke("Contact positions unknown — skipping home.");
-            return;
-        }
-
         StatusChanged?.Invoke("Homing screws to contact…");
-
         try
         {
-            // Read current positions to decide which motor is away from contact.
-            var (posX, posY, _) = await _arduino.ReadPositionsAsync(ct);
-
-            long targetX = _lastContactX.Value;
-            long targetY = _lastContactY.Value;
-
-            // Move the motor that is furthest from its contact point first
-            // (it is the retracted one — safe to extend, the other self-locks).
-            bool xFurther = Math.Abs(posX - targetX) >= Math.Abs(posY - targetY);
-
-            if (xFurther)
-            {
-                await _arduino.MoveAsync($"MOVETO X {targetX}", ct);
-                await _arduino.MoveAsync($"MOVETO Y {targetY}", ct);
-            }
-            else
-            {
-                await _arduino.MoveAsync($"MOVETO Y {targetY}", ct);
-                await _arduino.MoveAsync($"MOVETO X {targetX}", ct);
-            }
-
-            StatusChanged?.Invoke($"Screws homed. X→{targetX}  Y→{targetY}");
+            long cx = await _arduino.SeekAsync("X", _settings.SeekRangeSteps, ct);
+            long cy = await _arduino.SeekAsync("Y", _settings.SeekRangeSteps, ct);
+            _lastContactX = cx;
+            _lastContactY = cy;
+            StatusChanged?.Invoke($"Screws homed. X→{cx}  Y→{cy}");
         }
         catch (Exception ex)
         {

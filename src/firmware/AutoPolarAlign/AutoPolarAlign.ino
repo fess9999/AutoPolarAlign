@@ -13,6 +13,7 @@
 #include "motors.h"
 #include "motion_tracker.h"
 #include "serial_parser.h"
+#include "touch.h"
 #include "led_fsm.h"
 
 void setup() {
@@ -20,6 +21,7 @@ void setup() {
     configLoad();
     // tmcInit();  // DRV8825 — no UART needed
     motorsInit();
+    touchInit();
     ledInit();
     Serial.println(F("APA:READY"));
 }
@@ -28,5 +30,6 @@ void loop() {
     serialUpdate();
     motorsUpdate();
     motionUpdate();
+    touchUpdate();
     ledUpdate();
 }

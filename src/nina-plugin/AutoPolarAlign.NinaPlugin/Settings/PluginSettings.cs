@@ -40,6 +40,9 @@ public class PluginSettings : INotifyPropertyChanged
     private int _safetyRetractSteps = 200;
     public int SafetyRetractSteps { get => _safetyRetractSteps; set => Set(ref _safetyRetractSteps, value); }
 
+    private int _seekRangeSteps = 400;
+    public int SeekRangeSteps { get => _seekRangeSteps; set => Set(ref _seekRangeSteps, value); }
+
     // ── TPAA imaging ──────────────────────────────────────────────────────────
     private double _exposureSeconds = 3.0;
     public double ExposureSeconds { get => _exposureSeconds; set => Set(ref _exposureSeconds, value); }

@@ -19,7 +19,12 @@
 
 // ── TMC2208 UART (SoftwareSerial, write-only broadcast to all 3 drivers) ─────
 #define PIN_TMC_TX   9    // → all three PDN_UART pads
-#define PIN_TMC_RX  10    // → same junction (for future reads)
+#define PIN_TMC_RX  10    // → same junction (for future reads, unused with DRV8825)
+
+// ── Touch feedback inputs (contact detection) ────────────────────────────────
+// Pulled HIGH internally; rod contact pulls pin to GND → LOW = touching
+#define PIN_TOUCH_L  A0   // AZ-left  screw (X motor) contact
+#define PIN_TOUCH_R  A1   // AZ-right screw (Y motor) contact
 
 // ── Serial ───────────────────────────────────────────────────────────────────
 #define SERIAL_BAUD      115200
