@@ -249,8 +249,10 @@ static void handleSeek() {
         return;
     }
 
+    // Drive in the "extend toward rod" direction defined by AZ_MAP.
+    int8_t azSign = (ax == AXIS_X) ? gConfig.az_map_x : gConfig.az_map_y;
     motorsEnable();
-    motorsMove((uint8_t)ax, maxSteps);
+    motorsMove((uint8_t)ax, maxSteps * (long)azSign);
     motionStartSeek((uint8_t)ax, pin);
     ledSetState(LED_MOVING);
 }
