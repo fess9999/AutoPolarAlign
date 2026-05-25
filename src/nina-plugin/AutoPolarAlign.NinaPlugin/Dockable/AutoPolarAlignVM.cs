@@ -89,6 +89,12 @@ public sealed class AutoPolarAlignVM : DockableVM
     public long PositionY { get => _posY; set { _posY = value; RaisePropertyChanged(); } }
     public long PositionZ { get => _posZ; set { _posZ = value; RaisePropertyChanged(); } }
 
+    // ── Touch state ───────────────────────────────────────────────────────────
+
+    private bool _touchL, _touchR;
+    public bool TouchL { get => _touchL; set { _touchL = value; RaisePropertyChanged(); } }
+    public bool TouchR { get => _touchR; set { _touchR = value; RaisePropertyChanged(); } }
+
     private string _targetX = "0", _targetY = "0", _targetZ = "0";
     public string TargetX { get => _targetX; set { _targetX = value; RaisePropertyChanged(); } }
     public string TargetY { get => _targetY; set { _targetY = value; RaisePropertyChanged(); } }
@@ -121,6 +127,8 @@ public sealed class AutoPolarAlignVM : DockableVM
     public ICommand ApplyFirmwareCommand      { get; }
     public ICommand ReadFirmwareCommand       { get; }
     public ICommand SaveSettingsCommand       { get; }
+    public ICommand SeekXCommand              { get; }
+    public ICommand SeekYCommand              { get; }
 
     // Jog: 3 speeds × 2 directions × 3 axes = 18 commands
     public ICommand JogX_FwdFast  { get; }
@@ -167,6 +175,8 @@ public sealed class AutoPolarAlignVM : DockableVM
         ApplyFirmwareCommand    = new AsyncRelayCommand(ApplyFirmwareAsync,  () => IsConnected && !IsMoving);
         ReadFirmwareCommand     = new AsyncRelayCommand(ReadFirmwareAsync,   () => IsConnected && !IsMoving);
         SaveSettingsCommand     = new RelayCommand(Settings.Save);
+        SeekXCommand            = new AsyncRelayCommand(SeekXAsync, () => IsConnected && !IsMoving);
+        SeekYCommand            = new AsyncRelayCommand(SeekYAsync, () => IsConnected && !IsMoving);
 
         // All jog commands share the IsMoving gate — prevents ERROR:BUSY from concurrent moves
         Func<bool> canJog = () => IsConnected && !IsMoving;
@@ -192,6 +202,7 @@ public sealed class AutoPolarAlignVM : DockableVM
 
         // ── Wire serial log to UI ──
         _serial.Logged               += OnSerialLogged;
+        _serial.TouchDetected        += OnTouchDetected;
         _serial.UnexpectedDisconnect += OnUnexpectedDisconnect;
         Settings.PropertyChanged     += OnSettingsChanged;
 
@@ -267,6 +278,8 @@ public sealed class AutoPolarAlignVM : DockableVM
 
             var pos = await _serial.QueryAsync("GET POS", ct);
             ParsePositions(pos);
+            var touch = await _serial.QueryAsync("GET TOUCH", ct);
+            ParseTouch(touch);
 
             if (Settings.SimulationMode)
             {
@@ -406,6 +419,8 @@ public sealed class AutoPolarAlignVM : DockableVM
         if (!IsConnected) return;
         var resp = await _serial.QueryAsync("GET POS", CancellationToken.None);
         ParsePositions(resp);
+        var touch = await _serial.QueryAsync("GET TOUCH", CancellationToken.None);
+        ParseTouch(touch);
     }
 
     // ── Firmware config ───────────────────────────────────────────────────────
@@ -488,6 +503,61 @@ public sealed class AutoPolarAlignVM : DockableVM
                 case "Z":   if (long.TryParse(kv[1], out long z))  PositionZ = z; break;
             }
         }
+    }
+
+    private void ParseTouch(string resp)
+    {
+        // Format: L:0|R:1
+        foreach (var part in resp.Split('|'))
+        {
+            var kv = part.Split(':');
+            if (kv.Length < 2) continue;
+            switch (kv[0].Trim())
+            {
+                case "L": TouchL = kv[1].Trim() == "1"; break;
+                case "R": TouchR = kv[1].Trim() == "1"; break;
+            }
+        }
+    }
+
+    private void OnTouchDetected(string side)
+    {
+        // Raised on reader thread — marshal to UI thread.
+        Application.Current?.Dispatcher.Invoke(() =>
+        {
+            if (side == "L") TouchL = true;
+            else if (side == "R") TouchR = true;
+        });
+    }
+
+    // ── Seek ─────────────────────────────────────────────────────────────────
+
+    private const int SeekMaxSteps = 200_000;
+
+    private async Task SeekXAsync()
+    {
+        if (!IsConnected || IsMoving) return;
+        IsMoving = true;
+        try
+        {
+            await _serial.SeekAsync("X", SeekMaxSteps, CancellationToken.None);
+            await RefreshPositionsAsync();
+        }
+        catch (Exception ex) { AppendLog($"! SEEK X: {ex.Message}"); }
+        finally { IsMoving = false; }
+    }
+
+    private async Task SeekYAsync()
+    {
+        if (!IsConnected || IsMoving) return;
+        IsMoving = true;
+        try
+        {
+            await _serial.SeekAsync("Y", SeekMaxSteps, CancellationToken.None);
+            await RefreshPositionsAsync();
+        }
+        catch (Exception ex) { AppendLog($"! SEEK Y: {ex.Message}"); }
+        finally { IsMoving = false; }
     }
 
     private static int ParseAzMapX(string config)
