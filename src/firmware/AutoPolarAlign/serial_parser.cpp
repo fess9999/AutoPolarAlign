@@ -249,10 +249,12 @@ static void handleSeek() {
         return;
     }
 
-    // Drive in the "extend toward rod" direction defined by AZ_MAP.
-    int8_t azSign = (ax == AXIS_X) ? gConfig.az_map_x : gConfig.az_map_y;
+    // Drive in the "extend toward rod" direction.
+    // MOVE AZ is differential: X extends in az_map_x direction, Y *retracts* in az_map_y direction.
+    // For SEEK both motors must extend, so both use the az_map_x sign
+    // (az_map_y is always -az_map_x for a differential mechanism, so az_map_x = -az_map_y = Y extend dir).
     motorsEnable();
-    motorsMove((uint8_t)ax, maxSteps * (long)azSign);
+    motorsMove((uint8_t)ax, maxSteps * (long)gConfig.az_map_x);
     motionStartSeek((uint8_t)ax, pin);
     ledSetState(LED_MOVING);
 }
