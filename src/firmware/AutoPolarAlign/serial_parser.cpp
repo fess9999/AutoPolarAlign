@@ -320,17 +320,36 @@ static void handleMoveAzDirected() {
         retractSign  = gConfig.az_map_y;
     }
 
-    long maxApproach   = gConfig.max_approach_steps;
-    long startPosPush  = motorsGetPos(pushAxis);
+    // Optional simultaneous ALT move: MOVE AZ L <steps> ALT UP|DOWN <altSteps>
+    // Token layout: [0]=MOVE [1]=AZ [2]=L|R [3]=steps [4]=ALT [5]=UP|DOWN [6]=altSteps
+    bool hasAlt   = tokenCount >= 7 && tokenIs(4, "ALT")
+                    && (tokenIs(5, "UP") || tokenIs(5, "DOWN"));
+    bool altUp    = hasAlt && tokenIs(5, "UP");
+    long altSteps = hasAlt ? tokenLong(6) : 0;
+
+    if (hasAlt && altSteps <= 0) { replyErr(F("ARGS")); return; }
+
+    long maxApproach    = gConfig.max_approach_steps;
+    long startPosPush   = motorsGetPos(pushAxis);
     long approachTarget = startPosPush + maxApproach * (long)pushSign;
 
     motorsEnable();
-    motorsMove(pushAxis,   maxApproach * (long)pushSign);
+    motorsMove(pushAxis,    maxApproach * (long)pushSign);
     motorsMove(retractAxis, maxApproach * (long)retractSign);
 
+    // Start AZ directed state machine (X/Y axes)
     motionStartAzDir(pushAxis, retractAxis, contactPin, guardrailPin,
                      pushSign, retractSign, steps,
                      isLeft ? 'L' : 'R', approachTarget);
+
+    // Optionally start ALT move simultaneously (Z axis — independent of X/Y)
+    if (hasAlt) {
+        long zSteps = altUp ? ((long)gConfig.alt_up_sign * altSteps)
+                             : ((long)(-gConfig.alt_up_sign) * altSteps);
+        motorsMove(AXIS_Z, zSteps);
+        motionStartWithPos(0b100, altUp ? "ALT:UP" : "ALT:DOWN", AXIS_Z);
+    }
+
     ledSetState(LED_MOVING);
     replyACK();
 }

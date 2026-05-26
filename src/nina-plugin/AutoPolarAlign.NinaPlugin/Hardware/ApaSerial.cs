@@ -154,6 +154,37 @@ public sealed class ApaSerial : IDisposable
         return parts.Length >= 3 && long.TryParse(parts[2], out var pos) ? pos : 0;
     }
 
+    /// <summary>
+    /// MOVE AZ L|R &lt;azSteps&gt; ALT UP|DOWN &lt;altSteps&gt; — compound simultaneous command.
+    /// Firmware fires one ACK then two independent DONE: lines (ALT first, then AZ) in any order.
+    /// Returns (azPos, altPos) — the logical positions at completion.
+    /// Throws InvalidOperationException if contact is never made (ERROR:AZ:NOTOUCHED).
+    /// </summary>
+    public async Task<(long azPos, long altPos)> MoveBothAsync(
+        string azDir, long azSteps, string altDir, long altSteps, CancellationToken ct)
+    {
+        WriteLine($"MOVE AZ {azDir} {azSteps} ALT {altDir} {altSteps}");
+        await WaitForLineAsync("ACK", ct);
+
+        // Collect exactly two DONE: responses — order is non-deterministic
+        // (ALT tends to finish first; AZ always last because of the approach phase).
+        long azPos = 0, altPos = 0;
+        for (int i = 0; i < 2; i++)
+        {
+            var done  = await WaitForPrefixAsync("DONE:", ct);
+            var body  = done["DONE:".Length..];   // e.g. "AZ:L:1234" or "ALT:UP:567"
+            var parts = body.Split(':');
+            if (parts.Length >= 3)
+            {
+                if (parts[0] == "AZ")
+                    long.TryParse(parts[2], out azPos);
+                else if (parts[0] == "ALT")
+                    long.TryParse(parts[2], out altPos);
+            }
+        }
+        return (azPos, altPos);
+    }
+
     // ── Reader loop ───────────────────────────────────────────────────────────
 
     private async Task ReadLoopAsync(CancellationToken ct)

@@ -141,10 +141,13 @@ public sealed class AlignmentLoop
                         $"Iteration {iteration}.{innerCount}: AZ {azDir} {azSteps}st, " +
                         $"ALT {altDir} {altSteps}st…");
 
-                    // AZ first (has approach phase), then ALT
-                    if (azSteps > 0)
+                    // Simultaneous when both axes need movement (compound firmware command);
+                    // fall back to per-axis calls when only one axis needs correction.
+                    if (azSteps > 0 && altSteps > 0)
+                        await _arduino.MoveBothAsync(azDir, azSteps, altDir, altSteps, ct);
+                    else if (azSteps > 0)
                         await _arduino.MoveAzAsync(azDir, azSteps, ct);
-                    if (altSteps > 0)
+                    else if (altSteps > 0)
                         await _arduino.MoveAltAsync(altDir, altSteps, ct);
                 }
                 catch (Exception ex)
@@ -348,9 +351,8 @@ public sealed class AlignmentLoop
 
             try
             {
-                StatusChanged?.Invoke($"Probe: AZ {azDir} {probeSteps}st, ALT {altDir} {probeSteps}st…");
-                await _arduino.MoveAzAsync(azDir, probeSteps, ct);
-                await _arduino.MoveAltAsync(altDir, probeSteps, ct);
+                StatusChanged?.Invoke($"Probe: AZ {azDir} {probeSteps}st, ALT {altDir} {probeSteps}st (simultaneous)…");
+                await _arduino.MoveBothAsync(azDir, probeSteps, altDir, probeSteps, ct);
             }
             catch (Exception ex)
             {
