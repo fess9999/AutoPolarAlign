@@ -54,10 +54,7 @@ public sealed class AutoPolarAlignSequenceItem : SequenceItem
         await using var tpaa = new TpaaWsClient(settings);
         await tpaa.ConnectAsync(token);
 
-        var cfg    = await serial.QueryAsync("GET CONFIG", token);
-        int azMapX = ParseAzMapX(cfg);
-
-        var loop = new AlignmentLoop(serial, tpaa, settings) { AzMapX = azMapX };
+        var loop = new AlignmentLoop(serial, tpaa, settings);
         loop.StatusChanged      += s  => progress.Report(new ApplicationStatus { Status = s });
         loop.IterationCompleted += r  => progress.Report(new ApplicationStatus
         {
@@ -79,11 +76,4 @@ public sealed class AutoPolarAlignSequenceItem : SequenceItem
         MaxIterations   = MaxIterations
     };
 
-    // ── Helpers ───────────────────────────────────────────────────────────────
-    private static int ParseAzMapX(string config)
-    {
-        var idx = config.IndexOf("AZ_MAP:", StringComparison.OrdinalIgnoreCase);
-        if (idx < 0) return 1;
-        return config[(idx + 7)..].TrimStart().StartsWith("-") ? -1 : 1;
-    }
 }

@@ -1,8 +1,20 @@
 #pragma once
 #include <stdint.h>
 
+// ── Standard motion (gMove) ───────────────────────────────────────────────────
 void motionStart(uint8_t axes_mask, const char* done_label);
+void motionStartWithPos(uint8_t axes_mask, const char* done_label, uint8_t pos_axis);
 void motionStartSeek(uint8_t axis, uint8_t touch_pin);
+
+// ── Directed AZ move (gAzDir) — MOVE AZ L/R ──────────────────────────────────
+// Both motors start simultaneously; firmware handles approach-to-contact,
+// guardrail protection, and push phase. Emits DONE:AZ:L/R:<az_pos>.
+void motionStartAzDir(uint8_t pushAxis,    uint8_t retractAxis,
+                      uint8_t contactPin,  uint8_t guardrailPin,
+                      int8_t  pushSign,    int8_t  retractSign,
+                      long    logicalSteps, char    dirLabel,
+                      long    approachTarget);
+
 void motionUpdate();
 void motionStop();
 bool motionIsActive();

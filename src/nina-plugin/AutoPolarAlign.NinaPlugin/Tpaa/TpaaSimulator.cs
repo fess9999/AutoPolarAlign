@@ -78,23 +78,28 @@ public sealed class TpaaSimulator : ITpaaClient
         double effectiveAzSteps  = dX * AzMapX - dY * AzMapX;   // = (dX - dY) when azMapX=1
         double effectiveAltSteps = dZ;
 
-        // Update simulated polar error.
+        // Update simulated polar error (signed: + means correction needed in L/UP direction).
         _azError  -= effectiveAzSteps  / TrueStepsPerArcminAz  + Noise();
         _altError -= effectiveAltSteps / TrueStepsPerArcminAlt + Noise();
 
-        // TPAA always reports positive magnitudes.
-        _azError  = Math.Max(0.01, Math.Abs(_azError));
-        _altError = Math.Max(0.01, Math.Abs(_altError));
+        // Keep a tiny noise floor so magnitudes are never exactly zero.
+        if (Math.Abs(_azError)  < 0.001) _azError  = 0.001 * Math.Sign(_azError  == 0 ? 1 : _azError);
+        if (Math.Abs(_altError) < 0.001) _altError = 0.001 * Math.Sign(_altError == 0 ? 1 : _altError);
 
         _lastX = x;
         _lastY = y;
         _lastZ = z;
 
+        double azMag  = Math.Abs(Math.Round(_azError,  2));
+        double altMag = Math.Abs(Math.Round(_altError, 2));
+
         var result = new TpaaResult
         {
-            AzimuthError  = Math.Round(_azError,  2),
-            AltitudeError = Math.Round(_altError, 2),
-            TotalError    = Math.Round(Math.Sqrt(_azError * _azError + _altError * _altError), 2)
+            AzimuthError  = azMag,
+            AltitudeError = altMag,
+            TotalError    = Math.Round(Math.Sqrt(azMag * azMag + altMag * altMag), 2),
+            AzDirection   = _azError  >= 0 ? "L" : "R",
+            AltDirection  = _altError >= 0 ? "UP" : "DOWN",
         };
 
         ProgressReceived?.Invoke(new TpaaProgressEvent

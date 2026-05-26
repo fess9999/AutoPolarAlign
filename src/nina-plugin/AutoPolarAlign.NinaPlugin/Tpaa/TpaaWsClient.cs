@@ -70,7 +70,12 @@ public sealed class TpaaWsClient : ITpaaClient
                 {
                     AzimuthError  = response["AzimuthError"]!.GetValue<double>(),
                     AltitudeError = response["AltitudeError"]!.GetValue<double>(),
-                    TotalError    = response["TotalError"]!.GetValue<double>()
+                    TotalError    = response["TotalError"]!.GetValue<double>(),
+                    // TODO: verify exact JSON field names from a live NINA TPAA session.
+                    // Log the raw WebSocket message to confirm the direction field names
+                    // and the exact strings used (e.g. "LEFT"/"RIGHT" vs "West"/"East").
+                    AzDirection  = ParseAzDirection(response["AzimuthCorrectionDirection"]?.GetValue<string>()),
+                    AltDirection = ParseAltDirection(response["AltitudeCorrectionDirection"]?.GetValue<string>()),
                 };
             }
 
@@ -84,6 +89,31 @@ public sealed class TpaaWsClient : ITpaaClient
             }
         }
     }
+
+    // ── Direction word normalisation ──────────────────────────────────────────
+
+    /// <summary>
+    /// Normalises NINA's AZ direction word to the "L"/"R" tokens used by MOVE AZ L/R.
+    /// TODO: verify field names and string values against a live NINA TPAA session.
+    /// </summary>
+    private static string ParseAzDirection(string? word) =>
+        word?.ToUpperInvariant() switch
+        {
+            "LEFT"  or "L" or "WEST"  => "L",
+            "RIGHT" or "R" or "EAST"  => "R",
+            _                          => "L"   // safe default; log unexpected values
+        };
+
+    /// <summary>
+    /// Normalises NINA's ALT direction word to "UP"/"DOWN" tokens for MOVE ALT UP/DOWN.
+    /// </summary>
+    private static string ParseAltDirection(string? word) =>
+        word?.ToUpperInvariant() switch
+        {
+            "UP"   or "U" => "UP",
+            "DOWN" or "D" => "DOWN",
+            _              => "UP"  // safe default
+        };
 
     public async Task StopAsync(CancellationToken ct = default)
     {

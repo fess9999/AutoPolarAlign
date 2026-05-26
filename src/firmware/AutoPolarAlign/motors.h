@@ -7,7 +7,8 @@ void motorsEnable();
 void motorsRelease();
 void motorsApplyConfig(uint8_t axis);
 void motorsResetPositions();
-void motorsStopAll();         // Immediate halt — sets current position as target
+void motorsStopAll();         // Immediate halt — sets current position as target (all axes)
+void motorsStopAxis(uint8_t axis); // Immediate halt for one axis only
 
 // Relative move with backlash compensation
 void motorsMove(uint8_t axis, long steps);

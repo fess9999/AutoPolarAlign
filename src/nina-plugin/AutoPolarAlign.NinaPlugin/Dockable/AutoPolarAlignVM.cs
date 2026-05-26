@@ -60,27 +60,32 @@ public sealed class AutoPolarAlignVM : DockableVM
 
     // ── Firmware config (loaded from GET CONFIG on connect) ───────────────────
 
-    private int _fwSpeedX = 200, _fwSpeedY = 200, _fwSpeedZ = 200;
-    private int _fwAccelX = 100, _fwAccelY = 100, _fwAccelZ = 100;
-    private int _fwBacklashX, _fwBacklashY, _fwBacklashZ;
-    private int _fwAzMapX = 1, _fwAzMapY = -1;
-    private int _fwMicrostep = 8;
+    private int  _fwSpeedX = 200, _fwSpeedY = 200, _fwSpeedZ = 200;
+    private int  _fwAccelX = 100, _fwAccelY = 100, _fwAccelZ = 100;
+    private int  _fwBacklashX, _fwBacklashY, _fwBacklashZ;
+    private int  _fwAzMapX = 1, _fwAzMapY = -1;
+    private int  _fwMicrostep = 8;
+    private int  _fwMaxApproach = 20000;
+    private int  _fwAltUpSign  = -1;
 
-    public int FwSpeedX    { get => _fwSpeedX;    set { _fwSpeedX    = value; RaisePropertyChanged(); } }
-    public int FwSpeedY    { get => _fwSpeedY;    set { _fwSpeedY    = value; RaisePropertyChanged(); } }
-    public int FwSpeedZ    { get => _fwSpeedZ;    set { _fwSpeedZ    = value; RaisePropertyChanged(); } }
-    public int FwAccelX    { get => _fwAccelX;    set { _fwAccelX    = value; RaisePropertyChanged(); } }
-    public int FwAccelY    { get => _fwAccelY;    set { _fwAccelY    = value; RaisePropertyChanged(); } }
-    public int FwAccelZ    { get => _fwAccelZ;    set { _fwAccelZ    = value; RaisePropertyChanged(); } }
-    public int FwBacklashX { get => _fwBacklashX; set { _fwBacklashX = value; RaisePropertyChanged(); } }
-    public int FwBacklashY { get => _fwBacklashY; set { _fwBacklashY = value; RaisePropertyChanged(); } }
-    public int FwBacklashZ { get => _fwBacklashZ; set { _fwBacklashZ = value; RaisePropertyChanged(); } }
-    public int FwAzMapX    { get => _fwAzMapX;    set { _fwAzMapX    = value; RaisePropertyChanged(); } }
-    public int FwAzMapY    { get => _fwAzMapY;    set { _fwAzMapY    = value; RaisePropertyChanged(); } }
-    public int FwMicrostep { get => _fwMicrostep; set { _fwMicrostep = value; RaisePropertyChanged(); } }
+    public int FwSpeedX       { get => _fwSpeedX;      set { _fwSpeedX      = value; RaisePropertyChanged(); } }
+    public int FwSpeedY       { get => _fwSpeedY;      set { _fwSpeedY      = value; RaisePropertyChanged(); } }
+    public int FwSpeedZ       { get => _fwSpeedZ;      set { _fwSpeedZ      = value; RaisePropertyChanged(); } }
+    public int FwAccelX       { get => _fwAccelX;      set { _fwAccelX      = value; RaisePropertyChanged(); } }
+    public int FwAccelY       { get => _fwAccelY;      set { _fwAccelY      = value; RaisePropertyChanged(); } }
+    public int FwAccelZ       { get => _fwAccelZ;      set { _fwAccelZ      = value; RaisePropertyChanged(); } }
+    public int FwBacklashX    { get => _fwBacklashX;   set { _fwBacklashX   = value; RaisePropertyChanged(); } }
+    public int FwBacklashY    { get => _fwBacklashY;   set { _fwBacklashY   = value; RaisePropertyChanged(); } }
+    public int FwBacklashZ    { get => _fwBacklashZ;   set { _fwBacklashZ   = value; RaisePropertyChanged(); } }
+    public int FwAzMapX       { get => _fwAzMapX;      set { _fwAzMapX      = value; RaisePropertyChanged(); } }
+    public int FwAzMapY       { get => _fwAzMapY;      set { _fwAzMapY      = value; RaisePropertyChanged(); } }
+    public int FwMicrostep    { get => _fwMicrostep;   set { _fwMicrostep   = value; RaisePropertyChanged(); } }
+    public int FwMaxApproach  { get => _fwMaxApproach; set { _fwMaxApproach = value; RaisePropertyChanged(); } }
+    public int FwAltUpSign    { get => _fwAltUpSign;   set { _fwAltUpSign   = value; RaisePropertyChanged(); } }
 
     public int[] MicrostepOptions { get; } = { 1, 2, 4, 8, 16, 32 };
     public int[] AzMapOptions     { get; } = { 1, -1 };
+    public int[] AltUpSignOptions { get; } = { 1, -1 };
 
     // ── Motor positions ───────────────────────────────────────────────────────
 
@@ -300,7 +305,7 @@ public sealed class AutoPolarAlignVM : DockableVM
             {
                 _tpaa = new TpaaWsClient(Settings);
             }
-            _loop = new AlignmentLoop(_serial, _tpaa, Settings) { AzMapX = FwAzMapX };
+            _loop = new AlignmentLoop(_serial, _tpaa, Settings);
             _loop.IterationCompleted += OnIteration;
             _loop.LoopCompleted      += OnLoopCompleted;
             _loop.StatusChanged      += s => StatusText = s;
@@ -452,7 +457,9 @@ public sealed class AutoPolarAlignVM : DockableVM
         string my = FwAzMapY > 0 ? "+1" : "-1";
         await _serial.SendAsync($"SET AZ_MAP {mx} {my}", ct);
         await _serial.SendAsync($"SET MICROSTEP_CFG {FwMicrostep}", ct);
-        if (_loop is not null) _loop.AzMapX = FwAzMapX;
+        await _serial.SendAsync($"SET MAX_APPROACH {FwMaxApproach}", ct);
+        string altSign = FwAltUpSign > 0 ? "+1" : "-1";
+        await _serial.SendAsync($"SET ALT_UP_SIGN {altSign}", ct);
     }
 
     // ── Parsing helpers ───────────────────────────────────────────────────────
@@ -486,6 +493,8 @@ public sealed class AutoPolarAlignVM : DockableVM
                         FwAzMapY = parts[1].Trim().Contains('-') ? -1 : 1;
                     }
                     break;
+                case "MAX_APPROACH": if (int.TryParse(val, out int ma)) FwMaxApproach = ma; break;
+                case "ALT_UP_SIGN": FwAltUpSign = val.Contains('-') ? -1 : 1; break;
             }
         }
     }
@@ -560,13 +569,6 @@ public sealed class AutoPolarAlignVM : DockableVM
         finally { IsMoving = false; }
     }
 
-    private static int ParseAzMapX(string config)
-    {
-        var idx = config.IndexOf("AZ_MAP:", StringComparison.OrdinalIgnoreCase);
-        if (idx < 0) return 1;
-        return config[(idx + 7)..].TrimStart().StartsWith("-") ? -1 : 1;
-    }
-
     // ── Iteration / loop events ───────────────────────────────────────────────
 
     private void OnIteration(IterationResult r)
@@ -575,7 +577,8 @@ public sealed class AutoPolarAlignVM : DockableVM
         TotalError       = r.ErrorAfter;
         CoeffAzText  = r.CoeffAz  is null ? "learning…" : $"{r.CoeffAz.Value:F1} steps/arcmin";
         CoeffAltText = r.CoeffAlt is null ? "learning…" : $"{r.CoeffAlt.Value:F1} steps/arcmin";
-        AppendLog($"#{r.Iteration}  {r.ErrorBefore:F2} → {r.ErrorAfter:F2} arcmin  ×{r.ImprovementFactor:F1}");
+        AppendLog($"#{r.Iteration}  {r.ErrorBefore:F2}' → {r.ErrorAfter:F2}'  " +
+                  $"AZ:{r.AzDirection} ALT:{r.AltDirection}  ×{r.ImprovementFactor:F1}");
     }
 
     private void OnLoopCompleted(LoopCompletedArgs args)

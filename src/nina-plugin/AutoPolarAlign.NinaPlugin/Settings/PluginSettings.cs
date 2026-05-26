@@ -22,13 +22,13 @@ public class PluginSettings : INotifyPropertyChanged
     public string AdvancedApiUrl { get => _advancedApiUrl; set => Set(ref _advancedApiUrl, value); }
 
     // ── Alignment loop ────────────────────────────────────────────────────────
-    private double _toleranceArcsec = 60.0;   // 60 arcsec = 1 arcmin default
+    private double _toleranceArcsec = 60.0;   // legacy — kept for backward compat
     public double ToleranceArcsec { get => _toleranceArcsec; set => Set(ref _toleranceArcsec, value); }
 
     private int _maxIterations = 10;
     public int MaxIterations { get => _maxIterations; set => Set(ref _maxIterations, value); }
 
-    private int _probeSteps = 1000;
+    private int _probeSteps = 5000;
     public int ProbeSteps { get => _probeSteps; set => Set(ref _probeSteps, value); }
 
     private double _noiseFloorArcmin = 0.2;
@@ -37,11 +37,35 @@ public class PluginSettings : INotifyPropertyChanged
     private double _correctionFactor = 0.8;
     public double CorrectionFactor { get => _correctionFactor; set => Set(ref _correctionFactor, value); }
 
+    // SafetyRetractSteps and SeekRangeSteps are no longer used by AlignmentLoop
+    // (retract+seek is now handled inside MOVE AZ L/R firmware command).
+    // Kept in settings for backward compat with any saved JSON files.
     private int _safetyRetractSteps = 200;
     public int SafetyRetractSteps { get => _safetyRetractSteps; set => Set(ref _safetyRetractSteps, value); }
 
     private int _seekRangeSteps = 400;
     public int SeekRangeSteps { get => _seekRangeSteps; set => Set(ref _seekRangeSteps, value); }
+
+    // ── Convergence algorithm ─────────────────────────────────────────────────
+    private double _thresholdArcmin = 0.333;  // ~20 arcsec
+    /// <summary>Per-axis error below which a correction is considered complete.</summary>
+    public double ThresholdArcmin { get => _thresholdArcmin; set => Set(ref _thresholdArcmin, value); }
+
+    private double _convergenceN = 3.0;
+    /// <summary>
+    /// N multiplier: convergence is declared only when the iteration's starting error
+    /// was ≤ N × ThresholdArcmin. Prevents declaring done after a lucky correction
+    /// from a large initial error.
+    /// </summary>
+    public double ConvergenceN { get => _convergenceN; set => Set(ref _convergenceN, value); }
+
+    private int _maxCorrectionsPerIteration = 5;
+    /// <summary>Cap on inner-loop TPAA cycles per outer iteration.</summary>
+    public int MaxCorrectionsPerIteration { get => _maxCorrectionsPerIteration; set => Set(ref _maxCorrectionsPerIteration, value); }
+
+    private int _maxProbeRetries = 3;
+    /// <summary>How many times to double ProbeSteps if the cold-start probe is too small.</summary>
+    public int MaxProbeRetries { get => _maxProbeRetries; set => Set(ref _maxProbeRetries, value); }
 
     // ── TPAA imaging ──────────────────────────────────────────────────────────
     private double _exposureSeconds = 3.0;

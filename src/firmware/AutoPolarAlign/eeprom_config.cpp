@@ -6,11 +6,13 @@
 FirmwareConfig gConfig;
 
 void configLoadDefaults() {
-    gConfig.magic         = EEPROM_MAGIC;
-    gConfig.microstep_cfg = DEFAULT_MICROSTEP_CFG;
-    gConfig.az_map_x      = DEFAULT_AZ_MAP_X;
-    gConfig.az_map_y      = DEFAULT_AZ_MAP_Y;
-    gConfig.led_enabled   = DEFAULT_LED_ENABLED;
+    gConfig.magic               = EEPROM_MAGIC;
+    gConfig.microstep_cfg       = DEFAULT_MICROSTEP_CFG;
+    gConfig.az_map_x            = DEFAULT_AZ_MAP_X;
+    gConfig.az_map_y            = DEFAULT_AZ_MAP_Y;
+    gConfig.led_enabled         = DEFAULT_LED_ENABLED;
+    gConfig.max_approach_steps  = DEFAULT_MAX_APPROACH_STEPS;
+    gConfig.alt_up_sign         = DEFAULT_ALT_UP_SIGN;
     for (int i = 0; i < AXIS_COUNT; i++) {
         gConfig.speed[i]    = DEFAULT_SPEED;
         gConfig.accel[i]    = DEFAULT_ACCEL;

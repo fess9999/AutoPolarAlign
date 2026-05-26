@@ -125,10 +125,12 @@ static void handleGetConfig() {
         Serial.print(gConfig.az_map_x > 0 ? "+1" : "-1");
         Serial.print(',');
         Serial.print(gConfig.az_map_y > 0 ? "+1" : "-1");
-    Serial.print(F("|BACKLASH_X:")); Serial.print(gConfig.backlash[AXIS_X]);
-    Serial.print(F("|BACKLASH_Y:")); Serial.print(gConfig.backlash[AXIS_Y]);
-    Serial.print(F("|BACKLASH_Z:")); Serial.print(gConfig.backlash[AXIS_Z]);
-    Serial.print(F("|LED:"));        Serial.println(gConfig.led_enabled ? F("ON") : F("OFF"));
+    Serial.print(F("|BACKLASH_X:"));    Serial.print(gConfig.backlash[AXIS_X]);
+    Serial.print(F("|BACKLASH_Y:"));    Serial.print(gConfig.backlash[AXIS_Y]);
+    Serial.print(F("|BACKLASH_Z:"));    Serial.print(gConfig.backlash[AXIS_Z]);
+    Serial.print(F("|LED:"));           Serial.print(gConfig.led_enabled ? F("ON") : F("OFF"));
+    Serial.print(F("|MAX_APPROACH:"));  Serial.print(gConfig.max_approach_steps);
+    Serial.print(F("|ALT_UP_SIGN:"));   Serial.println(gConfig.alt_up_sign > 0 ? F("+1") : F("-1"));
 }
 
 static void handleGetBacklash() {
@@ -187,6 +189,24 @@ static void handleSetBacklash() {
 static void handleSetLed() {
     if (tokenCount < 3) { replyErr(F("ARGS")); return; }
     gConfig.led_enabled = tokenIs(2, "ON");
+    configSave();
+    replyOK();
+}
+
+static void handleSetMaxApproach() {
+    // SET MAX_APPROACH <steps>
+    if (tokenCount < 3) { replyErr(F("ARGS")); return; }
+    gConfig.max_approach_steps = tokenLong(2);
+    configSave();
+    replyOK();
+}
+
+static void handleSetAltUpSign() {
+    // SET ALT_UP_SIGN +1|-1
+    if (tokenCount < 3) { replyErr(F("ARGS")); return; }
+    int8_t s = (int8_t)tokenLong(2);
+    if (s != 1 && s != -1) { replyErr(F("ARGS")); return; }
+    gConfig.alt_up_sign = s;
     configSave();
     replyOK();
 }
@@ -260,6 +280,83 @@ static void handleSeek() {
 }
 
 // ── Motion handlers ───────────────────────────────────────────────────────────
+
+static void handleMoveAzDirected() {
+    // MOVE AZ L|R <steps>
+    // L = TPAA "left": Y (right screw) pushes rod, X (left screw) retracts.
+    // R = TPAA "right": X (left screw) pushes rod, Y (right screw) retracts.
+    // Firmware handles approach-to-contact, guardrail, and push in one command.
+    if (tokenCount < 4) { replyErr(F("ARGS")); return; }
+    if (motionIsActive()) { replyErr(F("BUSY")); return; }
+
+    bool isLeft = tokenIs(2, "L");
+    long steps  = tokenLong(3);
+    if (steps <= 0) { replyErr(F("ARGS")); return; }
+
+    uint8_t pushAxis, retractAxis;
+    uint8_t contactPin, guardrailPin;
+    int8_t  pushSign, retractSign;
+
+    if (isLeft) {
+        // Y (right) extends toward rod from the right side.
+        // Y's extend direction = -az_map_y  (az_map_y is Y's multiplier for a
+        // positive MOVE AZ; "extend" is the opposite of MOVE AZ's Y direction).
+        // X retracts: opposite of its MOVE AZ direction → -az_map_x.
+        pushAxis     = AXIS_Y;
+        retractAxis  = AXIS_X;
+        contactPin   = PIN_TOUCH_R;
+        guardrailPin = PIN_TOUCH_L;
+        pushSign     = (int8_t)(-gConfig.az_map_y);
+        retractSign  = (int8_t)(-gConfig.az_map_x);
+    } else {
+        // X (left) extends toward rod from the left side.
+        // X's extend direction = az_map_x.
+        // Y retracts: az_map_y direction (which is -az_map_x for standard config).
+        pushAxis     = AXIS_X;
+        retractAxis  = AXIS_Y;
+        contactPin   = PIN_TOUCH_L;
+        guardrailPin = PIN_TOUCH_R;
+        pushSign     = gConfig.az_map_x;
+        retractSign  = gConfig.az_map_y;
+    }
+
+    long maxApproach   = gConfig.max_approach_steps;
+    long startPosPush  = motorsGetPos(pushAxis);
+    long approachTarget = startPosPush + maxApproach * (long)pushSign;
+
+    motorsEnable();
+    motorsMove(pushAxis,   maxApproach * (long)pushSign);
+    motorsMove(retractAxis, maxApproach * (long)retractSign);
+
+    motionStartAzDir(pushAxis, retractAxis, contactPin, guardrailPin,
+                     pushSign, retractSign, steps,
+                     isLeft ? 'L' : 'R', approachTarget);
+    ledSetState(LED_MOVING);
+    replyACK();
+}
+
+static void handleMoveAltDirected() {
+    // MOVE ALT UP|DOWN <steps>
+    // Direction is TPAA-reported: UP/DOWN map to physical Z sign via alt_up_sign config.
+    if (tokenCount < 4) { replyErr(F("ARGS")); return; }
+    if (motionIsActive()) { replyErr(F("BUSY")); return; }
+
+    bool isUp  = tokenIs(2, "UP");
+    bool isDown = tokenIs(2, "DOWN");
+    if (!isUp && !isDown) { replyErr(F("ARGS")); return; }
+
+    long steps = tokenLong(3);
+    if (steps <= 0) { replyErr(F("ARGS")); return; }
+
+    long zSteps = isUp ? ((long)gConfig.alt_up_sign * steps)
+                        : ((long)(-gConfig.alt_up_sign) * steps);
+
+    motorsEnable();
+    motorsMove(AXIS_Z, zSteps);
+    motionStartWithPos(0b100, isUp ? "ALT:UP" : "ALT:DOWN", AXIS_Z);
+    ledSetState(LED_MOVING);
+    replyACK();
+}
 
 static void handleMoveAz() {
     // MOVE AZ <steps> [ALT <steps>]
@@ -367,6 +464,10 @@ void serialDispatch(char* buf, uint8_t len) {
     else if (tokenIs(0, "GET")  && tokenIs(1, "TMC"))     tmcPrintStatus();
     else if (tokenIs(0, "SET")  && tokenIs(1, "TMC"))     tmcApply();
     else if (tokenIs(0, "TEST") && tokenIs(1, "TMC"))     tmcLoopbackTest();
+    else if (tokenIs(0, "MOVE") && tokenIs(1, "AZ")  && (tokenIs(2, "L") || tokenIs(2, "R")))
+                                                           handleMoveAzDirected();
+    else if (tokenIs(0, "MOVE") && tokenIs(1, "ALT") && (tokenIs(2, "UP") || tokenIs(2, "DOWN")))
+                                                           handleMoveAltDirected();
     else if (tokenIs(0, "MOVE") && tokenIs(1, "AZ"))      handleMoveAz();
     else if (tokenIs(0, "MOVE") && tokenIs(1, "ALT"))     handleMoveAlt();
     else if (tokenIs(0, "MOVETO") && tokenIs(1, "AZ"))    handleMoveToAz();
@@ -382,6 +483,8 @@ void serialDispatch(char* buf, uint8_t len) {
     else if (tokenIs(0, "SET") && tokenIs(1, "AZ_MAP"))        handleSetAzMap();
     else if (tokenIs(0, "SET") && tokenIs(1, "BACKLASH"))      handleSetBacklash();
     else if (tokenIs(0, "SET") && tokenIs(1, "LED"))           handleSetLed();
+    else if (tokenIs(0, "SET") && tokenIs(1, "MAX_APPROACH"))  handleSetMaxApproach();
+    else if (tokenIs(0, "SET") && tokenIs(1, "ALT_UP_SIGN"))   handleSetAltUpSign();
     else replyErr(F("UNKNOWN"));
 }
 

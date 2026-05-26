@@ -43,9 +43,15 @@ public sealed class TpaaStopRequest
 
 public sealed class TpaaResult
 {
-    public double AzimuthError  { get; init; }   // arcminutes
-    public double AltitudeError { get; init; }   // arcminutes
-    public double TotalError    { get; init; }   // arcminutes
+    public double AzimuthError  { get; init; }   // arcminutes, magnitude
+    public double AltitudeError { get; init; }   // arcminutes, magnitude
+    public double TotalError    { get; init; }   // arcminutes, magnitude
+
+    /// <summary>"L" or "R" — maps directly to MOVE AZ L/R firmware command.</summary>
+    public string AzDirection   { get; init; } = "L";
+
+    /// <summary>"UP" or "DOWN" — maps directly to MOVE ALT UP/DOWN firmware command.</summary>
+    public string AltDirection  { get; init; } = "UP";
 }
 
 public sealed class TpaaProgressEvent

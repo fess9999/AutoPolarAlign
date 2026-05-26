@@ -46,6 +46,12 @@ void motorsStopAll() {
     }
 }
 
+void motorsStopAxis(uint8_t axis) {
+    steppers[axis]->setCurrentPosition(steppers[axis]->currentPosition());
+    bl[axis].compensating = false;
+    bl[axis].last_dir     = 0;
+}
+
 void motorsResetPositions() {
     for (uint8_t i = 0; i < AXIS_COUNT; i++) {
         steppers[i]->setCurrentPosition(0);

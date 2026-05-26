@@ -10,6 +10,8 @@ struct FirmwareConfig {
     int8_t   az_map_x;            // +1 or -1
     int8_t   az_map_y;            // +1 or -1
     bool     led_enabled;
+    int32_t  max_approach_steps;  // MOVE AZ L/R approach limit before NOTOUCHED error
+    int8_t   alt_up_sign;         // +1 or -1: which Z direction raises altitude
 };
 
 extern FirmwareConfig gConfig;

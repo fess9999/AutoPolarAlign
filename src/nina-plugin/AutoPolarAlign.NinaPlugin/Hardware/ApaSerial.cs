@@ -129,6 +129,31 @@ public sealed class ApaSerial : IDisposable
         return parts.Length >= 3 && long.TryParse(parts[2], out var pos) ? pos : 0;
     }
 
+    /// <summary>
+    /// MOVE AZ L|R &lt;steps&gt; — firmware approach-to-contact + guardrail-protected push.
+    /// Returns the logical AZ position reported at completion.
+    /// Throws InvalidOperationException if contact is never made (ERROR:AZ:NOTOUCHED).
+    /// </summary>
+    public async Task<long> MoveAzAsync(string direction, long steps, CancellationToken ct)
+    {
+        var done  = await MoveAsync($"MOVE AZ {direction} {steps}", ct);
+        // done = "AZ:L:1234"  (DONE: prefix already stripped by MoveAsync)
+        var parts = done.Split(':');
+        return parts.Length >= 3 && long.TryParse(parts[2], out var pos) ? pos : 0;
+    }
+
+    /// <summary>
+    /// MOVE ALT UP|DOWN &lt;steps&gt; — backlash-compensated altitude correction.
+    /// Returns the Z stepper position reported at completion.
+    /// </summary>
+    public async Task<long> MoveAltAsync(string direction, long steps, CancellationToken ct)
+    {
+        var done  = await MoveAsync($"MOVE ALT {direction} {steps}", ct);
+        // done = "ALT:UP:567"
+        var parts = done.Split(':');
+        return parts.Length >= 3 && long.TryParse(parts[2], out var pos) ? pos : 0;
+    }
+
     // ── Reader loop ───────────────────────────────────────────────────────────
 
     private async Task ReadLoopAsync(CancellationToken ct)

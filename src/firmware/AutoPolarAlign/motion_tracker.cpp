@@ -5,6 +5,8 @@
 #include <Arduino.h>
 #include <string.h>
 
+// ── Standard move slot (gMove) ────────────────────────────────────────────────
+
 struct MoveSlot {
     bool    active;
     uint8_t axes_mask;
@@ -13,19 +15,29 @@ struct MoveSlot {
     bool    seek_mode;
     uint8_t seek_axis;
     uint8_t seek_pin;
+    bool    include_pos;   // if true, append :<pos> to DONE response
+    uint8_t pos_axis;      // axis to read for include_pos
 };
 
-static MoveSlot gMove = { false, 0, 0, "" };
+static MoveSlot gMove = { false, 0, 0, "", false, 0, 0, false, 0 };
 
 void motionStart(uint8_t axes_mask, const char* done_label) {
-    gMove.active     = true;
-    gMove.axes_mask  = axes_mask;
-    gMove.axes_done  = 0;
-    gMove.seek_mode  = false;
-    gMove.seek_axis  = 0;
-    gMove.seek_pin   = 0;
+    gMove.active      = true;
+    gMove.axes_mask   = axes_mask;
+    gMove.axes_done   = 0;
+    gMove.seek_mode   = false;
+    gMove.seek_axis   = 0;
+    gMove.seek_pin    = 0;
+    gMove.include_pos = false;
+    gMove.pos_axis    = 0;
     strncpy(gMove.done_label, done_label, sizeof(gMove.done_label) - 1);
     gMove.done_label[sizeof(gMove.done_label) - 1] = '\0';
+}
+
+void motionStartWithPos(uint8_t axes_mask, const char* done_label, uint8_t pos_axis) {
+    motionStart(axes_mask, done_label);
+    gMove.include_pos = true;
+    gMove.pos_axis    = pos_axis;
 }
 
 void motionStartSeek(uint8_t axis, uint8_t touch_pin) {
@@ -35,10 +47,171 @@ void motionStartSeek(uint8_t axis, uint8_t touch_pin) {
     gMove.seek_mode     = true;
     gMove.seek_axis     = axis;
     gMove.seek_pin      = touch_pin;
+    gMove.include_pos   = false;
+    gMove.pos_axis      = 0;
     gMove.done_label[0] = '\0';
 }
 
+// ── Directed AZ move slot (gAzDir) — MOVE AZ L/R ─────────────────────────────
+
+enum AzDirPhase : uint8_t {
+    AZ_DIR_IDLE     = 0,
+    AZ_DIR_APPROACH = 1,  // both motors running; waiting for contact on push side
+    AZ_DIR_PUSH     = 2,  // contact made; counting logical steps on push motor
+};
+
+struct AzDirectedMove {
+    bool       active;
+    AzDirPhase phase;
+
+    uint8_t    pushAxis;          // motor that extends/pushes the rod
+    uint8_t    retractAxis;       // motor that retracts throughout
+    uint8_t    contactPin;        // touch pin that signals push-motor contact
+    uint8_t    guardrailPin;      // touch pin on retract side (safety)
+
+    int8_t     pushSign;          // +1 or -1 — push direction
+    int8_t     retractSign;       // +1 or -1 — retract direction
+
+    long       logicalStepsTarget; // steps to push after contact
+    long       pushStartPos;       // push-axis position at moment of contact
+    long       approachTarget;     // absolute target for push motor in approach phase
+
+    bool       guardrailActive;   // true while push motor is paused for guardrail
+    bool       guardrailArmed;    // becomes true once guardrailPin has been seen HIGH
+    long       pausedRemaining;   // logical steps left when guardrail fired
+
+    char       dirLabel;          // 'L' or 'R' for DONE response
+};
+
+static AzDirectedMove gAzDir = { false };
+
+void motionStartAzDir(uint8_t pushAxis,    uint8_t retractAxis,
+                      uint8_t contactPin,  uint8_t guardrailPin,
+                      int8_t  pushSign,    int8_t  retractSign,
+                      long    logicalSteps, char    dirLabel,
+                      long    approachTarget)
+{
+    gAzDir.active             = true;
+    gAzDir.phase              = AZ_DIR_APPROACH;
+    gAzDir.pushAxis           = pushAxis;
+    gAzDir.retractAxis        = retractAxis;
+    gAzDir.contactPin         = contactPin;
+    gAzDir.guardrailPin       = guardrailPin;
+    gAzDir.pushSign           = pushSign;
+    gAzDir.retractSign        = retractSign;
+    gAzDir.logicalStepsTarget = logicalSteps;
+    gAzDir.pushStartPos       = 0;
+    gAzDir.approachTarget     = approachTarget;
+    gAzDir.guardrailActive    = false;
+    gAzDir.guardrailArmed     = (digitalRead(guardrailPin) == HIGH); // arm immediately if not touching
+    gAzDir.pausedRemaining    = 0;
+    gAzDir.dirLabel           = dirLabel;
+}
+
+// ── AzDir state machine ───────────────────────────────────────────────────────
+
+static void motionUpdateAzDir() {
+    if (!gAzDir.active) return;
+
+    bool contact   = (digitalRead(gAzDir.contactPin)   == LOW);
+    bool guardrail = (digitalRead(gAzDir.guardrailPin) == LOW);
+
+    // Arm guardrail once the retract pin has gone HIGH at least once.
+    // This prevents the initial contact state (both screws at rod after homing)
+    // from falsely triggering the guardrail before the retract motor backs off.
+    if (!gAzDir.guardrailArmed && !guardrail) {
+        gAzDir.guardrailArmed = true;
+    }
+
+    // ── APPROACH phase ────────────────────────────────────────────────────────
+    if (gAzDir.phase == AZ_DIR_APPROACH) {
+
+        // Guardrail: retract-side screw is unexpectedly at contact — pause push motor
+        if (gAzDir.guardrailArmed) {
+            if (guardrail && !gAzDir.guardrailActive) {
+                motorsStopAxis(gAzDir.pushAxis);
+                gAzDir.guardrailActive = true;
+            } else if (!guardrail && gAzDir.guardrailActive) {
+                // Guardrail cleared: resume push motor toward approach target
+                long remaining = gAzDir.approachTarget - motorsGetPos(gAzDir.pushAxis);
+                if (remaining != 0)
+                    motorsMove(gAzDir.pushAxis, remaining);
+                gAzDir.guardrailActive = false;
+            }
+        }
+
+        // Contact detection (only when not paused for guardrail)
+        if (!gAzDir.guardrailActive && contact) {
+            // Push motor has reached the rod — transition to PUSH phase
+            motorsStopAxis(gAzDir.pushAxis);
+            gAzDir.pushStartPos    = motorsGetPos(gAzDir.pushAxis);
+            gAzDir.phase           = AZ_DIR_PUSH;
+            gAzDir.guardrailActive = false;
+            gAzDir.guardrailArmed  = true; // always armed for push phase
+
+            // Push motor: exactly logicalStepsTarget steps from contact point
+            motorsMove(gAzDir.pushAxis,
+                       (long)gAzDir.logicalStepsTarget * gAzDir.pushSign);
+
+            // Retract motor: redirect to retract logicalStepsTarget more steps
+            // (the approach move is cancelled; retract continues through push phase)
+            motorsMove(gAzDir.retractAxis,
+                       (long)gAzDir.logicalStepsTarget * gAzDir.retractSign);
+            return;
+        }
+
+        // Approach timeout: push motor ran out of steps without making contact
+        if (!gAzDir.guardrailActive && !motorsIsRunning(gAzDir.pushAxis)) {
+            Serial.println(F("ERROR:AZ:NOTOUCHED"));
+            motorsStopAxis(gAzDir.retractAxis);
+            gAzDir.active = false;
+            ledSetState(LED_IDLE);
+        }
+        return;
+    }
+
+    // ── PUSH phase ────────────────────────────────────────────────────────────
+    if (gAzDir.phase == AZ_DIR_PUSH) {
+
+        // Guardrail: retract-side unexpectedly re-contacts — pause push
+        if (guardrail && !gAzDir.guardrailActive) {
+            long pushed = (motorsGetPos(gAzDir.pushAxis) - gAzDir.pushStartPos)
+                          * (long)gAzDir.pushSign;
+            gAzDir.pausedRemaining = gAzDir.logicalStepsTarget - pushed;
+            motorsStopAxis(gAzDir.pushAxis);
+            gAzDir.guardrailActive = true;
+        } else if (!guardrail && gAzDir.guardrailActive) {
+            // Guardrail cleared: resume remaining push steps
+            if (gAzDir.pausedRemaining > 0)
+                motorsMove(gAzDir.pushAxis,
+                           gAzDir.pausedRemaining * (long)gAzDir.pushSign);
+            gAzDir.guardrailActive = false;
+        }
+
+        // Completion: both motors stopped and no guardrail active
+        if (!gAzDir.guardrailActive
+            && !motorsIsRunning(gAzDir.pushAxis)
+            && !motorsIsRunning(gAzDir.retractAxis))
+        {
+            motorsBacklashCheck(gAzDir.pushAxis);
+            motorsBacklashCheck(gAzDir.retractAxis);
+            Serial.print(F("DONE:AZ:"));
+            Serial.print(gAzDir.dirLabel);
+            Serial.print(':');
+            Serial.println(motorsGetAzPos());
+            gAzDir.active = false;
+            motorsRelease();
+            ledSetState(LED_IDLE);
+        }
+    }
+}
+
+// ── Standard motion update ────────────────────────────────────────────────────
+
 void motionUpdate() {
+    // Run directed AZ state machine first (independent of gMove)
+    motionUpdateAzDir();
+
     if (!gMove.active) return;
 
     // SEEK mode: stop on touch and report position
@@ -62,7 +235,7 @@ void motionUpdate() {
         if (gMove.axes_done & bit) continue;            // already confirmed done
 
         if (!motorsIsRunning(i)) {
-            motorsBacklashCheck(i); // corrects position counter if backlash was applied
+            motorsBacklashCheck(i);
             gMove.axes_done |= bit;
         }
     }
@@ -73,7 +246,12 @@ void motionUpdate() {
             Serial.println(F("ERROR:SEEK:NOTOUCHED"));
         } else {
             Serial.print(F("DONE:"));
-            Serial.println(gMove.done_label);
+            Serial.print(gMove.done_label);
+            if (gMove.include_pos) {
+                Serial.print(':');
+                Serial.print(motorsGetPos(gMove.pos_axis));
+            }
+            Serial.println();
         }
         gMove.active = false;
         motorsRelease();
@@ -83,10 +261,11 @@ void motionUpdate() {
 
 void motionStop() {
     motorsStopAll();
-    gMove.active = false;
+    gMove.active  = false;
+    gAzDir.active = false;
     ledSetState(LED_IDLE);
 }
 
 bool motionIsActive() {
-    return gMove.active;
+    return gMove.active || gAzDir.active;
 }
