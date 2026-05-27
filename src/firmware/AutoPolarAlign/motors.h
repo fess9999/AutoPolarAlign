@@ -18,5 +18,4 @@ void motorsMove(uint8_t axis, long steps);
 bool motorsBacklashCheck(uint8_t axis);
 
 long motorsGetPos(uint8_t axis);
-long motorsGetAzPos();
 bool motorsIsRunning(uint8_t axis);

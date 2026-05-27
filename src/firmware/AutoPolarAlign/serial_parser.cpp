@@ -75,8 +75,10 @@ static void handleStatus() {
     Serial.print(F("|X:")); Serial.print(motorsGetPos(AXIS_X));
     Serial.print(F("|Y:")); Serial.print(motorsGetPos(AXIS_Y));
     Serial.print(F("|Z:")); Serial.print(motorsGetPos(AXIS_Z));
-    Serial.print(F("|AZ:"));  Serial.print(motorsGetAzPos());
-    Serial.print(F("|ALT:")); Serial.println(motorsGetPos(AXIS_Z));
+    Serial.print(F("|AZ:"));  Serial.print(motionGetLogicalAzPos());
+    // ALT: multiply by alt_up_sign so UP always yields a positive logical delta,
+    // matching the simulator convention: _altError -= dAlt/coeff.
+    Serial.print(F("|ALT:")); Serial.println((long)gConfig.alt_up_sign * motorsGetPos(AXIS_Z));
 }
 
 static void handleGetPos() {
@@ -85,15 +87,15 @@ static void handleGetPos() {
         if      (tokenIs(2, "X"))   { Serial.print(F("X:"));   Serial.println(motorsGetPos(AXIS_X)); }
         else if (tokenIs(2, "Y"))   { Serial.print(F("Y:"));   Serial.println(motorsGetPos(AXIS_Y)); }
         else if (tokenIs(2, "Z"))   { Serial.print(F("Z:"));   Serial.println(motorsGetPos(AXIS_Z)); }
-        else if (tokenIs(2, "AZ"))  { Serial.print(F("AZ:"));  Serial.println(motorsGetAzPos()); }
-        else if (tokenIs(2, "ALT")) { Serial.print(F("ALT:")); Serial.println(motorsGetPos(AXIS_Z)); }
+        else if (tokenIs(2, "AZ"))  { Serial.print(F("AZ:"));  Serial.println(motionGetLogicalAzPos()); }
+        else if (tokenIs(2, "ALT")) { Serial.print(F("ALT:")); Serial.println((long)gConfig.alt_up_sign * motorsGetPos(AXIS_Z)); }
         else replyErr(F("ARGS"));
     } else {
         Serial.print(F("X:"));   Serial.print(motorsGetPos(AXIS_X));
         Serial.print(F("|Y:")); Serial.print(motorsGetPos(AXIS_Y));
         Serial.print(F("|Z:")); Serial.print(motorsGetPos(AXIS_Z));
-        Serial.print(F("|AZ:"));  Serial.print(motorsGetAzPos());
-        Serial.print(F("|ALT:")); Serial.println(motorsGetPos(AXIS_Z));
+        Serial.print(F("|AZ:"));  Serial.print(motionGetLogicalAzPos());
+        Serial.print(F("|ALT:")); Serial.println((long)gConfig.alt_up_sign * motorsGetPos(AXIS_Z));
     }
 }
 
@@ -105,6 +107,7 @@ static void handleStop() {
 
 static void handleReset() {
     motorsResetPositions();
+    motionResetLogicalPositions();
     replyOK();
 }
 

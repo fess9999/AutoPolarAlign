@@ -60,8 +60,9 @@ public sealed class TpaaWsClient : ITpaaClient
             var msg = await ReceiveAsync(timeout.Token);
             if (msg is null) throw new InvalidOperationException("WebSocket closed unexpectedly.");
 
-            var node = JsonNode.Parse(msg);
-            var response = node?["Response"];
+            // Guard: only object nodes carry keyed fields — arrays/values are skipped.
+            if (JsonNode.Parse(msg) is not JsonObject node) continue;
+            var response = node["Response"];
             if (response is null) continue;
 
             if (response["AzimuthError"] is not null)

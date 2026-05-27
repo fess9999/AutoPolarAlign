@@ -35,16 +35,16 @@
 #define FW_VERSION "1.0"
 
 // ── EEPROM ───────────────────────────────────────────────────────────────────
-#define EEPROM_MAGIC      0xA184  // bumped: added max_approach_steps + alt_up_sign
+#define EEPROM_MAGIC      0xA185  // bumped: az_map default changed to -1,+1
 #define EEPROM_BASE_ADDR  0
 
 // ── Motion defaults ──────────────────────────────────────────────────────────
-#define DEFAULT_SPEED   1500.0f   // steps/sec (full step DRV8825) — tune up from here
-#define DEFAULT_ACCEL   1000.0f   // steps/sec²
+#define DEFAULT_SPEED   1600.0f   // steps/sec (full step DRV8825)
+#define DEFAULT_ACCEL   2000.0f   // steps/sec²
 #define DEFAULT_BACKLASH 0        // steps (0 = disabled)
 #define DEFAULT_MICROSTEP_CFG  1  // full step — DRV8825 MS1=MS2=MS3=LOW
-#define DEFAULT_AZ_MAP_X           (+1)
-#define DEFAULT_AZ_MAP_Y           (-1)
+#define DEFAULT_AZ_MAP_X           (-1)
+#define DEFAULT_AZ_MAP_Y           (+1)
 #define DEFAULT_LED_ENABLED        true
 #define DEFAULT_MAX_APPROACH_STEPS 20000L  // steps before NOTOUCHED error
 #define DEFAULT_ALT_UP_SIGN        (-1)    // -1 = CCW raises alt; verify on mount

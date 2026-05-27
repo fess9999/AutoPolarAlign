@@ -9,6 +9,9 @@
     <LangVersion>latest</LangVersion>
     <NINARoot>C:\Program Files\N.I.N.A. - Nighttime Imaging 'N' Astronomy</NINARoot>
     <NINAPluginOut>$(LocalAppData)\NINA\Plugins\3.0.0\AutoPolarAlign</NINAPluginOut>
+    <!-- MSB3277: net8.0 BCL provides STJ v8; NINA ships STJ v9 transitively.
+         The conflict is structural and harmless — NINA's v9 wins at runtime. -->
+    <NoWarn>$(NoWarn);MSB3277</NoWarn>
   </PropertyGroup>
 
   <!-- NINA SDK references — Private=false so they are NOT copied to output (NINA supplies them at runtime) -->
@@ -49,11 +52,13 @@
 
   <ItemGroup>
     <PackageReference Include="System.IO.Ports" Version="8.*" />
-    <PackageReference Include="System.Text.Json" Version="8.*" />
+    <!-- System.Text.Json is part of the net8.0 BCL; no NuGet reference needed.
+         NINA ships its own v9 copy at runtime, so an explicit v8 pin here
+         just generates a MSB3277 conflict warning. -->
   </ItemGroup>
 
-  <!-- Copy plugin DLL to NINA plugins folder after build -->
-  <Target Name="DeployPlugin" AfterTargets="Build">
+  <!-- Copy plugin DLL to NINA plugins folder after build (pass -p:SkipDeploy=true to suppress) -->
+  <Target Name="DeployPlugin" AfterTargets="Build" Condition="'$(SkipDeploy)' != 'true'">
     <MakeDir Directories="$(NINAPluginOut)" />
     <Copy SourceFiles="$(OutputPath)$(AssemblyName).dll"
           DestinationFolder="$(NINAPluginOut)"

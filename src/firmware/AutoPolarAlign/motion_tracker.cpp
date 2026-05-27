@@ -5,6 +5,15 @@
 #include <Arduino.h>
 #include <string.h>
 
+// ── Logical axis positions ────────────────────────────────────────────────────
+// Accumulates only real mount movement: push steps for AZ (approach excluded),
+// net steps for ALT (backlash overshoot excluded via motorsBacklashCheck).
+
+static long logicalAzPos = 0;
+
+long motionGetLogicalAzPos()     { return logicalAzPos; }
+void motionResetLogicalPositions() { logicalAzPos = 0; }
+
 // ── Standard move slot (gMove) ────────────────────────────────────────────────
 
 struct MoveSlot {
@@ -142,8 +151,9 @@ static void motionUpdateAzDir() {
 
         // Contact detection (only when not paused for guardrail)
         if (!gAzDir.guardrailActive && contact) {
-            // Push motor has reached the rod — transition to PUSH phase
-            motorsStopAxis(gAzDir.pushAxis);
+            // Push motor has reached the rod — transition to PUSH phase.
+            // Do NOT stop the motor; record position and redirect it to push
+            // exactly logicalStepsTarget more steps from this contact point.
             gAzDir.pushStartPos    = motorsGetPos(gAzDir.pushAxis);
             gAzDir.phase           = AZ_DIR_PUSH;
             gAzDir.guardrailActive = false;
@@ -195,10 +205,18 @@ static void motionUpdateAzDir() {
         {
             motorsBacklashCheck(gAzDir.pushAxis);
             motorsBacklashCheck(gAzDir.retractAxis);
+
+            // Accumulate logical AZ: push steps only, approach excluded.
+            // L = positive, R = negative — so dAz > 0 when moving L,
+            // matching the simulator's convention: _azError -= dAz/coeff
+            // with positive azError requiring L correction.
+            logicalAzPos += (gAzDir.dirLabel == 'L' ? +1L : -1L)
+                            * (long)gAzDir.logicalStepsTarget;
+
             Serial.print(F("DONE:AZ:"));
             Serial.print(gAzDir.dirLabel);
             Serial.print(':');
-            Serial.println(motorsGetAzPos());
+            Serial.println(logicalAzPos);
             gAzDir.active = false;
             motorsRelease();
             ledSetState(LED_IDLE);
@@ -263,6 +281,7 @@ void motionStop() {
     motorsStopAll();
     gMove.active  = false;
     gAzDir.active = false;
+    motorsRelease();   // worm gears self-lock — no need to hold current after stop
     ledSetState(LED_IDLE);
 }
 

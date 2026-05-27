@@ -88,9 +88,4 @@ bool motorsBacklashCheck(uint8_t axis) {
 
 long motorsGetPos(uint8_t axis) { return steppers[axis]->currentPosition(); }
 
-long motorsGetAzPos() {
-    if (gConfig.az_map_x == 0) return 0;
-    return steppers[AXIS_X]->currentPosition() / gConfig.az_map_x;
-}
-
 bool motorsIsRunning(uint8_t axis) { return steppers[axis]->distanceToGo() != 0; }

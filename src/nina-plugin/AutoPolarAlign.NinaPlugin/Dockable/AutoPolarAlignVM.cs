@@ -89,10 +89,12 @@ public sealed class AutoPolarAlignVM : DockableVM
 
     // ── Motor positions ───────────────────────────────────────────────────────
 
-    private long _posX, _posY, _posZ;
-    public long PositionX { get => _posX; set { _posX = value; RaisePropertyChanged(); } }
-    public long PositionY { get => _posY; set { _posY = value; RaisePropertyChanged(); } }
-    public long PositionZ { get => _posZ; set { _posZ = value; RaisePropertyChanged(); } }
+    private long _posX, _posY, _posZ, _posAz, _posAlt;
+    public long PositionX   { get => _posX;   set { _posX   = value; RaisePropertyChanged(); } }
+    public long PositionY   { get => _posY;   set { _posY   = value; RaisePropertyChanged(); } }
+    public long PositionZ   { get => _posZ;   set { _posZ   = value; RaisePropertyChanged(); } }
+    public long PositionAz  { get => _posAz;  set { _posAz  = value; RaisePropertyChanged(); } }
+    public long PositionAlt { get => _posAlt; set { _posAlt = value; RaisePropertyChanged(); } }
 
     // ── Touch state ───────────────────────────────────────────────────────────
 
@@ -286,29 +288,7 @@ public sealed class AutoPolarAlignVM : DockableVM
             var touch = await _serial.QueryAsync("GET TOUCH", ct);
             ParseTouch(touch);
 
-            if (Settings.SimulationMode)
-            {
-                var sim = new TpaaSimulator(_serial)
-                {
-                    InitialAzErrorArcmin   = Settings.SimInitialAzError,
-                    InitialAltErrorArcmin  = Settings.SimInitialAltError,
-                    TrueStepsPerArcminAz   = Settings.SimTrueStepsPerArcminAz,
-                    TrueStepsPerArcminAlt  = Settings.SimTrueStepsPerArcminAlt,
-                    NoiseArcmin            = Settings.SimNoiseArcmin,
-                    PlateSolveDelayMs      = Settings.SimPlateSolveDelayMs,
-                    AzMapX                 = FwAzMapX
-                };
-                _tpaa = sim;
-                AppendLog("[SIM] TPAA simulation mode active");
-            }
-            else
-            {
-                _tpaa = new TpaaWsClient(Settings);
-            }
-            _loop = new AlignmentLoop(_serial, _tpaa, Settings);
-            _loop.IterationCompleted += OnIteration;
-            _loop.LoopCompleted      += OnLoopCompleted;
-            _loop.StatusChanged      += s => StatusText = s;
+            RebuildTpaaAndLoop();
 
             IsConnected      = true;
             ConnectionStatus = $"Connected — {Settings.ComPort}";
@@ -355,10 +335,47 @@ public sealed class AutoPolarAlignVM : DockableVM
 
     // ── Alignment loop ────────────────────────────────────────────────────────
 
+    /// <summary>
+    /// Creates (or recreates) _tpaa and _loop to match the current SimulationMode setting.
+    /// Safe to call at connect time and at every Start — ensures the right client is always used.
+    /// </summary>
+    private void RebuildTpaaAndLoop()
+    {
+        _ = _tpaa?.DisposeAsync();
+
+        if (Settings.SimulationMode)
+        {
+            _tpaa = new TpaaSimulator(_serial)
+            {
+                InitialAzErrorArcmin  = Settings.SimInitialAzError,
+                InitialAltErrorArcmin = Settings.SimInitialAltError,
+                TrueStepsPerArcminAz  = Settings.SimTrueStepsPerArcminAz,
+                TrueStepsPerArcminAlt = Settings.SimTrueStepsPerArcminAlt,
+                NoiseArcmin           = Settings.SimNoiseArcmin,
+                PlateSolveDelayMs     = Settings.SimPlateSolveDelayMs,
+            };
+            AppendLog("[SIM] TPAA simulation mode active");
+        }
+        else
+        {
+            _tpaa = new TpaaWsClient(Settings);
+        }
+
+        _loop = new AlignmentLoop(_serial, _tpaa, Settings);
+        _loop.IterationCompleted += OnIteration;
+        _loop.LoopCompleted      += OnLoopCompleted;
+        _loop.StatusChanged      += s => StatusText = s;
+    }
+
     private async Task StartLoopAsync()
     {
-        if (_loop is null) return;
-        _loop.ResetCoefficients();
+        if (!IsConnected) return;
+
+        // Rebuild client + loop so SimulationMode is always respected,
+        // even if it was toggled after the last connect.
+        RebuildTpaaAndLoop();
+
+        _loop!.ResetCoefficients();
         _loopCts         = new CancellationTokenSource();
         IsRunning        = true;
         CurrentIteration = 0;
@@ -507,9 +524,11 @@ public sealed class AutoPolarAlignVM : DockableVM
             if (kv.Length < 2) continue;
             switch (kv[0].Trim())
             {
-                case "X":   if (long.TryParse(kv[1], out long x))  PositionX = x; break;
-                case "Y":   if (long.TryParse(kv[1], out long y))  PositionY = y; break;
-                case "Z":   if (long.TryParse(kv[1], out long z))  PositionZ = z; break;
+                case "X":   if (long.TryParse(kv[1], out long x))   PositionX   = x;   break;
+                case "Y":   if (long.TryParse(kv[1], out long y))   PositionY   = y;   break;
+                case "Z":   if (long.TryParse(kv[1], out long z))   PositionZ   = z;   break;
+                case "AZ":  if (long.TryParse(kv[1], out long az))  PositionAz  = az;  break;
+                case "ALT": if (long.TryParse(kv[1], out long alt)) PositionAlt = alt; break;
             }
         }
     }

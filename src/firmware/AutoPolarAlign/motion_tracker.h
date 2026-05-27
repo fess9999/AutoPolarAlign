@@ -18,3 +18,9 @@ void motionStartAzDir(uint8_t pushAxis,    uint8_t retractAxis,
 void motionUpdate();
 void motionStop();
 bool motionIsActive();
+
+// ── Logical axis positions ────────────────────────────────────────────────────
+// AZ: accumulated push steps only (approach and retract excluded). L = −, R = +.
+// ALT: use motorsGetPos(AXIS_Z) — backlash correction already zeroes overshoot.
+long motionGetLogicalAzPos();
+void motionResetLogicalPositions();
