@@ -126,6 +126,7 @@ public sealed class AutoPolarAlignVM : DockableVM
     public ICommand StopCommand               { get; }
     public ICommand HomeScrewsCommand         { get; }
     public ICommand ClearLogCommand           { get; }
+    public ICommand CopyLogCommand            { get; }
     public ICommand RefreshPortsCommand       { get; }
     public ICommand RefreshPositionsCommand   { get; }
     public ICommand MoveToXCommand            { get; }
@@ -169,6 +170,8 @@ public sealed class AutoPolarAlignVM : DockableVM
 
         // ── Commands ──
         ClearLogCommand         = new RelayCommand(() => Log.Clear());
+        CopyLogCommand          = new RelayCommand(() =>
+            Clipboard.SetText(string.Join(Environment.NewLine, Log)));
         ConnectCommand          = new AsyncRelayCommand(ManualConnectAsync,  () => !IsConnected);
         DisconnectCommand       = new RelayCommand(ManualDisconnect,         () => IsConnected);
         StartCommand            = new AsyncRelayCommand(StartLoopAsync,   () => IsConnected && !IsRunning);
@@ -210,6 +213,7 @@ public sealed class AutoPolarAlignVM : DockableVM
         // ── Wire serial log to UI ──
         _serial.Logged               += OnSerialLogged;
         _serial.TouchDetected        += OnTouchDetected;
+        _serial.TouchReleased        += OnTouchReleased;
         _serial.UnexpectedDisconnect += OnUnexpectedDisconnect;
         Settings.PropertyChanged     += OnSettingsChanged;
 
@@ -364,7 +368,7 @@ public sealed class AutoPolarAlignVM : DockableVM
         _loop = new AlignmentLoop(_serial, _tpaa, Settings);
         _loop.IterationCompleted += OnIteration;
         _loop.LoopCompleted      += OnLoopCompleted;
-        _loop.StatusChanged      += s => StatusText = s;
+        _loop.StatusChanged      += s => { StatusText = s; AppendLog(s); };
     }
 
     private async Task StartLoopAsync()
@@ -558,6 +562,15 @@ public sealed class AutoPolarAlignVM : DockableVM
         });
     }
 
+    private void OnTouchReleased(string side)
+    {
+        Application.Current?.Dispatcher.Invoke(() =>
+        {
+            if (side == "L") TouchL = false;
+            else if (side == "R") TouchR = false;
+        });
+    }
+
     // ── Seek ─────────────────────────────────────────────────────────────────
 
     private const int SeekMaxSteps = 200_000;
@@ -593,11 +606,21 @@ public sealed class AutoPolarAlignVM : DockableVM
     private void OnIteration(IterationResult r)
     {
         CurrentIteration = r.Iteration;
-        TotalError       = r.ErrorAfter;
-        CoeffAzText  = r.CoeffAz  is null ? "learning…" : $"{r.CoeffAz.Value:F1} steps/arcmin";
-        CoeffAltText = r.CoeffAlt is null ? "learning…" : $"{r.CoeffAlt.Value:F1} steps/arcmin";
-        AppendLog($"#{r.Iteration}  {r.ErrorBefore:F2}' → {r.ErrorAfter:F2}'  " +
-                  $"AZ:{r.AzDirection} ALT:{r.AltDirection}  ×{r.ImprovementFactor:F1}");
+        AzError   = r.AzErrorAfter;
+        AltError  = r.AltErrorAfter;
+        TotalError = r.ErrorAfter;
+        CoeffAzText  = r.CoeffAz  is null ? "learning…" : $"{r.CoeffAz.Value:F1} st/'";
+        CoeffAltText = r.CoeffAlt is null ? "learning…" : $"{r.CoeffAlt.Value:F1} st/'";
+
+        // One compact line per correction showing per-axis before→after and steps moved
+        string coeffStr = (r.CoeffAz is not null && r.CoeffAlt is not null)
+            ? $"  coeff {r.CoeffAz.Value:F0}/{r.CoeffAlt.Value:F0}"
+            : "";
+        AppendLog(
+            $"  #{r.Iteration}  " +
+            $"AZ {r.AzErrorBefore:F3}'→{r.AzErrorAfter:F3}' {r.AzDirection}({r.AzSteps}st)  " +
+            $"ALT {r.AltErrorBefore:F3}'→{r.AltErrorAfter:F3}' {r.AltDirection}({r.AltSteps}st)  " +
+            $"×{r.ImprovementFactor:F2}{coeffStr}");
     }
 
     private void OnLoopCompleted(LoopCompletedArgs args)

@@ -7,6 +7,10 @@ namespace AutoPolarAlign.NinaPlugin.Alignment;
 public sealed class IterationResult
 {
     public int    Iteration          { get; init; }
+    public double AzErrorBefore      { get; init; }
+    public double AltErrorBefore     { get; init; }
+    public double AzErrorAfter       { get; init; }
+    public double AltErrorAfter      { get; init; }
     public double ErrorBefore        { get; init; }
     public double ErrorAfter         { get; init; }
     public double ImprovementFactor  { get; init; }
@@ -14,6 +18,8 @@ public sealed class IterationResult
     public double? CoeffAlt          { get; init; }
     public string AzDirection        { get; init; } = "";
     public string AltDirection       { get; init; } = "";
+    public long   AzSteps            { get; init; }
+    public long   AltSteps           { get; init; }
 }
 
 public enum LoopStopReason { Converged, MaxIterations, Cancelled, Error }
@@ -72,6 +78,7 @@ public sealed class AlignmentLoop
         {
             StatusChanged?.Invoke("Taking initial measurement…");
             initial = await _tpaa.RunOneAlignmentAsync(ct);
+            LogMeasurement("Initial", initial);
         }
         catch (Exception ex)
         {
@@ -117,6 +124,7 @@ public sealed class AlignmentLoop
                 }
                 // Re-measure after probe so current state is fresh
                 initial = await _tpaa.RunOneAlignmentAsync(ct);
+                LogMeasurement("Post-probe", initial);
                 azDir   = initial.AzDirection;
                 altDir  = initial.AltDirection;
             }
@@ -162,6 +170,7 @@ public sealed class AlignmentLoop
 
                 StatusChanged?.Invoke($"Iteration {iteration}.{innerCount}: measuring…");
                 current = await _tpaa.RunOneAlignmentAsync(ct);
+                LogMeasurement($"#{iteration}.{innerCount}", current);
 
                 // Update learned coefficients (EMA — works even on overshoot)
                 UpdateCoefficients(before, current, azSteps, altSteps);
@@ -172,6 +181,10 @@ public sealed class AlignmentLoop
                 IterationCompleted?.Invoke(new IterationResult
                 {
                     Iteration         = iteration,
+                    AzErrorBefore     = before.AzimuthError,
+                    AltErrorBefore    = before.AltitudeError,
+                    AzErrorAfter      = current.AzimuthError,
+                    AltErrorAfter     = current.AltitudeError,
                     ErrorBefore       = before.TotalError,
                     ErrorAfter        = current.TotalError,
                     ImprovementFactor = before.TotalError > 0
@@ -181,6 +194,8 @@ public sealed class AlignmentLoop
                     CoeffAlt          = _stepsPerArcminAlt,
                     AzDirection       = azDir,
                     AltDirection      = altDir,
+                    AzSteps           = azSteps,
+                    AltSteps          = altSteps,
                 });
 
                 // Direction flip = overshoot → end inner loop, start fresh iteration
@@ -267,23 +282,32 @@ public sealed class AlignmentLoop
     private void UpdateCoefficients(TpaaResult before, TpaaResult current,
                                     long azSteps, long altSteps)
     {
-        // Reduction = how many arcmin the error dropped (positive = improvement).
-        // Valid even on overshoot: the sign of reduction tells us over/under-shot,
-        // but the magnitude gives a valid coefficient sample.
-        double azRed  = before.AzimuthError  - current.AzimuthError;
-        double altRed = before.AltitudeError - current.AltitudeError;
+        // When a correction overshoots zero the error direction flips.
+        // In that case the actual arcmin moved = before + after (the motor passed through
+        // zero and came out the other side).  Using before − after gives a spuriously small
+        // number and inflates the learned coefficient by 4–10×, causing divergence.
+        //
+        //  Same direction:   moved = before − after   (normal reduction)
+        //  Direction flipped: moved = before + after  (zero-crossing)
+        double azMoved  = before.AzDirection == current.AzDirection
+            ? before.AzimuthError  - current.AzimuthError
+            : before.AzimuthError  + current.AzimuthError;
 
-        if (azSteps > 0 && Math.Abs(azRed) > _settings.NoiseFloorArcmin)
+        double altMoved = before.AltDirection == current.AltDirection
+            ? before.AltitudeError - current.AltitudeError
+            : before.AltitudeError + current.AltitudeError;
+
+        if (azSteps > 0 && Math.Abs(azMoved) > _settings.NoiseFloorArcmin)
         {
-            double c = azSteps / Math.Abs(azRed);
+            double c = azSteps / Math.Abs(azMoved);
             _stepsPerArcminAz = _stepsPerArcminAz is null
                 ? c
                 : _stepsPerArcminAz.Value * 0.6 + c * 0.4;
         }
 
-        if (altSteps > 0 && Math.Abs(altRed) > _settings.NoiseFloorArcmin)
+        if (altSteps > 0 && Math.Abs(altMoved) > _settings.NoiseFloorArcmin)
         {
-            double c = altSteps / Math.Abs(altRed);
+            double c = altSteps / Math.Abs(altMoved);
             _stepsPerArcminAlt = _stepsPerArcminAlt is null
                 ? c
                 : _stepsPerArcminAlt.Value * 0.6 + c * 0.4;
@@ -348,6 +372,7 @@ public sealed class AlignmentLoop
             ct.ThrowIfCancellationRequested();
 
             var before = await _tpaa.RunOneAlignmentAsync(ct);
+            LogMeasurement("Probe-pre", before);
 
             try
             {
@@ -361,6 +386,23 @@ public sealed class AlignmentLoop
             }
 
             var after = await _tpaa.RunOneAlignmentAsync(ct);
+            LogMeasurement("Probe-post", after);
+
+            // Use zero-crossing formula for display too — magnitude difference is misleading
+            // when the error crossed zero during the probe.
+            double azMoved  = before.AzDirection == after.AzDirection
+                ? before.AzimuthError  - after.AzimuthError
+                : before.AzimuthError  + after.AzimuthError;
+            double altMoved = before.AltDirection == after.AltDirection
+                ? before.AltitudeError - after.AltitudeError
+                : before.AltitudeError + after.AltitudeError;
+            string crossNote =
+                (before.AzDirection  != after.AzDirection  ? " [AZ crossed zero]"  : "") +
+                (before.AltDirection != after.AltDirection ? " [ALT crossed zero]" : "");
+            StatusChanged?.Invoke(
+                $"Probe Δ: AZ {azMoved:+0.000;-0.000}'  ALT {altMoved:+0.000;-0.000}'" +
+                $"{crossNote}  (noise floor {_settings.NoiseFloorArcmin:F3}')");
+
             UpdateCoefficients(before, after, probeSteps, probeSteps);
 
             bool azOk  = _stepsPerArcminAz  is not null;
@@ -389,6 +431,14 @@ public sealed class AlignmentLoop
 
         return false;
     }
+
+    // ── Measurement logging ───────────────────────────────────────────────────
+
+    private void LogMeasurement(string label, TpaaResult r)
+        => StatusChanged?.Invoke(
+            $"[{label}]  AZ {r.AzimuthError:F3}' {r.AzDirection}  " +
+            $"ALT {r.AltitudeError:F3}' {r.AltDirection}  " +
+            $"Total {r.TotalError:F3}'");
 
     // ── Post-PA homing ────────────────────────────────────────────────────────
 

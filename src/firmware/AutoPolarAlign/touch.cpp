@@ -2,24 +2,55 @@
 #include "config.h"
 #include <Arduino.h>
 
-static bool sLastL = false;
-static bool sLastR = false;
+// ── Debounce ──────────────────────────────────────────────────────────────────
+// The contact pins bounce for a few milliseconds on make and break.
+// We require the pin to read the same state for DEBOUNCE_MS consecutive
+// milliseconds before accepting the transition and emitting an event.
+
+static const uint8_t DEBOUNCE_MS = 10;
+
+struct PinState {
+    bool     confirmed;   // last confirmed (debounced) state: true = touching
+    bool     candidate;   // state currently being debounced
+    uint32_t sinceMs;     // millis() when candidate was last seen to change
+};
+
+static PinState sL = { false, false, 0 };
+static PinState sR = { false, false, 0 };
+
+static void debounce(PinState& ps, bool raw, const __FlashStringHelper* side) {
+    if (raw != ps.candidate) {
+        // New candidate — restart timer
+        ps.candidate = raw;
+        ps.sinceMs   = millis();
+        return;
+    }
+    // Candidate is stable — check if held long enough
+    if (raw != ps.confirmed && (millis() - ps.sinceMs) >= DEBOUNCE_MS) {
+        ps.confirmed = raw;
+        if (raw) {
+            Serial.print(F("TOUCH "));
+            Serial.println(side);
+        } else {
+            Serial.print(F("RELEASE "));
+            Serial.println(side);
+        }
+    }
+}
 
 void touchInit() {
     pinMode(PIN_TOUCH_L, INPUT_PULLUP);
     pinMode(PIN_TOUCH_R, INPUT_PULLUP);
-    sLastL = digitalRead(PIN_TOUCH_L) == LOW;
-    sLastR = digitalRead(PIN_TOUCH_R) == LOW;
+    bool l = digitalRead(PIN_TOUCH_L) == LOW;
+    bool r = digitalRead(PIN_TOUCH_R) == LOW;
+    sL = { l, l, millis() };
+    sR = { r, r, millis() };
 }
 
-bool touchIsLeft()  { return digitalRead(PIN_TOUCH_L) == LOW; }
-bool touchIsRight() { return digitalRead(PIN_TOUCH_R) == LOW; }
+bool touchIsLeft()  { return sL.confirmed; }
+bool touchIsRight() { return sR.confirmed; }
 
 void touchUpdate() {
-    bool l = touchIsLeft();
-    bool r = touchIsRight();
-    if (l && !sLastL) Serial.println(F("TOUCH L"));
-    if (r && !sLastR) Serial.println(F("TOUCH R"));
-    sLastL = l;
-    sLastR = r;
+    debounce(sL, digitalRead(PIN_TOUCH_L) == LOW, F("L"));
+    debounce(sR, digitalRead(PIN_TOUCH_R) == LOW, F("R"));
 }

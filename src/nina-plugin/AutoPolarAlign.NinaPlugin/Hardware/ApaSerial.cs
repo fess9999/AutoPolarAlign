@@ -16,8 +16,11 @@ public sealed class ApaSerial : IDisposable, IApaSerial
     /// <summary>Raised on the reader thread for every → command sent and ← line received.</summary>
     public event Action<string>? Logged;
 
-    /// <summary>Raised on the reader thread when a screw touches the rod ("L" or "R").</summary>
+    /// <summary>Raised on the reader thread when a screw makes contact with the rod ("L" or "R").</summary>
     public event Action<string>? TouchDetected;
+
+    /// <summary>Raised on the reader thread when a screw loses contact with the rod ("L" or "R").</summary>
+    public event Action<string>? TouchReleased;
 
     /// <summary>Raised on the reader thread when the port closes unexpectedly.</summary>
     public event Action? UnexpectedDisconnect;
@@ -206,7 +209,12 @@ public sealed class ApaSerial : IDisposable, IApaSerial
                     Logged?.Invoke($"← {line}");
                     if (line.StartsWith("TOUCH ", StringComparison.Ordinal))
                     {
-                        TouchDetected?.Invoke(line[6..]);
+                        TouchDetected?.Invoke(line[6..]);   // "L" or "R"
+                        continue;
+                    }
+                    if (line.StartsWith("RELEASE ", StringComparison.Ordinal))
+                    {
+                        TouchReleased?.Invoke(line[8..]);   // "L" or "R"
                         continue;
                     }
                     _lineQueue.Enqueue(line);
