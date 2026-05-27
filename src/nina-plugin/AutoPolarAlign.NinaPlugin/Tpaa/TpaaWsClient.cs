@@ -60,26 +60,34 @@ public sealed class TpaaWsClient : ITpaaClient
             var msg = await ReceiveAsync(timeout.Token);
             if (msg is null) throw new InvalidOperationException("WebSocket closed unexpectedly.");
 
-            // Guard: only object nodes carry keyed fields — arrays/values are skipped.
+            // Top-level message must be a JSON object.
             if (JsonNode.Parse(msg) is not JsonObject node) continue;
-            var response = node["Response"];
-            if (response is null) continue;
 
+            // "Response" is absent, null, or a non-object scalar (e.g. "started procedure")
+            // on process-confirmation messages — skip those.
+            if (node["Response"] is not JsonObject response) continue;
+
+            // ── Alignment error result ────────────────────────────────────────
+            // Schema: { "AzimuthError": <signed double>, "AltitudeError": <signed double>,
+            //           "TotalError": <double> }
+            // No separate direction fields: positive value = "L" / "UP", negative = "R" / "DOWN".
             if (response["AzimuthError"] is not null)
             {
+                double rawAz  = response["AzimuthError"]!.GetValue<double>();
+                double rawAlt = response["AltitudeError"]!.GetValue<double>();
+
                 return new TpaaResult
                 {
-                    AzimuthError  = response["AzimuthError"]!.GetValue<double>(),
-                    AltitudeError = response["AltitudeError"]!.GetValue<double>(),
+                    AzimuthError  = Math.Abs(rawAz),
+                    AltitudeError = Math.Abs(rawAlt),
                     TotalError    = response["TotalError"]!.GetValue<double>(),
-                    // TODO: verify exact JSON field names from a live NINA TPAA session.
-                    // Log the raw WebSocket message to confirm the direction field names
-                    // and the exact strings used (e.g. "LEFT"/"RIGHT" vs "West"/"East").
-                    AzDirection  = ParseAzDirection(response["AzimuthCorrectionDirection"]?.GetValue<string>()),
-                    AltDirection = ParseAltDirection(response["AltitudeCorrectionDirection"]?.GetValue<string>()),
+                    AzDirection   = rawAz >= 0 ? "L" : "R",
+                    AltDirection  = rawAlt >= 0 ? "UP" : "DOWN",
                 };
             }
 
+            // ── Progress update ───────────────────────────────────────────────
+            // Schema: { "Status": "Moving to next point", "Progress": 0.75 }
             if (response["Status"] is not null)
             {
                 ProgressReceived?.Invoke(new TpaaProgressEvent
@@ -90,31 +98,6 @@ public sealed class TpaaWsClient : ITpaaClient
             }
         }
     }
-
-    // ── Direction word normalisation ──────────────────────────────────────────
-
-    /// <summary>
-    /// Normalises NINA's AZ direction word to the "L"/"R" tokens used by MOVE AZ L/R.
-    /// TODO: verify field names and string values against a live NINA TPAA session.
-    /// </summary>
-    private static string ParseAzDirection(string? word) =>
-        word?.ToUpperInvariant() switch
-        {
-            "LEFT"  or "L" or "WEST"  => "L",
-            "RIGHT" or "R" or "EAST"  => "R",
-            _                          => "L"   // safe default; log unexpected values
-        };
-
-    /// <summary>
-    /// Normalises NINA's ALT direction word to "UP"/"DOWN" tokens for MOVE ALT UP/DOWN.
-    /// </summary>
-    private static string ParseAltDirection(string? word) =>
-        word?.ToUpperInvariant() switch
-        {
-            "UP"   or "U" => "UP",
-            "DOWN" or "D" => "DOWN",
-            _              => "UP"  // safe default
-        };
 
     public async Task StopAsync(CancellationToken ct = default)
     {
