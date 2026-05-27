@@ -3,7 +3,7 @@ using System.Runtime.CompilerServices;
 using AutoPolarAlign.NinaPlugin.Alignment;
 using AutoPolarAlign.NinaPlugin.Hardware;
 using AutoPolarAlign.NinaPlugin.Settings;
-using AutoPolarAlign.NinaPlugin.Tpaa;
+using AutoPolarAlign.NinaPlugin.Tppa;
 using NINA.Core.Model;
 using NINA.Sequencer.SequenceItem;
 
@@ -51,10 +51,10 @@ public sealed class AutoPolarAlignSequenceItem : SequenceItem
         settings.ToleranceArcsec = ToleranceArcsec;
         settings.MaxIterations   = MaxIterations;
 
-        await using var tpaa = new TpaaWsClient(settings);
-        await tpaa.ConnectAsync(token);
+        await using var tppa = new TppaWsClient(settings);
+        await tppa.ConnectAsync(token);
 
-        var loop = new AlignmentLoop(serial, tpaa, settings);
+        var loop = new AlignmentLoop(serial, tppa, settings);
         loop.StatusChanged      += s  => progress.Report(new ApplicationStatus { Status = s });
         loop.IterationCompleted += r  => progress.Report(new ApplicationStatus
         {

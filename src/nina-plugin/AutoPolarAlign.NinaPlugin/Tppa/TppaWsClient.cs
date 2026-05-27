@@ -4,20 +4,20 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using AutoPolarAlign.NinaPlugin.Settings;
 
-namespace AutoPolarAlign.NinaPlugin.Tpaa;
+namespace AutoPolarAlign.NinaPlugin.Tppa;
 
 /// <summary>
-/// WebSocket client for TPAA via the NINA Advanced API.
+/// WebSocket client for TPPA via the NINA Advanced API.
 /// Endpoint: ws://localhost:1888/v2/tppa
 /// </summary>
-public sealed class TpaaWsClient : ITpaaClient
+public sealed class TppaWsClient : ITppaClient
 {
     private ClientWebSocket? _ws;
     private readonly PluginSettings _settings;
 
-    public event Action<TpaaProgressEvent>? ProgressReceived;
+    public event Action<TppaProgressEvent>? ProgressReceived;
 
-    public TpaaWsClient(PluginSettings settings) => _settings = settings;
+    public TppaWsClient(PluginSettings settings) => _settings = settings;
 
     // ── Connect ───────────────────────────────────────────────────────────────
 
@@ -34,14 +34,15 @@ public sealed class TpaaWsClient : ITpaaClient
     // ── Run one alignment ─────────────────────────────────────────────────────
 
     /// <summary>
-    /// Sends start-alignment, reads messages until AzimuthError is present in response.
+    /// Sends start-alignment (ManualMode=true so TPPA does not command the mount),
+    /// reads messages until AzimuthError is present in the response object.
     /// Progress events are raised via <see cref="ProgressReceived"/>.
     /// </summary>
-    public async Task<TpaaResult> RunOneAlignmentAsync(CancellationToken ct)
+    public async Task<TppaResult> RunOneAlignmentAsync(CancellationToken ct)
     {
         if (!IsConnected) await ConnectAsync(ct);
 
-        var request = new TpaaStartRequest
+        var request = new TppaStartRequest
         {
             ExposureTime = _settings.ExposureSeconds,
             Gain         = _settings.Gain,
@@ -76,12 +77,12 @@ public sealed class TpaaWsClient : ITpaaClient
                 double rawAz  = response["AzimuthError"]!.GetValue<double>();
                 double rawAlt = response["AltitudeError"]!.GetValue<double>();
 
-                return new TpaaResult
+                return new TppaResult
                 {
                     AzimuthError  = Math.Abs(rawAz),
                     AltitudeError = Math.Abs(rawAlt),
                     TotalError    = response["TotalError"]!.GetValue<double>(),
-                    AzDirection   = rawAz >= 0 ? "L" : "R",
+                    AzDirection   = rawAz  >= 0 ? "L" : "R",
                     AltDirection  = rawAlt >= 0 ? "UP" : "DOWN",
                 };
             }
@@ -90,7 +91,7 @@ public sealed class TpaaWsClient : ITpaaClient
             // Schema: { "Status": "Moving to next point", "Progress": 0.75 }
             if (response["Status"] is not null)
             {
-                ProgressReceived?.Invoke(new TpaaProgressEvent
+                ProgressReceived?.Invoke(new TppaProgressEvent
                 {
                     Status   = response["Status"]!.GetValue<string>(),
                     Progress = response["Progress"]?.GetValue<double>() ?? 0
@@ -102,7 +103,7 @@ public sealed class TpaaWsClient : ITpaaClient
     public async Task StopAsync(CancellationToken ct = default)
     {
         if (!IsConnected) return;
-        await SendAsync(JsonSerializer.Serialize(new TpaaStopRequest()), ct);
+        await SendAsync(JsonSerializer.Serialize(new TppaStopRequest()), ct);
     }
 
     // ── WebSocket helpers ─────────────────────────────────────────────────────

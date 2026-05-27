@@ -1,6 +1,6 @@
 using AutoPolarAlign.NinaPlugin.Alignment;
 using AutoPolarAlign.NinaPlugin.Settings;
-using AutoPolarAlign.NinaPlugin.Tpaa;
+using AutoPolarAlign.NinaPlugin.Tppa;
 using AutoPolarAlign.Tests.Fakes;
 using Xunit;
 
@@ -33,7 +33,7 @@ public class AlignmentLoopTests
         SeekRangeSteps              = seekRangeSteps,
     };
 
-    private static TpaaResult R(double az, double alt, string azDir = "L", string altDir = "UP")
+    private static TppaResult R(double az, double alt, string azDir = "L", string altDir = "UP")
         => new()
         {
             AzimuthError  = az,
@@ -44,10 +44,10 @@ public class AlignmentLoopTests
         };
 
     private static (AlignmentLoop loop, FakeApaSerial serial)
-        Build(PluginSettings settings, IEnumerable<TpaaResult> results)
+        Build(PluginSettings settings, IEnumerable<TppaResult> results)
     {
         var serial = new FakeApaSerial();
-        var tpaa   = new SequentialTpaaClient(results);
+        var tpaa   = new SequentialTppaClient(results);
         var loop   = new AlignmentLoop(serial, tpaa, settings);
         return (loop, serial);
     }
@@ -105,10 +105,10 @@ public class AlignmentLoopTests
         var serial = new FakeApaSerial();
         var probeStepsSeen = new List<long>();
 
-        // We can't directly observe probe steps from SequentialTpaaClient,
+        // We can't directly observe probe steps from SequentialTppaClient,
         // so we intercept MoveBothAsync via FakeApaSerial's TotalMoves and
         // verify the coefficient is eventually learned via IterationCompleted.
-        var tpaa = new SequentialTpaaClient(new[]
+        var tpaa = new SequentialTppaClient(new[]
         {
             R(5.0, 2.0),   // initial
             R(5.0, 2.0),   // probe 1 pre

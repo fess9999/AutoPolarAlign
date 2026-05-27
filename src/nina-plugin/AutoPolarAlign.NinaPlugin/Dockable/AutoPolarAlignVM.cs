@@ -8,7 +8,7 @@ using System.Windows.Media;
 using AutoPolarAlign.NinaPlugin.Alignment;
 using AutoPolarAlign.NinaPlugin.Hardware;
 using AutoPolarAlign.NinaPlugin.Settings;
-using AutoPolarAlign.NinaPlugin.Tpaa;
+using AutoPolarAlign.NinaPlugin.Tppa;
 using NINA.Profile.Interfaces;
 using NINA.WPF.Base.ViewModel;
 
@@ -18,7 +18,7 @@ namespace AutoPolarAlign.NinaPlugin.Dockable;
 public sealed class AutoPolarAlignVM : DockableVM
 {
     private readonly ApaSerial     _serial = new();
-    private ITpaaClient?           _tpaa;
+    private ITppaClient?           _tppa;
     private AlignmentLoop?         _loop;
     private CancellationTokenSource? _loopCts;
     private CancellationTokenSource _connectionCts = new();
@@ -262,8 +262,8 @@ public sealed class AutoPolarAlignVM : DockableVM
         ConnectionStatus = "Disconnected.";
         StatusText       = "Disconnected.";
         _loop = null;
-        _ = (_tpaa?.DisposeAsync());
-        _tpaa = null;
+        _ = (_tppa?.DisposeAsync());
+        _tppa = null;
     }
 
     private async Task ReconnectLoopAsync(CancellationToken ct)
@@ -318,8 +318,8 @@ public sealed class AutoPolarAlignVM : DockableVM
         ConnectionStatus = "Disconnected — reconnecting…";
         StatusText       = "Port closed unexpectedly.";
         _loop = null;
-        _ = (_tpaa?.DisposeAsync());
-        _tpaa = null;
+        _ = (_tppa?.DisposeAsync());
+        _tppa = null;
     }
 
     private void OnSettingsChanged(object? sender, PropertyChangedEventArgs e)
@@ -332,24 +332,24 @@ public sealed class AutoPolarAlignVM : DockableVM
         IsConnected      = false;
         ConnectionStatus = "Port changed — click Connect.";
         _loop = null;
-        _ = (_tpaa?.DisposeAsync());
-        _tpaa = null;
+        _ = (_tppa?.DisposeAsync());
+        _tppa = null;
         _ = TryConnectAsync(_connectionCts.Token);
     }
 
     // ── Alignment loop ────────────────────────────────────────────────────────
 
     /// <summary>
-    /// Creates (or recreates) _tpaa and _loop to match the current SimulationMode setting.
+    /// Creates (or recreates) _tppa and _loop to match the current SimulationMode setting.
     /// Safe to call at connect time and at every Start — ensures the right client is always used.
     /// </summary>
     private void RebuildTpaaAndLoop()
     {
-        _ = _tpaa?.DisposeAsync();
+        _ = _tppa?.DisposeAsync();
 
         if (Settings.SimulationMode)
         {
-            _tpaa = new TpaaSimulator(_serial)
+            _tppa = new TppaSimulator(_serial)
             {
                 InitialAzErrorArcmin  = Settings.SimInitialAzError,
                 InitialAltErrorArcmin = Settings.SimInitialAltError,
@@ -362,10 +362,10 @@ public sealed class AutoPolarAlignVM : DockableVM
         }
         else
         {
-            _tpaa = new TpaaWsClient(Settings);
+            _tppa = new TppaWsClient(Settings);
         }
 
-        _loop = new AlignmentLoop(_serial, _tpaa, Settings);
+        _loop = new AlignmentLoop(_serial, _tppa, Settings);
         _loop.IterationCompleted += OnIteration;
         _loop.LoopCompleted      += OnLoopCompleted;
         _loop.StatusChanged      += s => { StatusText = s; AppendLog(s); };
@@ -389,7 +389,7 @@ public sealed class AutoPolarAlignVM : DockableVM
 
         try
         {
-            await _tpaa!.ConnectAsync(_loopCts.Token);
+            await _tppa!.ConnectAsync(_loopCts.Token);
             await _loop.RunAsync(_loopCts.Token);
         }
         catch (OperationCanceledException) { StatusText = "Stopped."; }
@@ -400,7 +400,7 @@ public sealed class AutoPolarAlignVM : DockableVM
     private void StopLoop()
     {
         _loopCts?.Cancel();
-        _ = _tpaa?.StopAsync();
+        _ = _tppa?.StopAsync();
         _ = _serial.SendAsync("STOP");
     }
 

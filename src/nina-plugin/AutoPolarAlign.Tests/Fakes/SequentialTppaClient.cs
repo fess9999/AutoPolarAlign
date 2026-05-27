@@ -1,28 +1,28 @@
-using AutoPolarAlign.NinaPlugin.Tpaa;
+using AutoPolarAlign.NinaPlugin.Tppa;
 
 namespace AutoPolarAlign.Tests.Fakes;
 
 /// <summary>
-/// ITpaaClient that returns a pre-programmed sequence of TpaaResults.
+/// ITppaClient that returns a pre-programmed sequence of TppaResults.
 /// Throws InvalidOperationException if the queue is exhausted — a failing test
 /// is clearer than a silent hang.
 /// </summary>
-public sealed class SequentialTpaaClient : ITpaaClient
+public sealed class SequentialTppaClient : ITppaClient
 {
-    private readonly Queue<TpaaResult> _results;
+    private readonly Queue<TppaResult> _results;
 
-    public event Action<TpaaProgressEvent>? ProgressReceived;
+    public event Action<TppaProgressEvent>? ProgressReceived;
 
-    public SequentialTpaaClient(IEnumerable<TpaaResult> results)
-        => _results = new Queue<TpaaResult>(results);
+    public SequentialTppaClient(IEnumerable<TppaResult> results)
+        => _results = new Queue<TppaResult>(results);
 
     public Task ConnectAsync(CancellationToken ct = default) => Task.CompletedTask;
 
-    public Task<TpaaResult> RunOneAlignmentAsync(CancellationToken ct)
+    public Task<TppaResult> RunOneAlignmentAsync(CancellationToken ct)
     {
         if (!_results.TryDequeue(out var r))
             throw new InvalidOperationException(
-                "SequentialTpaaClient: no more results — add more to the queue.");
+                "SequentialTppaClient: no more results — add more to the queue.");
         return Task.FromResult(r);
     }
 

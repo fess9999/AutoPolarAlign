@@ -170,11 +170,19 @@ static void motionUpdateAzDir() {
             return;
         }
 
-        // Approach timeout: push motor ran out of steps without making contact
+        // Approach timeout: push motor ran out of steps without making contact.
+        // If a concurrent ALT move is running, kill it too — we won't send its
+        // DONE so the plugin must not wait for it (it throws on ERROR:AZ:NOTOUCHED).
         if (!gAzDir.guardrailActive && !motorsIsRunning(gAzDir.pushAxis)) {
             Serial.println(F("ERROR:AZ:NOTOUCHED"));
-            motorsStopAxis(gAzDir.retractAxis);
+            if (gMove.active) {
+                motorsStopAll();        // stops retract axis and Z together
+                gMove.active = false;   // suppress orphaned DONE:ALT
+            } else {
+                motorsStopAxis(gAzDir.retractAxis);
+            }
             gAzDir.active = false;
+            motorsRelease();
             ledSetState(LED_IDLE);
         }
         return;
@@ -218,8 +226,11 @@ static void motionUpdateAzDir() {
             Serial.print(':');
             Serial.println(logicalAzPos);
             gAzDir.active = false;
-            motorsRelease();
-            ledSetState(LED_IDLE);
+            // Only release if gMove (ALT) is also done — shared ENABLE pin kills all motors
+            if (!gMove.active) {
+                motorsRelease();
+                ledSetState(LED_IDLE);
+            }
         }
     }
 }
@@ -272,8 +283,11 @@ void motionUpdate() {
             Serial.println();
         }
         gMove.active = false;
-        motorsRelease();
-        ledSetState(LED_IDLE);
+        // Only release if gAzDir (AZ) is also done — shared ENABLE pin kills all motors
+        if (!gAzDir.active) {
+            motorsRelease();
+            ledSetState(LED_IDLE);
+        }
     }
 }
 

@@ -1,19 +1,19 @@
-using AutoPolarAlign.NinaPlugin.Tpaa;
+using AutoPolarAlign.NinaPlugin.Tppa;
 using AutoPolarAlign.Tests.Fakes;
 using Xunit;
 
 namespace AutoPolarAlign.Tests;
 
 /// <summary>
-/// Tests for TpaaSimulator: verifies the error model sign conventions and
+/// Tests for TppaSimulator: verifies the error model sign conventions and
 /// convergence behaviour with zero noise.
 /// </summary>
-public class TpaaSimulatorTests
+public class TppaSimulatorTests
 {
     private const double TrueAz  = 200.0;   // steps per arcminute (ground truth)
     private const double TrueAlt = 150.0;
 
-    private static TpaaSimulator MakeSim(FakeApaSerial serial,
+    private static TppaSimulator MakeSim(FakeApaSerial serial,
         double initAz = 3.0, double initAlt = 2.0) => new(serial)
     {
         InitialAzErrorArcmin   = initAz,

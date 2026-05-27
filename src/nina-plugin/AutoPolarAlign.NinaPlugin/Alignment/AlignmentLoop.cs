@@ -1,6 +1,6 @@
 using AutoPolarAlign.NinaPlugin.Hardware;
 using AutoPolarAlign.NinaPlugin.Settings;
-using AutoPolarAlign.NinaPlugin.Tpaa;
+using AutoPolarAlign.NinaPlugin.Tppa;
 
 namespace AutoPolarAlign.NinaPlugin.Alignment;
 
@@ -35,7 +35,7 @@ public sealed class LoopCompletedArgs
 public sealed class AlignmentLoop
 {
     private readonly IApaSerial     _arduino;
-    private readonly ITpaaClient    _tpaa;
+    private readonly ITppaClient    _tppa;
     private readonly PluginSettings _settings;
 
     // ── Learned coefficients (steps per arcminute) ────────────────────────────
@@ -53,10 +53,10 @@ public sealed class AlignmentLoop
     public event Action<LoopCompletedArgs>? LoopCompleted;
     public event Action<string>?            StatusChanged;
 
-    public AlignmentLoop(IApaSerial arduino, ITpaaClient tpaa, PluginSettings settings)
+    public AlignmentLoop(IApaSerial arduino, ITppaClient tppa, PluginSettings settings)
     {
         _arduino  = arduino;
-        _tpaa     = tpaa;
+        _tppa     = tppa;
         _settings = settings;
     }
 
@@ -73,11 +73,11 @@ public sealed class AlignmentLoop
 
     public async Task RunAsync(CancellationToken ct)
     {
-        TpaaResult initial;
+        TppaResult initial;
         try
         {
             StatusChanged?.Invoke("Taking initial measurement…");
-            initial = await _tpaa.RunOneAlignmentAsync(ct);
+            initial = await _tppa.RunOneAlignmentAsync(ct);
             LogMeasurement("Initial", initial);
         }
         catch (Exception ex)
@@ -123,7 +123,7 @@ public sealed class AlignmentLoop
                     return;
                 }
                 // Re-measure after probe so current state is fresh
-                initial = await _tpaa.RunOneAlignmentAsync(ct);
+                initial = await _tppa.RunOneAlignmentAsync(ct);
                 LogMeasurement("Post-probe", initial);
                 azDir   = initial.AzDirection;
                 altDir  = initial.AltDirection;
@@ -169,7 +169,7 @@ public sealed class AlignmentLoop
                 _lastAltDir = altDir;
 
                 StatusChanged?.Invoke($"Iteration {iteration}.{innerCount}: measuring…");
-                current = await _tpaa.RunOneAlignmentAsync(ct);
+                current = await _tppa.RunOneAlignmentAsync(ct);
                 LogMeasurement($"#{iteration}.{innerCount}", current);
 
                 // Update learned coefficients (EMA — works even on overshoot)
@@ -254,7 +254,7 @@ public sealed class AlignmentLoop
 
     // ── Convergence helpers ───────────────────────────────────────────────────
 
-    private bool IsConverged(TpaaResult r)
+    private bool IsConverged(TppaResult r)
         => r.AzimuthError < _settings.ThresholdArcmin
         && r.AltitudeError < _settings.ThresholdArcmin;
 
@@ -262,7 +262,7 @@ public sealed class AlignmentLoop
     /// Returns true when the iteration's starting error was small enough
     /// that convergence is trustworthy (not a fluke from a large initial error).
     /// </summary>
-    private bool ConvergenceQualifies(TpaaResult iterStart)
+    private bool ConvergenceQualifies(TppaResult iterStart)
     {
         double gate = _settings.ConvergenceN * _settings.ThresholdArcmin;
         return iterStart.AzimuthError  <= gate
@@ -274,12 +274,16 @@ public sealed class AlignmentLoop
     private long ComputeSteps(double errorArcmin, double? coeff)
     {
         if (coeff is null) return _settings.ProbeSteps;
-        return Math.Max(1L, (long)(errorArcmin * coeff.Value * _settings.CorrectionFactor));
+        // Don't issue moves below the noise floor — they don't move the mount
+        // meaningfully and waste time. Return 0 so the caller skips the axis.
+        if (errorArcmin < _settings.NoiseFloorArcmin) return 0;
+        long steps = (long)(errorArcmin * coeff.Value * _settings.CorrectionFactor);
+        return Math.Max(1L, steps);
     }
 
     // ── Coefficient update (exponential moving average) ───────────────────────
 
-    private void UpdateCoefficients(TpaaResult before, TpaaResult current,
+    private void UpdateCoefficients(TppaResult before, TppaResult current,
                                     long azSteps, long altSteps)
     {
         // When a correction overshoots zero the error direction flips.
@@ -320,7 +324,7 @@ public sealed class AlignmentLoop
     // on direction reversals, then sent to firmware via SET BACKLASH Z.
 
     private async Task UpdateAltBacklashAsync(
-        TpaaResult before, TpaaResult current,
+        TppaResult before, TppaResult current,
         long altSteps, string prevAltDir, string newAltDir,
         CancellationToken ct)
     {
@@ -362,7 +366,7 @@ public sealed class AlignmentLoop
     // ── Cold-start probe ──────────────────────────────────────────────────────
 
     private async Task<bool> TryProbeAsync(
-        TpaaResult initial, string azDir, string altDir, CancellationToken ct)
+        TppaResult initial, string azDir, string altDir, CancellationToken ct)
     {
         int   probeSteps = _settings.ProbeSteps;
         int   retries    = 0;
@@ -371,7 +375,7 @@ public sealed class AlignmentLoop
         {
             ct.ThrowIfCancellationRequested();
 
-            var before = await _tpaa.RunOneAlignmentAsync(ct);
+            var before = await _tppa.RunOneAlignmentAsync(ct);
             LogMeasurement("Probe-pre", before);
 
             try
@@ -385,7 +389,7 @@ public sealed class AlignmentLoop
                 return false;
             }
 
-            var after = await _tpaa.RunOneAlignmentAsync(ct);
+            var after = await _tppa.RunOneAlignmentAsync(ct);
             LogMeasurement("Probe-post", after);
 
             // Use zero-crossing formula for display too — magnitude difference is misleading
@@ -434,7 +438,7 @@ public sealed class AlignmentLoop
 
     // ── Measurement logging ───────────────────────────────────────────────────
 
-    private void LogMeasurement(string label, TpaaResult r)
+    private void LogMeasurement(string label, TppaResult r)
         => StatusChanged?.Invoke(
             $"[{label}]  AZ {r.AzimuthError:F3}' {r.AzDirection}  " +
             $"ALT {r.AltitudeError:F3}' {r.AltDirection}  " +

@@ -1,11 +1,18 @@
 using System.Text.Json.Serialization;
 
-namespace AutoPolarAlign.NinaPlugin.Tpaa;
+namespace AutoPolarAlign.NinaPlugin.Tppa;
 
-public sealed class TpaaStartRequest
+public sealed class TppaStartRequest
 {
     [JsonPropertyName("Action")]
     public string Action { get; } = "start-alignment";
+
+    /// <summary>
+    /// Manual mode: the plugin handles corrections itself.
+    /// Prevents TPPA from commanding the mount directly.
+    /// </summary>
+    [JsonPropertyName("ManualMode")]
+    public bool ManualMode { get; } = true;
 
     [JsonPropertyName("ExposureTime")]
     public double ExposureTime { get; init; }
@@ -35,13 +42,13 @@ public sealed class TpaaStartRequest
     public double AltSeconds { get; init; } = 0;
 }
 
-public sealed class TpaaStopRequest
+public sealed class TppaStopRequest
 {
     [JsonPropertyName("Action")]
     public string Action { get; } = "stop-alignment";
 }
 
-public sealed class TpaaResult
+public sealed class TppaResult
 {
     public double AzimuthError  { get; init; }   // arcminutes, magnitude
     public double AltitudeError { get; init; }   // arcminutes, magnitude
@@ -54,7 +61,7 @@ public sealed class TpaaResult
     public string AltDirection  { get; init; } = "UP";
 }
 
-public sealed class TpaaProgressEvent
+public sealed class TppaProgressEvent
 {
     public string Status   { get; init; } = "";
     public double Progress { get; init; }   // 0.0–1.0

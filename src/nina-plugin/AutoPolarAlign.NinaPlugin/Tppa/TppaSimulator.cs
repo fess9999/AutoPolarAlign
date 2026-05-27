@@ -1,9 +1,9 @@
 using AutoPolarAlign.NinaPlugin.Hardware;
 
-namespace AutoPolarAlign.NinaPlugin.Tpaa;
+namespace AutoPolarAlign.NinaPlugin.Tppa;
 
 /// <summary>
-/// Simulates TPAA measurements using real motor positions read from the Arduino.
+/// Simulates TPPA measurements using real motor positions read from the Arduino.
 /// Motors move for real; only the plate-solve result is simulated.
 ///
 /// Uses the firmware's logical AZ and ALT positions directly — no knowledge of
@@ -11,7 +11,7 @@ namespace AutoPolarAlign.NinaPlugin.Tpaa;
 /// unknown to the alignment algorithm; setting them differently from the initial
 /// guess exercises the adaptive coefficient-learning logic.
 /// </summary>
-public sealed class TpaaSimulator : ITpaaClient
+public sealed class TppaSimulator : ITppaClient
 {
     private readonly IApaSerial _serial;
 
@@ -37,9 +37,9 @@ public sealed class TpaaSimulator : ITpaaClient
     private bool   _initialized;
     private readonly Random _rng = new();
 
-    public event Action<TpaaProgressEvent>? ProgressReceived;
+    public event Action<TppaProgressEvent>? ProgressReceived;
 
-    public TpaaSimulator(IApaSerial serial)
+    public TppaSimulator(IApaSerial serial)
     {
         _serial = serial;
     }
@@ -53,14 +53,14 @@ public sealed class TpaaSimulator : ITpaaClient
         _initialized = true;
     }
 
-    public async Task<TpaaResult> RunOneAlignmentAsync(CancellationToken ct)
+    public async Task<TppaResult> RunOneAlignmentAsync(CancellationToken ct)
     {
         if (!_initialized) throw new InvalidOperationException("Call ConnectAsync first.");
 
         // Simulate plate-solving latency with progress events.
-        ProgressReceived?.Invoke(new TpaaProgressEvent { Status = "[SIM] Plate solving…", Progress = 0.0 });
+        ProgressReceived?.Invoke(new TppaProgressEvent { Status = "[SIM] Plate solving…", Progress = 0.0 });
         await Task.Delay(PlateSolveDelayMs / 2, ct);
-        ProgressReceived?.Invoke(new TpaaProgressEvent { Status = "[SIM] Computing error…", Progress = 0.5 });
+        ProgressReceived?.Invoke(new TppaProgressEvent { Status = "[SIM] Computing error…", Progress = 0.5 });
         await Task.Delay(PlateSolveDelayMs / 2, ct);
 
         // Read firmware logical positions — approach and backlash excluded by firmware.
@@ -70,7 +70,9 @@ public sealed class TpaaSimulator : ITpaaClient
         long dAlt = alt - _lastAlt;
 
         // Update simulated polar error using ground-truth scale factors.
-        // Sign convention: positive dAz = R direction = reduces a positive (R) error.
+        // Sign convention:
+        //   positive dAz  = L move → reduces positive (L) azimuth error
+        //   positive dAlt = UP move → reduces positive (UP) altitude error
         _azError  -= dAz  / TrueStepsPerArcminAz  + Noise();
         _altError -= dAlt / TrueStepsPerArcminAlt + Noise();
 
@@ -84,7 +86,7 @@ public sealed class TpaaSimulator : ITpaaClient
         double azMag  = Math.Abs(Math.Round(_azError,  2));
         double altMag = Math.Abs(Math.Round(_altError, 2));
 
-        var result = new TpaaResult
+        var result = new TppaResult
         {
             AzimuthError  = azMag,
             AltitudeError = altMag,
@@ -93,7 +95,7 @@ public sealed class TpaaSimulator : ITpaaClient
             AltDirection  = _altError >= 0 ? "UP" : "DOWN",
         };
 
-        ProgressReceived?.Invoke(new TpaaProgressEvent
+        ProgressReceived?.Invoke(new TppaProgressEvent
         {
             Status   = $"[SIM] AZ={result.AzimuthError:F2}'  ALT={result.AltitudeError:F2}'",
             Progress = 1.0
