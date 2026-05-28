@@ -250,6 +250,7 @@ public sealed class AlignmentLoop
             FinalError = initial.TotalError,
             Iterations = _settings.MaxIterations
         });
+        await HomeScrewsAsync(ct);
     }
 
     // ── Convergence helpers ───────────────────────────────────────────────────
