@@ -26,7 +26,7 @@ void motorsApplyConfig(uint8_t axis) {
 
 void motorsInit() {
     pinMode(PIN_ENABLE, OUTPUT);
-    motorsEnable();
+    motorsRelease();   // start with drivers disabled; each move command calls motorsEnable()
     for (uint8_t i = 0; i < AXIS_COUNT; i++) {
         motorsApplyConfig(i);
         steppers[i]->setCurrentPosition(0);
