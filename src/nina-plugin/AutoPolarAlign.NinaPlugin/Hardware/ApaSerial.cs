@@ -161,6 +161,25 @@ public sealed class ApaSerial : IDisposable, IApaSerial
     }
 
     /// <summary>
+    /// HOME AZ — drives both AZ screws to rod contact simultaneously.
+    /// Returns (x, y) stepper positions at contact.
+    /// Throws InvalidOperationException if contact is never made (ERROR:HOME:AZ:NOTOUCHED).
+    /// </summary>
+    public async Task<(long x, long y)> HomeAzAsync(CancellationToken ct)
+    {
+        var done  = await MoveAsync("HOME AZ", ct);
+        // done = "HOME:AZ:X:1234:Y:5678"  (DONE: prefix already stripped by MoveAsync)
+        var parts = done.Split(':');
+        long x = 0, y = 0;
+        if (parts.Length >= 6)
+        {
+            long.TryParse(parts[3], out x);
+            long.TryParse(parts[5], out y);
+        }
+        return (x, y);
+    }
+
+    /// <summary>
     /// MOVE AZ L|R &lt;azSteps&gt; ALT UP|DOWN &lt;altSteps&gt; — compound simultaneous command.
     /// Firmware fires one ACK then two independent DONE: lines (ALT first, then AZ) in any order.
     /// Returns (azPos, altPos) — the logical positions at completion.

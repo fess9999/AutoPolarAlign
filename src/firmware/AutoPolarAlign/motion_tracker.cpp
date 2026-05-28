@@ -94,6 +94,22 @@ struct AzDirectedMove {
 
 static AzDirectedMove gAzDir = { false };
 
+// ── AZ home slot (gHomeAz) — HOME AZ ─────────────────────────────────────────
+
+struct HomeAzMove {
+    bool active;
+    bool xTouched;   // X axis has made contact
+    bool yTouched;   // Y axis has made contact
+};
+
+static HomeAzMove gHomeAz = { false };
+
+void motionStartHomeAz(bool xTouched, bool yTouched) {
+    gHomeAz.active   = true;
+    gHomeAz.xTouched = xTouched;
+    gHomeAz.yTouched = yTouched;
+}
+
 void motionStartAzDir(uint8_t pushAxis,    uint8_t retractAxis,
                       uint8_t contactPin,  uint8_t guardrailPin,
                       int8_t  pushSign,    int8_t  retractSign,
@@ -235,10 +251,59 @@ static void motionUpdateAzDir() {
     }
 }
 
+// ── AZ home state machine ─────────────────────────────────────────────────────
+
+static void motionUpdateHomeAz() {
+    if (!gHomeAz.active) return;
+
+    bool touchL = (digitalRead(PIN_TOUCH_L) == LOW);
+    bool touchR = (digitalRead(PIN_TOUCH_R) == LOW);
+
+    // Latch each axis the moment its pin fires; stop motor immediately.
+    if (!gHomeAz.xTouched && touchL) {
+        motorsStopAxis(AXIS_X);
+        gHomeAz.xTouched = true;
+    }
+    if (!gHomeAz.yTouched && touchR) {
+        motorsStopAxis(AXIS_Y);
+        gHomeAz.yTouched = true;
+    }
+
+    // Timeout: motor ran out of steps without contact.
+    if (!gHomeAz.xTouched && !motorsIsRunning(AXIS_X)) {
+        Serial.println(F("ERROR:HOME:AZ:NOTOUCHED"));
+        motorsStopAxis(AXIS_Y);
+        gHomeAz.active = false;
+        motorsRelease();
+        ledSetState(LED_IDLE);
+        return;
+    }
+    if (!gHomeAz.yTouched && !motorsIsRunning(AXIS_Y)) {
+        Serial.println(F("ERROR:HOME:AZ:NOTOUCHED"));
+        motorsStopAxis(AXIS_X);
+        gHomeAz.active = false;
+        motorsRelease();
+        ledSetState(LED_IDLE);
+        return;
+    }
+
+    // Success: both axes at contact.
+    if (gHomeAz.xTouched && gHomeAz.yTouched) {
+        Serial.print(F("DONE:HOME:AZ:X:"));
+        Serial.print(motorsGetPos(AXIS_X));
+        Serial.print(F(":Y:"));
+        Serial.println(motorsGetPos(AXIS_Y));
+        gHomeAz.active = false;
+        motorsRelease();
+        ledSetState(LED_IDLE);
+    }
+}
+
 // ── Standard motion update ────────────────────────────────────────────────────
 
 void motionUpdate() {
-    // Run directed AZ state machine first (independent of gMove)
+    // Run independent state machines
+    motionUpdateHomeAz();
     motionUpdateAzDir();
 
     if (!gMove.active) return;
@@ -293,12 +358,13 @@ void motionUpdate() {
 
 void motionStop() {
     motorsStopAll();
-    gMove.active  = false;
-    gAzDir.active = false;
+    gMove.active   = false;
+    gAzDir.active  = false;
+    gHomeAz.active = false;
     motorsRelease();   // worm gears self-lock — no need to hold current after stop
     ledSetState(LED_IDLE);
 }
 
 bool motionIsActive() {
-    return gMove.active || gAzDir.active;
+    return gMove.active || gAzDir.active || gHomeAz.active;
 }

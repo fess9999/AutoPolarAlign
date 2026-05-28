@@ -15,6 +15,13 @@ void motionStartAzDir(uint8_t pushAxis,    uint8_t retractAxis,
                       long    logicalSteps, char    dirLabel,
                       long    approachTarget);
 
+// ── AZ home (gHomeAz) — HOME AZ ──────────────────────────────────────────────
+// Drives both X and Y toward rod contact simultaneously.
+// Each axis stops the moment its touch pin fires.
+// xTouched / yTouched: pass true if the axis is already in contact at start.
+// Emits DONE:HOME:AZ:X:<x_pos>:Y:<y_pos> or ERROR:HOME:AZ:NOTOUCHED.
+void motionStartHomeAz(bool xTouched, bool yTouched);
+
 void motionUpdate();
 void motionStop();
 bool motionIsActive();

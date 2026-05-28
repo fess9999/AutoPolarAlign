@@ -447,17 +447,17 @@ public sealed class AlignmentLoop
     // ── Post-PA homing ────────────────────────────────────────────────────────
 
     /// <summary>
-    /// After convergence: SEEK both AZ screws to contact so the rod is clamped
-    /// from both sides and the mount is mechanically stable.
+    /// After convergence: drive both AZ screws to rod contact simultaneously
+    /// (HOME AZ command) so the rod is clamped from both sides and the mount
+    /// is mechanically stable. Travel limit = firmware's max_approach_steps.
     /// </summary>
     public async Task HomeScrewsAsync(CancellationToken ct)
     {
         StatusChanged?.Invoke("Homing screws to contact…");
         try
         {
-            long cx = await _arduino.SeekAsync("X", _settings.SeekRangeSteps, ct);
-            long cy = await _arduino.SeekAsync("Y", _settings.SeekRangeSteps, ct);
-            StatusChanged?.Invoke($"Screws homed. X→{cx}  Y→{cy}");
+            var (x, y) = await _arduino.HomeAzAsync(ct);
+            StatusChanged?.Invoke($"Screws homed. X→{x}  Y→{y}");
         }
         catch (Exception ex)
         {

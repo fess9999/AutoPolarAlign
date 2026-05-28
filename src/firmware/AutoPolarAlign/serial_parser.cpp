@@ -282,6 +282,29 @@ static void handleSeek() {
     ledSetState(LED_MOVING);
 }
 
+// ── HOME AZ handler ───────────────────────────────────────────────────────────
+
+static void handleHomeAz() {
+    // HOME AZ — drive both X and Y toward rod contact simultaneously.
+    // Uses max_approach_steps as travel limit (same guardrail as MOVE AZ).
+    // Each axis stops as soon as its touch pin fires.
+    // Axes already in contact at start are treated as immediately homed.
+    if (motionIsActive()) { replyErr(F("BUSY")); return; }
+
+    bool touchL = (digitalRead(PIN_TOUCH_L) == LOW);
+    bool touchR = (digitalRead(PIN_TOUCH_R) == LOW);
+    long maxSteps = gConfig.max_approach_steps;
+
+    motorsEnable();
+    // Both extend toward rod in the az_map_x direction (same as SEEK X/Y).
+    if (!touchL) motorsMove(AXIS_X, maxSteps * (long)gConfig.az_map_x);
+    if (!touchR) motorsMove(AXIS_Y, maxSteps * (long)gConfig.az_map_x);
+
+    motionStartHomeAz(touchL, touchR);
+    ledSetState(LED_MOVING);
+    replyACK();
+}
+
 // ── Motion handlers ───────────────────────────────────────────────────────────
 
 static void handleMoveAzDirected() {
@@ -496,6 +519,7 @@ void serialDispatch(char* buf, uint8_t len) {
     else if (tokenIs(0, "MOVETO") && tokenIs(1, "ALT"))   handleMoveToAlt();
     else if (tokenIs(0, "MOVETO"))                        handleMoveTo();
     else if (tokenIs(0, "JOG"))                           handleJog();
+    else if (tokenIs(0, "HOME") && tokenIs(1, "AZ"))       handleHomeAz();
     else if (tokenIs(0, "SEEK"))                          handleSeek();
     else if (tokenIs(0, "GET") && tokenIs(1, "TOUCH"))    handleGetTouch();
     else if (tokenIs(0, "TEST"))                          handleTest();

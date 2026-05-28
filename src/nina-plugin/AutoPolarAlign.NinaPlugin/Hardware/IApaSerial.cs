@@ -22,6 +22,14 @@ public interface IApaSerial
     /// <summary>SEEK X|Y — drive to rod contact. Returns stepper position at touch.</summary>
     Task<long> SeekAsync(string axis, int maxSteps, CancellationToken ct);
 
+    /// <summary>
+    /// HOME AZ — drives both AZ screws to rod contact simultaneously using
+    /// max_approach_steps as travel limit (same guardrail as MOVE AZ).
+    /// Returns (x, y) stepper positions at contact.
+    /// Throws InvalidOperationException if either screw fails to contact (ERROR:HOME:AZ:NOTOUCHED).
+    /// </summary>
+    Task<(long x, long y)> HomeAzAsync(CancellationToken ct);
+
     /// <summary>Send a single-line command and return the firmware's response line.</summary>
     Task<string> SendAsync(string command, CancellationToken ct = default);
 }
