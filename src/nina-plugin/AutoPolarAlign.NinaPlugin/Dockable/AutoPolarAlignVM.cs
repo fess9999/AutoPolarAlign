@@ -144,25 +144,13 @@ public sealed class AutoPolarAlignVM : DockableVM
     public ICommand MoveAltDownCommand        { get; }
     public ICommand HomeAzCommand             { get; }
 
-    // Jog: 3 speeds × 2 directions × 3 axes = 18 commands
-    public ICommand JogX_FwdFast  { get; }
-    public ICommand JogX_FwdMid   { get; }
-    public ICommand JogX_FwdSlow  { get; }
-    public ICommand JogX_RevFast  { get; }
-    public ICommand JogX_RevMid   { get; }
-    public ICommand JogX_RevSlow  { get; }
-    public ICommand JogY_FwdFast  { get; }
-    public ICommand JogY_FwdMid   { get; }
-    public ICommand JogY_FwdSlow  { get; }
-    public ICommand JogY_RevFast  { get; }
-    public ICommand JogY_RevMid   { get; }
-    public ICommand JogY_RevSlow  { get; }
-    public ICommand JogZ_FwdFast  { get; }
-    public ICommand JogZ_FwdMid   { get; }
-    public ICommand JogZ_FwdSlow  { get; }
-    public ICommand JogZ_RevFast  { get; }
-    public ICommand JogZ_RevMid   { get; }
-    public ICommand JogZ_RevSlow  { get; }
+    // Jog: 2 directions × 3 axes = 6 commands; step count from MoveSteps field
+    public ICommand JogX_Fwd { get; }
+    public ICommand JogX_Rev { get; }
+    public ICommand JogY_Fwd { get; }
+    public ICommand JogY_Rev { get; }
+    public ICommand JogZ_Fwd { get; }
+    public ICommand JogZ_Rev { get; }
 
     [ImportingConstructor]
     public AutoPolarAlignVM(IProfileService profileService) : base(profileService)
@@ -199,25 +187,12 @@ public sealed class AutoPolarAlignVM : DockableVM
 
         // All jog commands share the IsMoving gate — prevents ERROR:BUSY from concurrent moves
         Func<bool> canJog = () => IsConnected && !IsMoving;
-        // >>> = full ProbeSteps, >> = half, > = tenth
-        JogX_FwdFast = new AsyncRelayCommand(() => JogAsync("X", +1, 1.00), canJog);
-        JogX_FwdMid  = new AsyncRelayCommand(() => JogAsync("X", +1, 0.50), canJog);
-        JogX_FwdSlow = new AsyncRelayCommand(() => JogAsync("X", +1, 0.10), canJog);
-        JogX_RevFast = new AsyncRelayCommand(() => JogAsync("X", -1, 1.00), canJog);
-        JogX_RevMid  = new AsyncRelayCommand(() => JogAsync("X", -1, 0.50), canJog);
-        JogX_RevSlow = new AsyncRelayCommand(() => JogAsync("X", -1, 0.10), canJog);
-        JogY_FwdFast = new AsyncRelayCommand(() => JogAsync("Y", +1, 1.00), canJog);
-        JogY_FwdMid  = new AsyncRelayCommand(() => JogAsync("Y", +1, 0.50), canJog);
-        JogY_FwdSlow = new AsyncRelayCommand(() => JogAsync("Y", +1, 0.10), canJog);
-        JogY_RevFast = new AsyncRelayCommand(() => JogAsync("Y", -1, 1.00), canJog);
-        JogY_RevMid  = new AsyncRelayCommand(() => JogAsync("Y", -1, 0.50), canJog);
-        JogY_RevSlow = new AsyncRelayCommand(() => JogAsync("Y", -1, 0.10), canJog);
-        JogZ_FwdFast = new AsyncRelayCommand(() => JogAsync("Z", +1, 1.00), canJog);
-        JogZ_FwdMid  = new AsyncRelayCommand(() => JogAsync("Z", +1, 0.50), canJog);
-        JogZ_FwdSlow = new AsyncRelayCommand(() => JogAsync("Z", +1, 0.10), canJog);
-        JogZ_RevFast = new AsyncRelayCommand(() => JogAsync("Z", -1, 1.00), canJog);
-        JogZ_RevMid  = new AsyncRelayCommand(() => JogAsync("Z", -1, 0.50), canJog);
-        JogZ_RevSlow = new AsyncRelayCommand(() => JogAsync("Z", -1, 0.10), canJog);
+        JogX_Fwd = new AsyncRelayCommand(() => JogAsync("X", +1), canJog);
+        JogX_Rev = new AsyncRelayCommand(() => JogAsync("X", -1), canJog);
+        JogY_Fwd = new AsyncRelayCommand(() => JogAsync("Y", +1), canJog);
+        JogY_Rev = new AsyncRelayCommand(() => JogAsync("Y", -1), canJog);
+        JogZ_Fwd = new AsyncRelayCommand(() => JogAsync("Z", +1), canJog);
+        JogZ_Rev = new AsyncRelayCommand(() => JogAsync("Z", -1), canJog);
 
         // ── Wire serial log to UI ──
         _serial.Logged               += OnSerialLogged;
@@ -425,14 +400,14 @@ public sealed class AutoPolarAlignVM : DockableVM
 
     // ── Jog & positions ───────────────────────────────────────────────────────
 
-    private async Task JogAsync(string axis, int sign, double factor)
+    private async Task JogAsync(string axis, int sign)
     {
         if (!IsConnected || IsMoving) return;
+        if (!long.TryParse(MoveSteps, out long steps) || steps <= 0) return;
         IsMoving = true;
         try
         {
-            long steps = (long)(sign * Settings.ProbeSteps * factor);
-            await _serial.MoveAsync($"JOG {axis} {steps}", CancellationToken.None);
+            await _serial.MoveAsync($"JOG {axis} {sign * steps}", CancellationToken.None);
             await RefreshPositionsAsync();
         }
         catch (Exception ex) { AppendLog($"! Jog error: {ex.Message}"); }
