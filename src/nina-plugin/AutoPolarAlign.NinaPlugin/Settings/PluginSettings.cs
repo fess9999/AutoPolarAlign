@@ -31,12 +31,6 @@ public class PluginSettings : INotifyPropertyChanged
     private int _probeSteps = 5000;
     public int ProbeSteps { get => _probeSteps; set => Set(ref _probeSteps, value); }
 
-    private double _noiseFloorArcmin = 0.2;
-    public double NoiseFloorArcmin { get => _noiseFloorArcmin; set => Set(ref _noiseFloorArcmin, value); }
-
-    private double _correctionFactor = 0.8;
-    public double CorrectionFactor { get => _correctionFactor; set => Set(ref _correctionFactor, value); }
-
     // SafetyRetractSteps and SeekRangeSteps are no longer used by AlignmentLoop
     // (retract+seek is now handled inside MOVE AZ L/R firmware command).
     // Kept in settings for backward compat with any saved JSON files.
@@ -47,15 +41,16 @@ public class PluginSettings : INotifyPropertyChanged
     public int SeekRangeSteps { get => _seekRangeSteps; set => Set(ref _seekRangeSteps, value); }
 
     // ── Convergence algorithm ─────────────────────────────────────────────────
-    private double _thresholdArcmin = 0.333;  // ~20 arcsec
+    private double _thresholdArcmin = 0.167;  // 10 arcsec
     /// <summary>Per-axis error below which a correction is considered complete.</summary>
     public double ThresholdArcmin { get => _thresholdArcmin; set => Set(ref _thresholdArcmin, value); }
 
-    private double _convergenceN = 3.0;
+    private double _convergenceN = 12.0;
     /// <summary>
-    /// N multiplier: convergence is declared only when the iteration's starting error
-    /// was ≤ N × ThresholdArcmin. Prevents declaring done after a lucky correction
-    /// from a large initial error.
+    /// N multiplier for the convergence quality gate. After both axes reach
+    /// Threshold, convergence is declared only if this outer iteration started
+    /// with both per-axis errors ≤ N × ThresholdArcmin. If either axis started
+    /// larger than that, one more outer iteration is fired to confirm.
     /// </summary>
     public double ConvergenceN { get => _convergenceN; set => Set(ref _convergenceN, value); }
 

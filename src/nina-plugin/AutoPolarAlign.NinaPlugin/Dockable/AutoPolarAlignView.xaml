@@ -313,6 +313,23 @@
                         </Grid>
                     </Grid>
 
+                    <!-- ── Move Commands ── -->
+                    <TextBlock Text="Move Commands" Style="{StaticResource H}"/>
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="Steps:" Style="{StaticResource Lbl}" Margin="0,0,4,0"/>
+                        <TextBox Width="62" Text="{Binding MoveSteps, UpdateSourceTrigger=PropertyChanged}" FontSize="11"/>
+                        <Button Content="AZ L"   Width="50" Margin="8,0,3,0" Command="{Binding MoveAzLCommand}"
+                                ToolTip="MOVE AZ L — approach to rod + push left (Y motor pushes)"/>
+                        <Button Content="AZ R"   Width="50" Margin="0,0,3,0" Command="{Binding MoveAzRCommand}"
+                                ToolTip="MOVE AZ R — approach to rod + push right (X motor pushes)"/>
+                        <Button Content="ALT UP" Width="55" Margin="0,0,3,0" Command="{Binding MoveAltUpCommand}"
+                                ToolTip="MOVE ALT UP — backlash-compensated altitude up"/>
+                        <Button Content="ALT DN" Width="55" Margin="0,0,3,0" Command="{Binding MoveAltDownCommand}"
+                                ToolTip="MOVE ALT DOWN — backlash-compensated altitude down"/>
+                        <Button Content="Home AZ" Width="58" Command="{Binding HomeAzCommand}"
+                                ToolTip="HOME AZ — drive both screws to rod contact simultaneously"/>
+                    </StackPanel>
+
                     <!-- ── TPAA / API ── -->
                     <TextBlock Text="Advanced API" Style="{StaticResource H}"/>
                     <Grid Margin="0,0,0,3">
@@ -356,7 +373,7 @@
                                 </Grid.ColumnDefinitions>
                                 <Grid.RowDefinitions>
                                     <RowDefinition Height="24"/><RowDefinition Height="24"/><RowDefinition Height="24"/>
-                                    <RowDefinition Height="24"/><RowDefinition Height="24"/><RowDefinition Height="24"/>
+                                    <RowDefinition Height="24"/><RowDefinition Height="24"/>
                                 </Grid.RowDefinitions>
                                 <TextBlock Grid.Row="0" Grid.Column="0" Text="Tolerance:"     Style="{StaticResource Lbl}"/>
                                 <TextBox   Grid.Row="0" Grid.Column="1" Text="{Binding Settings.ToleranceArcsec}" FontSize="11"/>
@@ -365,15 +382,13 @@
                                 <TextBox   Grid.Row="1" Grid.Column="1" Text="{Binding Settings.MaxIterations}" FontSize="11"/>
                                 <TextBlock Grid.Row="2" Grid.Column="0" Text="Probe steps:"   Style="{StaticResource Lbl}"/>
                                 <TextBox   Grid.Row="2" Grid.Column="1" Text="{Binding Settings.ProbeSteps}" FontSize="11"/>
-                                <TextBlock Grid.Row="3" Grid.Column="0" Text="Noise floor:"   Style="{StaticResource Lbl}"/>
-                                <TextBox   Grid.Row="3" Grid.Column="1" Text="{Binding Settings.NoiseFloorArcmin}" FontSize="11"/>
-                                <TextBlock Grid.Row="3" Grid.Column="2" Text="'" Style="{StaticResource Lbl}" Margin="3,0,0,0"/>
-                                <TextBlock Grid.Row="4" Grid.Column="0" Text="Correction:"    Style="{StaticResource Lbl}"/>
-                                <TextBox   Grid.Row="4" Grid.Column="1" Text="{Binding Settings.CorrectionFactor}" FontSize="11"/>
-                                <TextBlock Grid.Row="4" Grid.Column="2" Text="0.5–1.0" Foreground="#666" FontSize="10" VerticalAlignment="Center" Margin="3,0,0,0"/>
-                                <TextBlock Grid.Row="5" Grid.Column="0" Text="Safety retract:" Style="{StaticResource Lbl}"/>
-                                <TextBox   Grid.Row="5" Grid.Column="1" Text="{Binding Settings.SafetyRetractSteps}" FontSize="11"/>
-                                <TextBlock Grid.Row="5" Grid.Column="2" Text="steps" Style="{StaticResource Lbl}" Margin="3,0,0,0"/>
+                                <TextBlock Grid.Row="3" Grid.Column="0" Text="Safety retract:" Style="{StaticResource Lbl}"/>
+                                <TextBox   Grid.Row="3" Grid.Column="1" Text="{Binding Settings.SafetyRetractSteps}" FontSize="11"/>
+                                <TextBlock Grid.Row="3" Grid.Column="2" Text="steps" Style="{StaticResource Lbl}" Margin="3,0,0,0"/>
+                                <TextBlock Grid.Row="4" Grid.Column="0" Text="Convergence N:" Style="{StaticResource Lbl}"
+                                           ToolTip="Convergence qualifies only when run-start error (per axis) ≤ N × threshold"/>
+                                <TextBox   Grid.Row="4" Grid.Column="1" Text="{Binding Settings.ConvergenceN}" FontSize="11"/>
+                                <TextBlock Grid.Row="4" Grid.Column="2" Text="× thr" Style="{StaticResource Lbl}" Margin="3,0,0,0"/>
                             </Grid>
                             <Button Content="Save Settings" HorizontalAlignment="Left" Margin="0,6,0,0"
                                     Command="{Binding SaveSettingsCommand}"/>

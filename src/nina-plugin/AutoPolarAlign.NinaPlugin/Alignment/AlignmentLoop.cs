@@ -73,23 +73,28 @@ public sealed class AlignmentLoop
 
     public async Task RunAsync(CancellationToken ct)
     {
-        TppaResult initial;
-        try
-        {
-            StatusChanged?.Invoke("Taking initial measurement…");
-            initial = await _tppa.RunOneAlignmentAsync(ct);
-            LogMeasurement("Initial", initial);
-        }
-        catch (Exception ex)
-        {
-            LoopCompleted?.Invoke(new LoopCompletedArgs
-                { Reason = LoopStopReason.Error, ErrorMessage = ex.Message });
-            return;
-        }
+        TppaResult lastResult = default!;
 
         for (int iteration = 1; iteration <= _settings.MaxIterations; iteration++)
         {
             ct.ThrowIfCancellationRequested();
+
+            // ── Iteration start: start TPPA and take the opening measurement ──
+            TppaResult initial;
+            try
+            {
+                StatusChanged?.Invoke(iteration == 1 ? "Starting TPPA…" : $"Iteration {iteration}: measuring…");
+                await _tppa.StartAlignmentAsync(ct);
+                initial = await MeasureAsync(ct);
+                lastResult = initial;
+                LogMeasurement(iteration == 1 ? "Initial" : $"Iter {iteration}", initial);
+            }
+            catch (Exception ex)
+            {
+                LoopCompleted?.Invoke(new LoopCompletedArgs
+                    { Reason = LoopStopReason.Error, ErrorMessage = ex.Message });
+                return;
+            }
 
             // ── Convergence gate ──────────────────────────────────────────────
             if (IsConverged(initial) && ConvergenceQualifies(initial))
@@ -107,39 +112,21 @@ public sealed class AlignmentLoop
             string azDir  = initial.AzDirection;   // "L" or "R" — direct from TPAA
             string altDir = initial.AltDirection;  // "UP" or "DOWN"
 
-            // ── Cold-start probe (coefficient(s) unknown) ─────────────────────
-            if (_stepsPerArcminAz is null || _stepsPerArcminAlt is null)
-            {
-                StatusChanged?.Invoke($"Iteration {iteration}: cold-start probe…");
-                bool ok = await TryProbeAsync(initial, azDir, altDir, ct);
-                if (!ok)
-                {
-                    LoopCompleted?.Invoke(new LoopCompletedArgs
-                    {
-                        Reason       = LoopStopReason.Error,
-                        ErrorMessage = "No measurable mount movement after probing. " +
-                                       "Check serial connection, motor power, and AZ_MAP / ALT_UP_SIGN config."
-                    });
-                    return;
-                }
-                // Re-measure after probe so current state is fresh
-                initial = await _tppa.RunOneAlignmentAsync(ct);
-                LogMeasurement("Post-probe", initial);
-                azDir   = initial.AzDirection;
-                altDir  = initial.AltDirection;
-            }
+            var  current    = initial;
+            int  innerCount = 0;
+            bool azLocked   = false;   // true after AZ overshoots; skip AZ for remainder of iteration
+            bool altLocked  = false;   // true after ALT overshoots; skip ALT for remainder of iteration
 
-            var current    = initial;
-            int innerCount = 0;
-
-            // ── Inner loop: same direction per axis until threshold or flip ───
+            // ── Inner loop: correct each axis independently until threshold ────
             while (innerCount < _settings.MaxCorrectionsPerIteration)
             {
                 ct.ThrowIfCancellationRequested();
                 innerCount++;
 
-                long azSteps  = ComputeSteps(current.AzimuthError,  _stepsPerArcminAz);
-                long altSteps = ComputeSteps(current.AltitudeError, _stepsPerArcminAlt);
+                long azSteps  = azLocked  ? 0 : ComputeSteps(current.AzimuthError,  _stepsPerArcminAz);
+                long altSteps = altLocked ? 0 : ComputeSteps(current.AltitudeError, _stepsPerArcminAlt);
+
+                if (azSteps == 0 && altSteps == 0) break;
 
                 var before = current;
 
@@ -149,13 +136,11 @@ public sealed class AlignmentLoop
                         $"Iteration {iteration}.{innerCount}: AZ {azDir} {azSteps}st, " +
                         $"ALT {altDir} {altSteps}st…");
 
-                    // Simultaneous when both axes need movement (compound firmware command);
-                    // fall back to per-axis calls when only one axis needs correction.
                     if (azSteps > 0 && altSteps > 0)
                         await _arduino.MoveBothAsync(azDir, azSteps, altDir, altSteps, ct);
                     else if (azSteps > 0)
                         await _arduino.MoveAzAsync(azDir, azSteps, ct);
-                    else if (altSteps > 0)
+                    else
                         await _arduino.MoveAltAsync(altDir, altSteps, ct);
                 }
                 catch (Exception ex)
@@ -169,14 +154,35 @@ public sealed class AlignmentLoop
                 _lastAltDir = altDir;
 
                 StatusChanged?.Invoke($"Iteration {iteration}.{innerCount}: measuring…");
-                current = await _tppa.RunOneAlignmentAsync(ct);
-                LogMeasurement($"#{iteration}.{innerCount}", current);
+                try
+                {
+                    current    = await MeasureAsync(ct);
+                    lastResult = current;
+                    LogMeasurement($"#{iteration}.{innerCount}", current);
+                }
+                catch (Exception ex)
+                {
+                    LoopCompleted?.Invoke(new LoopCompletedArgs
+                        { Reason = LoopStopReason.Error, ErrorMessage = ex.Message });
+                    return;
+                }
 
-                // Update learned coefficients (EMA — works even on overshoot)
                 UpdateCoefficients(before, current, azSteps, altSteps);
-
-                // Detect and accumulate ALT backlash on direction reversals
                 await UpdateAltBacklashAsync(before, current, altSteps, prevAltDir, altDir, ct);
+
+                // Per-axis overshoot detection — lock the flipped axis, keep correcting the other.
+                if (!azLocked && current.AzDirection != azDir)
+                {
+                    azLocked = true;
+                    StatusChanged?.Invoke(
+                        $"Iteration {iteration}.{innerCount}: AZ direction flip ({azDir}→{current.AzDirection}), locked for this pass.");
+                }
+                if (!altLocked && current.AltDirection != altDir)
+                {
+                    altLocked = true;
+                    StatusChanged?.Invoke(
+                        $"Iteration {iteration}.{innerCount}: ALT direction flip ({altDir}→{current.AltDirection}), locked for this pass.");
+                }
 
                 IterationCompleted?.Invoke(new IterationResult
                 {
@@ -198,19 +204,6 @@ public sealed class AlignmentLoop
                     AltSteps          = altSteps,
                 });
 
-                // Direction flip = overshoot → end inner loop, start fresh iteration
-                bool azFlipped  = current.AzDirection  != azDir;
-                bool altFlipped = current.AltDirection != altDir;
-                if (azFlipped || altFlipped)
-                {
-                    StatusChanged?.Invoke(
-                        $"Iteration {iteration}.{innerCount}: direction flip " +
-                        $"(AZ: {azDir}→{current.AzDirection}, ALT: {altDir}→{current.AltDirection}) — " +
-                        "starting new iteration.");
-                    break;
-                }
-
-                // Threshold reached — check convergence quality gate
                 if (IsConverged(current))
                 {
                     if (ConvergenceQualifies(initial))
@@ -224,14 +217,12 @@ public sealed class AlignmentLoop
                         await HomeScrewsAsync(ct);
                         return;
                     }
-                    else
-                    {
-                        StatusChanged?.Invoke(
-                            $"Iteration {iteration}.{innerCount}: below threshold " +
-                            $"({current.TotalError:F2}') but initial error " +
-                            $"({initial.TotalError:F2}') > {_settings.ConvergenceN:F1}× threshold — continuing.");
-                        break;
-                    }
+                    StatusChanged?.Invoke(
+                        $"Iteration {iteration}.{innerCount}: " +
+                        $"AZ {current.AzimuthError:F2}' ALT {current.AltitudeError:F2}' below threshold " +
+                        $"but iter-start AZ {initial.AzimuthError:F2}' ALT {initial.AltitudeError:F2}' " +
+                        $"> {_settings.ConvergenceN:F1}× threshold — one more pass.");
+                    break;
                 }
             }
 
@@ -241,13 +232,13 @@ public sealed class AlignmentLoop
                     $"Iteration {iteration}: reached MaxCorrectionsPerIteration ({_settings.MaxCorrectionsPerIteration}) — next iteration.");
             }
 
-            initial = current; // carry forward for next outer iteration
+            // Next iteration opens fresh with StartAlignmentAsync + MeasureAsync.
         }
 
         LoopCompleted?.Invoke(new LoopCompletedArgs
         {
             Reason     = LoopStopReason.MaxIterations,
-            FinalError = initial.TotalError,
+            FinalError = lastResult.TotalError,
             Iterations = _settings.MaxIterations
         });
         await HomeScrewsAsync(ct);
@@ -259,10 +250,8 @@ public sealed class AlignmentLoop
         => r.AzimuthError < _settings.ThresholdArcmin
         && r.AltitudeError < _settings.ThresholdArcmin;
 
-    /// <summary>
-    /// Returns true when the iteration's starting error was small enough
-    /// that convergence is trustworthy (not a fluke from a large initial error).
-    /// </summary>
+    // Returns true when the iteration's starting error was already within N×threshold,
+    // meaning the current correction is a fine-tune rather than a first big swing.
     private bool ConvergenceQualifies(TppaResult iterStart)
     {
         double gate = _settings.ConvergenceN * _settings.ThresholdArcmin;
@@ -275,11 +264,8 @@ public sealed class AlignmentLoop
     private long ComputeSteps(double errorArcmin, double? coeff)
     {
         if (coeff is null) return _settings.ProbeSteps;
-        // Don't issue moves below the noise floor — they don't move the mount
-        // meaningfully and waste time. Return 0 so the caller skips the axis.
-        if (errorArcmin < _settings.NoiseFloorArcmin) return 0;
-        long steps = (long)(errorArcmin * coeff.Value * _settings.CorrectionFactor);
-        return Math.Max(1L, steps);
+        if (errorArcmin < _settings.ThresholdArcmin) return 0;
+        return Math.Max(1L, (long)(errorArcmin * coeff.Value));
     }
 
     // ── Coefficient update (exponential moving average) ───────────────────────
@@ -302,7 +288,7 @@ public sealed class AlignmentLoop
             ? before.AltitudeError - current.AltitudeError
             : before.AltitudeError + current.AltitudeError;
 
-        if (azSteps > 0 && Math.Abs(azMoved) > _settings.NoiseFloorArcmin)
+        if (azSteps > 0 && Math.Abs(azMoved) > 0)
         {
             double c = azSteps / Math.Abs(azMoved);
             _stepsPerArcminAz = _stepsPerArcminAz is null
@@ -310,7 +296,7 @@ public sealed class AlignmentLoop
                 : _stepsPerArcminAz.Value * 0.6 + c * 0.4;
         }
 
-        if (altSteps > 0 && Math.Abs(altMoved) > _settings.NoiseFloorArcmin)
+        if (altSteps > 0 && Math.Abs(altMoved) > 0)
         {
             double c = altSteps / Math.Abs(altMoved);
             _stepsPerArcminAlt = _stepsPerArcminAlt is null
@@ -338,15 +324,16 @@ public sealed class AlignmentLoop
         double actual    = Math.Abs(before.AltitudeError - current.AltitudeError);
         double deficit   = expected - actual;                    // arcmin "lost" to backlash
 
-        if (deficit < _settings.NoiseFloorArcmin) return;       // within noise — ignore
+        if (deficit < _settings.ThresholdArcmin) return;
 
         long backlashSteps = (long)(deficit * _stepsPerArcminAlt.Value);
         _altBacklashAccumulator += backlashSteps;
         _altBacklashSamples++;
 
         StatusChanged?.Invoke(
-            $"ALT backlash sample {_altBacklashSamples}: {backlashSteps}st " +
-            $"(deficit {deficit:F3}')");
+            $"ALT backlash sample {_altBacklashSamples}: " +
+            $"expected {expected:F3}'  actual {actual:F3}'  deficit {deficit:F3}' → {backlashSteps}st  " +
+            $"(acc {_altBacklashAccumulator}st / {_altBacklashSamples} samples)");
 
         // Apply once we have at least 2 samples for stability
         if (_altBacklashSamples >= 2)
@@ -355,7 +342,7 @@ public sealed class AlignmentLoop
             try
             {
                 await _arduino.SendAsync($"SET BACKLASH Z {avg}", ct);
-                StatusChanged?.Invoke($"ALT backlash updated: {avg} steps");
+                StatusChanged?.Invoke($"ALT backlash updated → {avg}st");
             }
             catch (Exception ex)
             {
@@ -364,77 +351,22 @@ public sealed class AlignmentLoop
         }
     }
 
-    // ── Cold-start probe ──────────────────────────────────────────────────────
+    // ── Single measurement ────────────────────────────────────────────────────
 
-    private async Task<bool> TryProbeAsync(
-        TppaResult initial, string azDir, string altDir, CancellationToken ct)
+    /// <summary>
+    /// Starts one TPPA alignment cycle and reads <see cref="ITppaClient.Messages"/>
+    /// until the alignment result arrives, applying the measuring-phase gate
+    /// (progress ≥ 1 must precede the result).
+    /// </summary>
+    private async Task<TppaResult> MeasureAsync(CancellationToken ct)
     {
-        int   probeSteps = _settings.ProbeSteps;
-        int   retries    = 0;
-
-        while (retries <= _settings.MaxProbeRetries)
+        await foreach (var msg in _tppa.Messages.WithCancellation(ct))
         {
-            ct.ThrowIfCancellationRequested();
-
-            var before = await _tppa.RunOneAlignmentAsync(ct);
-            LogMeasurement("Probe-pre", before);
-
-            try
-            {
-                StatusChanged?.Invoke($"Probe: AZ {azDir} {probeSteps}st, ALT {altDir} {probeSteps}st (simultaneous)…");
-                await _arduino.MoveBothAsync(azDir, probeSteps, altDir, probeSteps, ct);
-            }
-            catch (Exception ex)
-            {
-                StatusChanged?.Invoke($"Probe motor error: {ex.Message}");
-                return false;
-            }
-
-            var after = await _tppa.RunOneAlignmentAsync(ct);
-            LogMeasurement("Probe-post", after);
-
-            // Use zero-crossing formula for display too — magnitude difference is misleading
-            // when the error crossed zero during the probe.
-            double azMoved  = before.AzDirection == after.AzDirection
-                ? before.AzimuthError  - after.AzimuthError
-                : before.AzimuthError  + after.AzimuthError;
-            double altMoved = before.AltDirection == after.AltDirection
-                ? before.AltitudeError - after.AltitudeError
-                : before.AltitudeError + after.AltitudeError;
-            string crossNote =
-                (before.AzDirection  != after.AzDirection  ? " [AZ crossed zero]"  : "") +
-                (before.AltDirection != after.AltDirection ? " [ALT crossed zero]" : "");
-            StatusChanged?.Invoke(
-                $"Probe Δ: AZ {azMoved:+0.000;-0.000}'  ALT {altMoved:+0.000;-0.000}'" +
-                $"{crossNote}  (noise floor {_settings.NoiseFloorArcmin:F3}')");
-
-            UpdateCoefficients(before, after, probeSteps, probeSteps);
-
-            bool azOk  = _stepsPerArcminAz  is not null;
-            bool altOk = _stepsPerArcminAlt is not null;
-
-            if (azOk && altOk)
-            {
-                StatusChanged?.Invoke(
-                    $"Probe succeeded: AZ {_stepsPerArcminAz:F1} st/arcmin, " +
-                    $"ALT {_stepsPerArcminAlt:F1} st/arcmin");
-                return true;
-            }
-
-            if (retries < _settings.MaxProbeRetries)
-            {
-                probeSteps *= 2;
-                retries++;
-                StatusChanged?.Invoke(
-                    $"Probe too small (no measurable movement) — retrying with {probeSteps} steps.");
-            }
-            else
-            {
-                break;
-            }
+            if (msg is TppaAlignmentResponse { StatusCode: 200 } r)
+                return TppaResult.From(r);
         }
 
-        return false;
+        throw new InvalidOperationException("TPPA stream closed before a successful alignment result arrived.");
     }
 
     // ── Measurement logging ───────────────────────────────────────────────────

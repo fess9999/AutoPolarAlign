@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="AutoPolarAlign.NinaPlugin/AutoPolarAlign.NinaPlugin.csproj" />
+  <Project Path="AutoPolarAlign.Tests/AutoPolarAlign.Tests.csproj" />
+</Solution>

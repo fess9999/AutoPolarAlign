@@ -19,3 +19,4 @@ bool motorsBacklashCheck(uint8_t axis);
 
 long motorsGetPos(uint8_t axis);
 bool motorsIsRunning(uint8_t axis);
+void motorsSetSpeed(uint8_t axis, float speed);

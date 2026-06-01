@@ -24,6 +24,22 @@ public class TppaSimulatorTests
         PlateSolveDelayMs      = 0,
     };
 
+    /// <summary>
+    /// Reads the next measurement from the simulator's Messages stream.
+    /// For the simulator there is no WS ack — StartAlignmentAsync is a no-op,
+    /// so we consume Messages directly.
+    /// </summary>
+    private static async Task<TppaResult> MeasureAsync(
+        TppaSimulator sim, CancellationToken ct = default)
+    {
+        await foreach (var msg in sim.Messages.WithCancellation(ct))
+        {
+            if (msg is TppaAlignmentResponse r)
+                return TppaResult.From(r);
+        }
+        throw new InvalidOperationException("Simulator stream ended without alignment result.");
+    }
+
     // ── AZ sign convention ────────────────────────────────────────────────────
 
     [Fact]
@@ -35,11 +51,11 @@ public class TppaSimulatorTests
         var sim    = MakeSim(serial, initAz: 3.0);
         await sim.ConnectAsync();
 
-        var before = await sim.RunOneAlignmentAsync(CancellationToken.None);
+        var before = await MeasureAsync(sim);
         Assert.Equal("L", before.AzDirection);
 
         await serial.MoveAzAsync("L", (long)(1.0 * TrueAz), CancellationToken.None);
-        var after = await sim.RunOneAlignmentAsync(CancellationToken.None);
+        var after = await MeasureAsync(sim);
 
         Assert.True(after.AzimuthError < before.AzimuthError,
             $"Expected AZ error to decrease after L move: {before.AzimuthError:F3} → {after.AzimuthError:F3}");
@@ -55,11 +71,11 @@ public class TppaSimulatorTests
 
         // Overshoot: move L by 2 arcmin → azError becomes negative → needs R
         await serial.MoveAzAsync("L", (long)(2.0 * TrueAz), CancellationToken.None);
-        var before = await sim.RunOneAlignmentAsync(CancellationToken.None);
+        var before = await MeasureAsync(sim);
         Assert.Equal("R", before.AzDirection);
 
         await serial.MoveAzAsync("R", (long)(before.AzimuthError * TrueAz), CancellationToken.None);
-        var after = await sim.RunOneAlignmentAsync(CancellationToken.None);
+        var after = await MeasureAsync(sim);
 
         Assert.True(after.AzimuthError < before.AzimuthError,
             $"Expected AZ error to decrease after R move: {before.AzimuthError:F3} → {after.AzimuthError:F3}");
@@ -76,11 +92,11 @@ public class TppaSimulatorTests
         var sim    = MakeSim(serial, initAlt: 2.0);
         await sim.ConnectAsync();
 
-        var before = await sim.RunOneAlignmentAsync(CancellationToken.None);
+        var before = await MeasureAsync(sim);
         Assert.Equal("UP", before.AltDirection);
 
         await serial.MoveAltAsync("UP", (long)(1.0 * TrueAlt), CancellationToken.None);
-        var after = await sim.RunOneAlignmentAsync(CancellationToken.None);
+        var after = await MeasureAsync(sim);
 
         Assert.True(after.AltitudeError < before.AltitudeError,
             $"Expected ALT error to decrease after UP move: {before.AltitudeError:F3} → {after.AltitudeError:F3}");
@@ -95,11 +111,11 @@ public class TppaSimulatorTests
 
         // Overshoot UP → altError becomes negative → needs DOWN
         await serial.MoveAltAsync("UP", (long)(2.0 * TrueAlt), CancellationToken.None);
-        var before = await sim.RunOneAlignmentAsync(CancellationToken.None);
+        var before = await MeasureAsync(sim);
         Assert.Equal("DOWN", before.AltDirection);
 
         await serial.MoveAltAsync("DOWN", (long)(before.AltitudeError * TrueAlt), CancellationToken.None);
-        var after = await sim.RunOneAlignmentAsync(CancellationToken.None);
+        var after = await MeasureAsync(sim);
 
         Assert.True(after.AltitudeError < before.AltitudeError,
             $"Expected ALT error to decrease after DOWN move: {before.AltitudeError:F3} → {after.AltitudeError:F3}");
@@ -115,14 +131,14 @@ public class TppaSimulatorTests
         var sim    = MakeSim(serial, initAz: 3.0, initAlt: 2.0);
         await sim.ConnectAsync();
 
-        var first = await sim.RunOneAlignmentAsync(CancellationToken.None);
+        var first = await MeasureAsync(sim);
 
         await serial.MoveBothAsync(
             first.AzDirection,  (long)(first.AzimuthError  * TrueAz),
             first.AltDirection, (long)(first.AltitudeError * TrueAlt),
             CancellationToken.None);
 
-        var second = await sim.RunOneAlignmentAsync(CancellationToken.None);
+        var second = await MeasureAsync(sim);
 
         Assert.True(second.AzimuthError  < 0.001, $"AZ residual: {second.AzimuthError:F4}");
         Assert.True(second.AltitudeError < 0.001, $"ALT residual: {second.AltitudeError:F4}");
@@ -136,11 +152,11 @@ public class TppaSimulatorTests
         var sim    = MakeSim(serial, initAz: 4.0, initAlt: 0.0);
         await sim.ConnectAsync();
 
-        var first = await sim.RunOneAlignmentAsync(CancellationToken.None);
+        var first = await MeasureAsync(sim);
         double halfSteps = first.AzimuthError * TrueAz / 2.0;
 
         await serial.MoveAzAsync(first.AzDirection, (long)halfSteps, CancellationToken.None);
-        var second = await sim.RunOneAlignmentAsync(CancellationToken.None);
+        var second = await MeasureAsync(sim);
 
         // Expect ~half the original error (within 1% for integer step rounding)
         double expected = first.AzimuthError / 2.0;
@@ -156,7 +172,7 @@ public class TppaSimulatorTests
         var sim    = MakeSim(serial, initAz: 1.0, initAlt: 0.0);
         await sim.ConnectAsync();
 
-        var result = await sim.RunOneAlignmentAsync(CancellationToken.None);
+        var result = await MeasureAsync(sim);
 
         Assert.Equal("L", result.AzDirection);
     }
@@ -168,7 +184,7 @@ public class TppaSimulatorTests
         var sim    = MakeSim(serial, initAz: 0.0, initAlt: 1.0);
         await sim.ConnectAsync();
 
-        var result = await sim.RunOneAlignmentAsync(CancellationToken.None);
+        var result = await MeasureAsync(sim);
 
         Assert.Equal("UP", result.AltDirection);
     }

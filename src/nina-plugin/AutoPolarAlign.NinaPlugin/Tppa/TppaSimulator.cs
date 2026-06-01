@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using AutoPolarAlign.NinaPlugin.Hardware;
 
 namespace AutoPolarAlign.NinaPlugin.Tppa;
@@ -37,7 +38,18 @@ public sealed class TppaSimulator : ITppaClient
     private bool   _initialized;
     private readonly Random _rng = new();
 
-    public event Action<TppaProgressEvent>? ProgressReceived;
+    private TppaStatus _status = TppaStatus.Stopped;
+    public  TppaStatus  Status => _status;
+
+    public event Action<TppaStatus>?           StatusChanged;
+    public event Action<TppaProgressResponse>? ProgressReceived;
+
+    private void SetStatus(TppaStatus status)
+    {
+        if (_status == status) return;
+        _status = status;
+        StatusChanged?.Invoke(status);
+    }
 
     public TppaSimulator(IApaSerial serial)
     {
@@ -46,65 +58,95 @@ public sealed class TppaSimulator : ITppaClient
 
     public async Task ConnectAsync(CancellationToken ct = default)
     {
-        // Read starting logical positions — reference baseline for delta calculation.
         (_lastAz, _lastAlt) = await _serial.ReadPositionsAsync(ct);
         _azError  = InitialAzErrorArcmin;
         _altError = InitialAltErrorArcmin;
         _initialized = true;
     }
 
-    public async Task<TppaResult> RunOneAlignmentAsync(CancellationToken ct)
+    // ── Message stream ────────────────────────────────────────────────────────
+
+    /// <inheritdoc/>
+    public IAsyncEnumerable<TppaWsResponse> Messages => SimulateMessagesAsync();
+
+    private async IAsyncEnumerable<TppaWsResponse> SimulateMessagesAsync(
+        [EnumeratorCancellation] CancellationToken ct = default)
     {
         if (!_initialized) throw new InvalidOperationException("Call ConnectAsync first.");
 
-        // Simulate plate-solving latency with progress events.
-        ProgressReceived?.Invoke(new TppaProgressEvent { Status = "[SIM] Plate solving…", Progress = 0.0 });
-        await Task.Delay(PlateSolveDelayMs / 2, ct);
-        ProgressReceived?.Invoke(new TppaProgressEvent { Status = "[SIM] Computing error…", Progress = 0.5 });
-        await Task.Delay(PlateSolveDelayMs / 2, ct);
-
-        // Read firmware logical positions — approach and backlash excluded by firmware.
-        var (az, alt) = await _serial.ReadPositionsAsync(ct);
-
-        long dAz  = az  - _lastAz;
-        long dAlt = alt - _lastAlt;
-
-        // Update simulated polar error using ground-truth scale factors.
-        // Sign convention:
-        //   positive dAz  = L move → reduces positive (L) azimuth error
-        //   positive dAlt = UP move → reduces positive (UP) altitude error
-        _azError  -= dAz  / TrueStepsPerArcminAz  + Noise();
-        _altError -= dAlt / TrueStepsPerArcminAlt + Noise();
-
-        // Keep a tiny noise floor so magnitudes are never exactly zero.
-        if (Math.Abs(_azError)  < 0.001) _azError  = 0.001 * Math.Sign(_azError  == 0 ? 1 : _azError);
-        if (Math.Abs(_altError) < 0.001) _altError = 0.001 * Math.Sign(_altError == 0 ? 1 : _altError);
-
-        _lastAz  = az;
-        _lastAlt = alt;
-
-        double azMag  = Math.Abs(Math.Round(_azError,  2));
-        double altMag = Math.Abs(Math.Round(_altError, 2));
-
-        var result = new TppaResult
+        while (true)
         {
-            AzimuthError  = azMag,
-            AltitudeError = altMag,
-            TotalError    = Math.Round(Math.Sqrt(azMag * azMag + altMag * altMag), 2),
-            AzDirection   = _azError  >= 0 ? "L" : "R",
-            AltDirection  = _altError >= 0 ? "UP" : "DOWN",
-        };
+            var p1 = new TppaProgressResponse { Status = "[SIM] Plate solving…",  Progress = 0.0 };
+            SetStatus(TppaStatus.InProgress);
+            ProgressReceived?.Invoke(p1);
+            yield return p1;
 
-        ProgressReceived?.Invoke(new TppaProgressEvent
-        {
-            Status   = $"[SIM] AZ={result.AzimuthError:F2}'  ALT={result.AltitudeError:F2}'",
-            Progress = 1.0
-        });
+            await Task.Delay(PlateSolveDelayMs / 2, ct);
 
-        return result;
+            var p2 = new TppaProgressResponse { Status = "[SIM] Computing error…", Progress = 0.5 };
+            ProgressReceived?.Invoke(p2);
+            yield return p2;
+
+            await Task.Delay(PlateSolveDelayMs / 2, ct);
+
+            // Read firmware logical positions — approach and backlash excluded by firmware.
+            var (az, alt) = await _serial.ReadPositionsAsync(ct);
+
+            long dAz  = az  - _lastAz;
+            long dAlt = alt - _lastAlt;
+
+            // Sign convention:
+            //   positive dAz  = L move → reduces positive (L) azimuth error
+            //   positive dAlt = UP move → reduces positive (UP) altitude error
+            _azError  -= dAz  / TrueStepsPerArcminAz  + Noise();
+            _altError -= dAlt / TrueStepsPerArcminAlt + Noise();
+
+            // Keep a tiny noise floor so magnitudes are never exactly zero.
+            if (Math.Abs(_azError)  < 0.001) _azError  = 0.001 * Math.Sign(_azError  == 0 ? 1 : _azError);
+            if (Math.Abs(_altError) < 0.001) _altError = 0.001 * Math.Sign(_altError == 0 ? 1 : _altError);
+
+            _lastAz  = az;
+            _lastAlt = alt;
+
+            double signedAz  = Math.Round(_azError,  2);
+            double signedAlt = Math.Round(_altError, 2);
+
+            SetStatus(TppaStatus.Measuring);
+            var p3 = new TppaProgressResponse
+            {
+                Status   = $"[SIM] AZ={Math.Abs(signedAz):F2}'  ALT={Math.Abs(signedAlt):F2}'",
+                Progress = 1.0,
+            };
+            ProgressReceived?.Invoke(p3);
+            yield return p3;
+
+            yield return new TppaAlignmentResponse
+            {
+                AzimuthError  = signedAz,
+                AltitudeError = signedAlt,
+                TotalError    = Math.Round(Math.Sqrt(signedAz * signedAz + signedAlt * signedAlt), 2),
+            };
+        }
     }
 
-    public Task StopAsync(CancellationToken ct = default) => Task.CompletedTask;
+    // ── Run one alignment ─────────────────────────────────────────────────────
+
+    /// <summary>
+    /// Validates that the simulator has been connected.
+    /// The measurement result (progress events + alignment response) flows through
+    /// <see cref="Messages"/> for the caller to consume.
+    /// </summary>
+    public Task StartAlignmentAsync(CancellationToken ct)
+    {
+        if (!_initialized) throw new InvalidOperationException("Call ConnectAsync first.");
+        return Task.CompletedTask;
+    }
+
+    public Task StopAsync(CancellationToken ct = default)
+    {
+        SetStatus(TppaStatus.Stopped);
+        return Task.CompletedTask;
+    }
 
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 

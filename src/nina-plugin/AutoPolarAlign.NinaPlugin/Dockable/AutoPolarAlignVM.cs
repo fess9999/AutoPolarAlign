@@ -107,6 +107,9 @@ public sealed class AutoPolarAlignVM : DockableVM
     public string TargetY { get => _targetY; set { _targetY = value; RaisePropertyChanged(); } }
     public string TargetZ { get => _targetZ; set { _targetZ = value; RaisePropertyChanged(); } }
 
+    private string _moveSteps = "1000";
+    public string MoveSteps { get => _moveSteps; set { _moveSteps = value; RaisePropertyChanged(); } }
+
     // ── Collections ───────────────────────────────────────────────────────────
 
     public ObservableCollection<string> Log           { get; } = new();
@@ -137,6 +140,11 @@ public sealed class AutoPolarAlignVM : DockableVM
     public ICommand SaveSettingsCommand       { get; }
     public ICommand SeekXCommand              { get; }
     public ICommand SeekYCommand              { get; }
+    public ICommand MoveAzLCommand            { get; }
+    public ICommand MoveAzRCommand            { get; }
+    public ICommand MoveAltUpCommand          { get; }
+    public ICommand MoveAltDownCommand        { get; }
+    public ICommand HomeAzCommand             { get; }
 
     // Jog: 3 speeds × 2 directions × 3 axes = 18 commands
     public ICommand JogX_FwdFast  { get; }
@@ -187,6 +195,11 @@ public sealed class AutoPolarAlignVM : DockableVM
         SaveSettingsCommand     = new RelayCommand(Settings.Save);
         SeekXCommand            = new AsyncRelayCommand(SeekXAsync, () => IsConnected && !IsMoving);
         SeekYCommand            = new AsyncRelayCommand(SeekYAsync, () => IsConnected && !IsMoving);
+        MoveAzLCommand          = new AsyncRelayCommand(() => MoveAzManualAsync("L"),    () => IsConnected && !IsMoving);
+        MoveAzRCommand          = new AsyncRelayCommand(() => MoveAzManualAsync("R"),    () => IsConnected && !IsMoving);
+        MoveAltUpCommand        = new AsyncRelayCommand(() => MoveAltManualAsync("UP"),  () => IsConnected && !IsMoving);
+        MoveAltDownCommand      = new AsyncRelayCommand(() => MoveAltManualAsync("DOWN"), () => IsConnected && !IsMoving);
+        HomeAzCommand           = new AsyncRelayCommand(HomeAzManualAsync,               () => IsConnected && !IsMoving);
 
         // All jog commands share the IsMoving gate — prevents ERROR:BUSY from concurrent moves
         Func<bool> canJog = () => IsConnected && !IsMoving;
@@ -228,13 +241,15 @@ public sealed class AutoPolarAlignVM : DockableVM
 
     private const int MaxLogLines = 400;
 
-    private void OnSerialLogged(string msg)
+    private void InvokeOnUI(Action action)
     {
         if (Application.Current?.Dispatcher.CheckAccess() == true)
-            AppendLog(msg);
+            action();
         else
-            Application.Current?.Dispatcher.Invoke(() => AppendLog(msg));
+            Application.Current?.Dispatcher.Invoke(action);
     }
+
+    private void OnSerialLogged(string msg) => InvokeOnUI(() => AppendLog(msg));
 
     private void AppendLog(string msg)
     {
@@ -366,9 +381,11 @@ public sealed class AutoPolarAlignVM : DockableVM
         }
 
         _loop = new AlignmentLoop(_serial, _tppa, Settings);
-        _loop.IterationCompleted += OnIteration;
-        _loop.LoopCompleted      += OnLoopCompleted;
-        _loop.StatusChanged      += s => { StatusText = s; AppendLog(s); };
+        _loop.IterationCompleted += r => InvokeOnUI(() => OnIteration(r));
+        _loop.LoopCompleted      += a => InvokeOnUI(() => OnLoopCompleted(a));
+        _loop.StatusChanged      += s => InvokeOnUI(() => { StatusText = s; AppendLog(s); });
+        if (_tppa is TppaWsClient ws)
+            ws.LogMessage += s => InvokeOnUI(() => AppendLog(s));
     }
 
     private async Task StartLoopAsync()
@@ -598,6 +615,52 @@ public sealed class AutoPolarAlignVM : DockableVM
             await RefreshPositionsAsync();
         }
         catch (Exception ex) { AppendLog($"! SEEK Y: {ex.Message}"); }
+        finally { IsMoving = false; }
+    }
+
+    // ── High-level MOVE commands ──────────────────────────────────────────────
+
+    private async Task MoveAzManualAsync(string dir)
+    {
+        if (!IsConnected || IsMoving) return;
+        if (!long.TryParse(MoveSteps, out long steps) || steps <= 0) return;
+        IsMoving = true;
+        try
+        {
+            long pos = await _serial.MoveAzAsync(dir, steps, CancellationToken.None);
+            AppendLog($"MOVE AZ {dir} {steps} → az={pos}");
+            await RefreshPositionsAsync();
+        }
+        catch (Exception ex) { AppendLog($"! MOVE AZ {dir}: {ex.Message}"); }
+        finally { IsMoving = false; }
+    }
+
+    private async Task MoveAltManualAsync(string dir)
+    {
+        if (!IsConnected || IsMoving) return;
+        if (!long.TryParse(MoveSteps, out long steps) || steps <= 0) return;
+        IsMoving = true;
+        try
+        {
+            long pos = await _serial.MoveAltAsync(dir, steps, CancellationToken.None);
+            AppendLog($"MOVE ALT {dir} {steps} → alt={pos}");
+            await RefreshPositionsAsync();
+        }
+        catch (Exception ex) { AppendLog($"! MOVE ALT {dir}: {ex.Message}"); }
+        finally { IsMoving = false; }
+    }
+
+    private async Task HomeAzManualAsync()
+    {
+        if (!IsConnected || IsMoving) return;
+        IsMoving = true;
+        try
+        {
+            var (x, y) = await _serial.HomeAzAsync(CancellationToken.None);
+            AppendLog($"HOME AZ → X={x} Y={y}");
+            await RefreshPositionsAsync();
+        }
+        catch (Exception ex) { AppendLog($"! HOME AZ: {ex.Message}"); }
         finally { IsMoving = false; }
     }
 
