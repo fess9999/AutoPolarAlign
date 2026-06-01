@@ -31,15 +31,6 @@ public class PluginSettings : INotifyPropertyChanged
     private int _probeSteps = 5000;
     public int ProbeSteps { get => _probeSteps; set => Set(ref _probeSteps, value); }
 
-    // SafetyRetractSteps and SeekRangeSteps are no longer used by AlignmentLoop
-    // (retract+seek is now handled inside MOVE AZ L/R firmware command).
-    // Kept in settings for backward compat with any saved JSON files.
-    private int _safetyRetractSteps = 200;
-    public int SafetyRetractSteps { get => _safetyRetractSteps; set => Set(ref _safetyRetractSteps, value); }
-
-    private int _seekRangeSteps = 400;
-    public int SeekRangeSteps { get => _seekRangeSteps; set => Set(ref _seekRangeSteps, value); }
-
     // ── Convergence algorithm ─────────────────────────────────────────────────
     private double _thresholdArcmin = 0.167;  // 10 arcsec
     /// <summary>Per-axis error below which a correction is considered complete.</summary>

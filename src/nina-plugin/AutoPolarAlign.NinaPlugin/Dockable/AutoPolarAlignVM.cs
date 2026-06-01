@@ -138,8 +138,6 @@ public sealed class AutoPolarAlignVM : DockableVM
     public ICommand ApplyFirmwareCommand      { get; }
     public ICommand ReadFirmwareCommand       { get; }
     public ICommand SaveSettingsCommand       { get; }
-    public ICommand SeekXCommand              { get; }
-    public ICommand SeekYCommand              { get; }
     public ICommand MoveAzLCommand            { get; }
     public ICommand MoveAzRCommand            { get; }
     public ICommand MoveAltUpCommand          { get; }
@@ -193,8 +191,6 @@ public sealed class AutoPolarAlignVM : DockableVM
         ApplyFirmwareCommand    = new AsyncRelayCommand(ApplyFirmwareAsync,  () => IsConnected && !IsMoving);
         ReadFirmwareCommand     = new AsyncRelayCommand(ReadFirmwareAsync,   () => IsConnected && !IsMoving);
         SaveSettingsCommand     = new RelayCommand(Settings.Save);
-        SeekXCommand            = new AsyncRelayCommand(SeekXAsync, () => IsConnected && !IsMoving);
-        SeekYCommand            = new AsyncRelayCommand(SeekYAsync, () => IsConnected && !IsMoving);
         MoveAzLCommand          = new AsyncRelayCommand(() => MoveAzManualAsync("L"),    () => IsConnected && !IsMoving);
         MoveAzRCommand          = new AsyncRelayCommand(() => MoveAzManualAsync("R"),    () => IsConnected && !IsMoving);
         MoveAltUpCommand        = new AsyncRelayCommand(() => MoveAltManualAsync("UP"),  () => IsConnected && !IsMoving);
@@ -586,36 +582,6 @@ public sealed class AutoPolarAlignVM : DockableVM
             if (side == "L") TouchL = false;
             else if (side == "R") TouchR = false;
         });
-    }
-
-    // ── Seek ─────────────────────────────────────────────────────────────────
-
-    private const int SeekMaxSteps = 200_000;
-
-    private async Task SeekXAsync()
-    {
-        if (!IsConnected || IsMoving) return;
-        IsMoving = true;
-        try
-        {
-            await _serial.SeekAsync("X", SeekMaxSteps, CancellationToken.None);
-            await RefreshPositionsAsync();
-        }
-        catch (Exception ex) { AppendLog($"! SEEK X: {ex.Message}"); }
-        finally { IsMoving = false; }
-    }
-
-    private async Task SeekYAsync()
-    {
-        if (!IsConnected || IsMoving) return;
-        IsMoving = true;
-        try
-        {
-            await _serial.SeekAsync("Y", SeekMaxSteps, CancellationToken.None);
-            await RefreshPositionsAsync();
-        }
-        catch (Exception ex) { AppendLog($"! SEEK Y: {ex.Message}"); }
-        finally { IsMoving = false; }
     }
 
     // ── High-level MOVE commands ──────────────────────────────────────────────

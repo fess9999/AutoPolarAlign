@@ -123,19 +123,6 @@ public sealed class ApaSerial : IDisposable, IApaSerial
     }
 
     /// <summary>
-    /// Seek one AZ motor toward its contact point.
-    /// Returns the stepper position at the moment the touch pin fires.
-    /// Throws if maxSteps is exhausted without contact.
-    /// </summary>
-    public async Task<long> SeekAsync(string axis, int maxSteps, CancellationToken ct)
-    {
-        var done = await MoveAsync($"SEEK {axis} {maxSteps}", ct);
-        // done = "SEEK:X:1234"
-        var parts = done.Split(':');
-        return parts.Length >= 3 && long.TryParse(parts[2], out var pos) ? pos : 0;
-    }
-
-    /// <summary>
     /// MOVE AZ L|R &lt;steps&gt; — firmware approach-to-contact + guardrail-protected push.
     /// Returns the logical AZ position reported at completion.
     /// Throws InvalidOperationException if contact is never made (ERROR:AZ:NOTOUCHED).

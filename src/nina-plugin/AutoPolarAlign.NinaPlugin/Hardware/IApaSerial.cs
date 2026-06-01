@@ -19,9 +19,6 @@ public interface IApaSerial
     Task<(long azPos, long altPos)> MoveBothAsync(
         string azDir, long azSteps, string altDir, long altSteps, CancellationToken ct);
 
-    /// <summary>SEEK X|Y — drive to rod contact. Returns stepper position at touch.</summary>
-    Task<long> SeekAsync(string axis, int maxSteps, CancellationToken ct);
-
     /// <summary>
     /// HOME AZ — drives both AZ screws to rod contact simultaneously using
     /// max_approach_steps as travel limit (same guardrail as MOVE AZ).

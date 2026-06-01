@@ -51,9 +51,6 @@ public sealed class FakeApaSerial : IApaSerial
         return Task.FromResult((AzPos, AltPos));
     }
 
-    public Task<long> SeekAsync(string axis, int maxSteps, CancellationToken ct)
-        => Task.FromResult(0L);
-
     public Task<(long x, long y)> HomeAzAsync(CancellationToken ct)
     {
         HomeAzCalls++;

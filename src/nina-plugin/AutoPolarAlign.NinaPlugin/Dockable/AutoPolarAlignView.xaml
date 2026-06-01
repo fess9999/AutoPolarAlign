@@ -196,8 +196,6 @@
                                 <ColumnDefinition Width="32"/>
                                 <ColumnDefinition Width="32"/>
                                 <ColumnDefinition Width="32"/>
-                                <ColumnDefinition Width="6"/>   <!-- spacer before Seek -->
-                                <ColumnDefinition Width="44"/>  <!-- Seek button -->
                             </Grid.ColumnDefinitions>
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="20"/>
@@ -212,8 +210,6 @@
                             <TextBlock Grid.Row="0" Grid.Column="5" Text="&gt;"     Style="{StaticResource Lbl}" HorizontalAlignment="Center" FontSize="10"/>
                             <TextBlock Grid.Row="0" Grid.Column="6" Text="&gt;&gt;" Style="{StaticResource Lbl}" HorizontalAlignment="Center" FontSize="10"/>
                             <TextBlock Grid.Row="0" Grid.Column="7" Text="&gt;&gt;&gt;" Style="{StaticResource Lbl}" HorizontalAlignment="Center" FontSize="10"/>
-                            <TextBlock Grid.Row="0" Grid.Column="9" Text="Seek" Style="{StaticResource Lbl}" HorizontalAlignment="Center" FontSize="10"/>
-
                             <!-- X (AZ-L) row — touch indicator dot -->
                             <StackPanel Grid.Row="1" Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
                                 <TextBlock Text="X (AZ-L)" Style="{StaticResource Lbl}" FontSize="10"/>
@@ -237,9 +233,6 @@
                             <Button Grid.Row="1" Grid.Column="5" Content="&gt;"     Style="{StaticResource Jog}" Command="{Binding JogX_FwdSlow}"/>
                             <Button Grid.Row="1" Grid.Column="6" Content="&gt;&gt;" Style="{StaticResource Jog}" Command="{Binding JogX_FwdMid}"/>
                             <Button Grid.Row="1" Grid.Column="7" Content="&gt;&gt;&gt;" Style="{StaticResource Jog}" Command="{Binding JogX_FwdFast}"/>
-                            <Button Grid.Row="1" Grid.Column="9" Content="Seek" Style="{StaticResource Jog}" Width="44"
-                                    Command="{Binding SeekXCommand}"
-                                    ToolTip="SEEK X — drive toward rod contact, stop on touch"/>
 
                             <!-- Y (AZ-R) row — touch indicator dot -->
                             <StackPanel Grid.Row="2" Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
@@ -264,9 +257,6 @@
                             <Button Grid.Row="2" Grid.Column="5" Content="&gt;"     Style="{StaticResource Jog}" Command="{Binding JogY_FwdSlow}"/>
                             <Button Grid.Row="2" Grid.Column="6" Content="&gt;&gt;" Style="{StaticResource Jog}" Command="{Binding JogY_FwdMid}"/>
                             <Button Grid.Row="2" Grid.Column="7" Content="&gt;&gt;&gt;" Style="{StaticResource Jog}" Command="{Binding JogY_FwdFast}"/>
-                            <Button Grid.Row="2" Grid.Column="9" Content="Seek" Style="{StaticResource Jog}" Width="44"
-                                    Command="{Binding SeekYCommand}"
-                                    ToolTip="SEEK Y — drive toward rod contact, stop on touch"/>
 
                             <TextBlock Grid.Row="3" Grid.Column="0" Text="Z (ALT)"  Style="{StaticResource Lbl}" FontSize="10" VerticalAlignment="Center"/>
                             <Button Grid.Row="3" Grid.Column="1" Content="&lt;&lt;&lt;" Style="{StaticResource Jog}" Command="{Binding JogZ_RevFast}"/>
@@ -373,7 +363,7 @@
                                 </Grid.ColumnDefinitions>
                                 <Grid.RowDefinitions>
                                     <RowDefinition Height="24"/><RowDefinition Height="24"/><RowDefinition Height="24"/>
-                                    <RowDefinition Height="24"/><RowDefinition Height="24"/>
+                                    <RowDefinition Height="24"/>
                                 </Grid.RowDefinitions>
                                 <TextBlock Grid.Row="0" Grid.Column="0" Text="Tolerance:"     Style="{StaticResource Lbl}"/>
                                 <TextBox   Grid.Row="0" Grid.Column="1" Text="{Binding Settings.ToleranceArcsec}" FontSize="11"/>
@@ -382,13 +372,10 @@
                                 <TextBox   Grid.Row="1" Grid.Column="1" Text="{Binding Settings.MaxIterations}" FontSize="11"/>
                                 <TextBlock Grid.Row="2" Grid.Column="0" Text="Probe steps:"   Style="{StaticResource Lbl}"/>
                                 <TextBox   Grid.Row="2" Grid.Column="1" Text="{Binding Settings.ProbeSteps}" FontSize="11"/>
-                                <TextBlock Grid.Row="3" Grid.Column="0" Text="Safety retract:" Style="{StaticResource Lbl}"/>
-                                <TextBox   Grid.Row="3" Grid.Column="1" Text="{Binding Settings.SafetyRetractSteps}" FontSize="11"/>
-                                <TextBlock Grid.Row="3" Grid.Column="2" Text="steps" Style="{StaticResource Lbl}" Margin="3,0,0,0"/>
-                                <TextBlock Grid.Row="4" Grid.Column="0" Text="Convergence N:" Style="{StaticResource Lbl}"
+                                <TextBlock Grid.Row="3" Grid.Column="0" Text="Convergence N:" Style="{StaticResource Lbl}"
                                            ToolTip="Convergence qualifies only when run-start error (per axis) ≤ N × threshold"/>
-                                <TextBox   Grid.Row="4" Grid.Column="1" Text="{Binding Settings.ConvergenceN}" FontSize="11"/>
-                                <TextBlock Grid.Row="4" Grid.Column="2" Text="× thr" Style="{StaticResource Lbl}" Margin="3,0,0,0"/>
+                                <TextBox   Grid.Row="3" Grid.Column="1" Text="{Binding Settings.ConvergenceN}" FontSize="11"/>
+                                <TextBlock Grid.Row="3" Grid.Column="2" Text="× thr" Style="{StaticResource Lbl}" Margin="3,0,0,0"/>
                             </Grid>
                             <Button Content="Save Settings" HorizontalAlignment="Left" Margin="0,6,0,0"
                                     Command="{Binding SaveSettingsCommand}"/>
