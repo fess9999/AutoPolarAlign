@@ -435,34 +435,6 @@ static void handleMoveAlt() {
     replyACK();
 }
 
-static void handleMoveToAz() {
-    if (tokenCount < 3) { replyErr(F("ARGS")); return; }
-    if (motionIsActive()) { replyErr(F("BUSY")); return; }
-
-    long target = tokenLong(2);
-    long deltaX = target * gConfig.az_map_x - motorsGetPos(AXIS_X);
-    long deltaY = target * gConfig.az_map_y - motorsGetPos(AXIS_Y);
-
-    motorsEnable();
-    motorsMove(AXIS_X, deltaX);
-    motorsMove(AXIS_Y, deltaY);
-    motionStart(0b011, "AZ");
-    ledSetState(LED_MOVING);
-    replyACK();
-}
-
-static void handleMoveToAlt() {
-    if (tokenCount < 3) { replyErr(F("ARGS")); return; }
-    if (motionIsActive()) { replyErr(F("BUSY")); return; }
-
-    long delta = tokenLong(2) - motorsGetPos(AXIS_Z);
-    motorsEnable();
-    motorsMove(AXIS_Z, delta);
-    motionStart(0b100, "ALT");
-    ledSetState(LED_MOVING);
-    replyACK();
-}
-
 static void handleJog() {
     // JOG X/Y/Z <steps>
     int8_t ax = parseAxis(1);
@@ -471,20 +443,6 @@ static void handleJog() {
 
     motorsEnable();
     motorsMove(ax, tokenLong(2));
-    motionStart(1 << ax, tokens[1]);
-    ledSetState(LED_MOVING);
-    replyACK();
-}
-
-static void handleMoveTo() {
-    // MOVETO X/Y/Z <pos>
-    int8_t ax = parseAxis(1);
-    if (ax < 0 || tokenCount < 3) { replyErr(F("ARGS")); return; }
-    if (motionIsActive()) { replyErr(F("BUSY")); return; }
-
-    long delta = tokenLong(2) - motorsGetPos(ax);
-    motorsEnable();
-    motorsMove(ax, delta);
     motionStart(1 << ax, tokens[1]);
     ledSetState(LED_MOVING);
     replyACK();
@@ -515,9 +473,6 @@ void serialDispatch(char* buf, uint8_t len) {
                                                            handleMoveAltDirected();
     else if (tokenIs(0, "MOVE") && tokenIs(1, "AZ"))      handleMoveAz();
     else if (tokenIs(0, "MOVE") && tokenIs(1, "ALT"))     handleMoveAlt();
-    else if (tokenIs(0, "MOVETO") && tokenIs(1, "AZ"))    handleMoveToAz();
-    else if (tokenIs(0, "MOVETO") && tokenIs(1, "ALT"))   handleMoveToAlt();
-    else if (tokenIs(0, "MOVETO"))                        handleMoveTo();
     else if (tokenIs(0, "JOG"))                           handleJog();
     else if (tokenIs(0, "HOME") && tokenIs(1, "AZ"))       handleHomeAz();
     else if (tokenIs(0, "SEEK"))                          handleSeek();

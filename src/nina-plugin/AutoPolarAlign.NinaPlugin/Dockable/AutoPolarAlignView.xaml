@@ -175,122 +175,82 @@
                     </StackPanel>
                     <TextBlock Text="{Binding ConnectionStatus}" FontSize="11" Foreground="#AAAAAA" Margin="0,3,0,0"/>
 
-                    <!-- ── Motor Jog  +  Positions side by side ── -->
-                    <TextBlock Text="Motor Jog" Style="{StaticResource H}"/>
-                    <TextBlock Text="{Binding JogLegend}" Foreground="#666666" FontSize="10" Margin="0,0,0,4"/>
+                    <!-- ── Motor Controls ── -->
+                    <TextBlock Text="Motor Controls" Style="{StaticResource H}"/>
+
+                    <!-- Steps field -->
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                        <TextBlock Text="Steps:" Style="{StaticResource Lbl}" Margin="0,0,6,0"/>
+                        <TextBox Width="80" Text="{Binding MoveSteps, UpdateSourceTrigger=PropertyChanged}" FontSize="11"/>
+                    </StackPanel>
+
+                    <!-- Jog grid -->
                     <Grid>
                         <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto"/>  <!-- jog section -->
-                            <ColumnDefinition Width="10"/>
-                            <ColumnDefinition Width="Auto"/> <!-- positions section (compact) -->
+                            <ColumnDefinition Width="68"/>
+                            <ColumnDefinition Width="32"/>
+                            <ColumnDefinition Width="6"/>
+                            <ColumnDefinition Width="32"/>
                         </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="20"/>
+                            <RowDefinition Height="28"/>
+                            <RowDefinition Height="28"/>
+                            <RowDefinition Height="28"/>
+                        </Grid.RowDefinitions>
 
-                        <!-- Jog buttons — step count from Move Commands Steps field -->
-                        <Grid Grid.Column="0">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="68"/>  <!-- label + touch dot -->
-                                <ColumnDefinition Width="32"/>  <!-- < -->
-                                <ColumnDefinition Width="6"/>
-                                <ColumnDefinition Width="32"/>  <!-- > -->
-                            </Grid.ColumnDefinitions>
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="20"/>
-                                <RowDefinition Height="28"/>
-                                <RowDefinition Height="28"/>
-                                <RowDefinition Height="28"/>
-                            </Grid.RowDefinitions>
+                        <TextBlock Grid.Row="0" Grid.Column="1" Text="&lt;" Style="{StaticResource Lbl}" HorizontalAlignment="Center" FontSize="10"/>
+                        <TextBlock Grid.Row="0" Grid.Column="3" Text="&gt;" Style="{StaticResource Lbl}" HorizontalAlignment="Center" FontSize="10"/>
 
-                            <TextBlock Grid.Row="0" Grid.Column="1" Text="&lt;" Style="{StaticResource Lbl}" HorizontalAlignment="Center" FontSize="10"/>
-                            <TextBlock Grid.Row="0" Grid.Column="3" Text="&gt;" Style="{StaticResource Lbl}" HorizontalAlignment="Center" FontSize="10"/>
+                        <!-- X (AZ-L) row -->
+                        <StackPanel Grid.Row="1" Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="X (AZ-L)" Style="{StaticResource Lbl}" FontSize="10"/>
+                            <Border Width="9" Height="9" CornerRadius="5" Margin="4,0,0,0" VerticalAlignment="Center"
+                                    ToolTip="AZ-Left contact (L)">
+                                <Border.Style>
+                                    <Style TargetType="Border">
+                                        <Setter Property="Background" Value="#444444"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding TouchL}" Value="True">
+                                                <Setter Property="Background" Value="#44EE77"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Border.Style>
+                            </Border>
+                        </StackPanel>
+                        <Button Grid.Row="1" Grid.Column="1" Content="&lt;" Style="{StaticResource Jog}" Command="{Binding JogX_Rev}"/>
+                        <Button Grid.Row="1" Grid.Column="3" Content="&gt;" Style="{StaticResource Jog}" Command="{Binding JogX_Fwd}"/>
 
-                            <!-- X (AZ-L) row -->
-                            <StackPanel Grid.Row="1" Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                                <TextBlock Text="X (AZ-L)" Style="{StaticResource Lbl}" FontSize="10"/>
-                                <Border Width="9" Height="9" CornerRadius="5" Margin="4,0,0,0" VerticalAlignment="Center"
-                                        ToolTip="AZ-Left contact (L)">
-                                    <Border.Style>
-                                        <Style TargetType="Border">
-                                            <Setter Property="Background" Value="#444444"/>
-                                            <Style.Triggers>
-                                                <DataTrigger Binding="{Binding TouchL}" Value="True">
-                                                    <Setter Property="Background" Value="#44EE77"/>
-                                                </DataTrigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </Border.Style>
-                                </Border>
-                            </StackPanel>
-                            <Button Grid.Row="1" Grid.Column="1" Content="&lt;" Style="{StaticResource Jog}" Command="{Binding JogX_Rev}"/>
-                            <Button Grid.Row="1" Grid.Column="3" Content="&gt;" Style="{StaticResource Jog}" Command="{Binding JogX_Fwd}"/>
+                        <!-- Y (AZ-R) row -->
+                        <StackPanel Grid.Row="2" Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="Y (AZ-R)" Style="{StaticResource Lbl}" FontSize="10"/>
+                            <Border Width="9" Height="9" CornerRadius="5" Margin="4,0,0,0" VerticalAlignment="Center"
+                                    ToolTip="AZ-Right contact (R)">
+                                <Border.Style>
+                                    <Style TargetType="Border">
+                                        <Setter Property="Background" Value="#444444"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding TouchR}" Value="True">
+                                                <Setter Property="Background" Value="#44EE77"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Border.Style>
+                            </Border>
+                        </StackPanel>
+                        <Button Grid.Row="2" Grid.Column="1" Content="&lt;" Style="{StaticResource Jog}" Command="{Binding JogY_Rev}"/>
+                        <Button Grid.Row="2" Grid.Column="3" Content="&gt;" Style="{StaticResource Jog}" Command="{Binding JogY_Fwd}"/>
 
-                            <!-- Y (AZ-R) row -->
-                            <StackPanel Grid.Row="2" Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                                <TextBlock Text="Y (AZ-R)" Style="{StaticResource Lbl}" FontSize="10"/>
-                                <Border Width="9" Height="9" CornerRadius="5" Margin="4,0,0,0" VerticalAlignment="Center"
-                                        ToolTip="AZ-Right contact (R)">
-                                    <Border.Style>
-                                        <Style TargetType="Border">
-                                            <Setter Property="Background" Value="#444444"/>
-                                            <Style.Triggers>
-                                                <DataTrigger Binding="{Binding TouchR}" Value="True">
-                                                    <Setter Property="Background" Value="#44EE77"/>
-                                                </DataTrigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </Border.Style>
-                                </Border>
-                            </StackPanel>
-                            <Button Grid.Row="2" Grid.Column="1" Content="&lt;" Style="{StaticResource Jog}" Command="{Binding JogY_Rev}"/>
-                            <Button Grid.Row="2" Grid.Column="3" Content="&gt;" Style="{StaticResource Jog}" Command="{Binding JogY_Fwd}"/>
-
-                            <!-- Z (ALT) row -->
-                            <TextBlock Grid.Row="3" Grid.Column="0" Text="Z (ALT)" Style="{StaticResource Lbl}" FontSize="10" VerticalAlignment="Center"/>
-                            <Button Grid.Row="3" Grid.Column="1" Content="&lt;" Style="{StaticResource Jog}" Command="{Binding JogZ_Rev}"/>
-                            <Button Grid.Row="3" Grid.Column="3" Content="&gt;" Style="{StaticResource Jog}" Command="{Binding JogZ_Fwd}"/>
-                        </Grid>
-
-                        <!-- Positions (fixed widths so it stays compact) -->
-                        <Grid Grid.Column="2">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="70"/>  <!-- current pos -->
-                                <ColumnDefinition Width="62"/>  <!-- move-to input -->
-                                <ColumnDefinition Width="30"/>  <!-- Go button -->
-                            </Grid.ColumnDefinitions>
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="20"/>
-                                <RowDefinition Height="28"/>
-                                <RowDefinition Height="28"/>
-                                <RowDefinition Height="28"/>
-                                <RowDefinition Height="26"/>
-                            </Grid.RowDefinitions>
-
-                            <TextBlock Grid.Row="0" Grid.Column="0" Text="Pos" Style="{StaticResource Lbl}" HorizontalAlignment="Center" FontSize="10"/>
-                            <TextBlock Grid.Row="0" Grid.Column="1" Text="Go to" Style="{StaticResource Lbl}" HorizontalAlignment="Center" FontSize="10"/>
-
-                            <TextBlock Grid.Row="1" Grid.Column="0" Text="{Binding PositionX}" FontFamily="Consolas" FontSize="11" VerticalAlignment="Center" HorizontalAlignment="Center"/>
-                            <TextBox   Grid.Row="1" Grid.Column="1" Text="{Binding TargetX, UpdateSourceTrigger=PropertyChanged}" FontSize="11" Margin="2,2"/>
-                            <Button    Grid.Row="1" Grid.Column="2" Content="Go" FontSize="10" Margin="2,2" Command="{Binding MoveToXCommand}"/>
-
-                            <TextBlock Grid.Row="2" Grid.Column="0" Text="{Binding PositionY}" FontFamily="Consolas" FontSize="11" VerticalAlignment="Center" HorizontalAlignment="Center"/>
-                            <TextBox   Grid.Row="2" Grid.Column="1" Text="{Binding TargetY, UpdateSourceTrigger=PropertyChanged}" FontSize="11" Margin="2,2"/>
-                            <Button    Grid.Row="2" Grid.Column="2" Content="Go" FontSize="10" Margin="2,2" Command="{Binding MoveToYCommand}"/>
-
-                            <TextBlock Grid.Row="3" Grid.Column="0" Text="{Binding PositionZ}" FontFamily="Consolas" FontSize="11" VerticalAlignment="Center" HorizontalAlignment="Center"/>
-                            <TextBox   Grid.Row="3" Grid.Column="1" Text="{Binding TargetZ, UpdateSourceTrigger=PropertyChanged}" FontSize="11" Margin="2,2"/>
-                            <Button    Grid.Row="3" Grid.Column="2" Content="Go" FontSize="10" Margin="2,2" Command="{Binding MoveToZCommand}"/>
-
-                            <Button Grid.Row="4" Grid.Column="0" Grid.ColumnSpan="3"
-                                    Content="↻ Refresh" FontSize="10" Margin="2,2"
-                                    Command="{Binding RefreshPositionsCommand}"/>
-                        </Grid>
+                        <!-- Z (ALT) row -->
+                        <TextBlock Grid.Row="3" Grid.Column="0" Text="Z (ALT)" Style="{StaticResource Lbl}" FontSize="10" VerticalAlignment="Center"/>
+                        <Button Grid.Row="3" Grid.Column="1" Content="&lt;" Style="{StaticResource Jog}" Command="{Binding JogZ_Rev}"/>
+                        <Button Grid.Row="3" Grid.Column="3" Content="&gt;" Style="{StaticResource Jog}" Command="{Binding JogZ_Fwd}"/>
                     </Grid>
 
-                    <!-- ── Move Commands ── -->
-                    <TextBlock Text="Move Commands" Style="{StaticResource H}"/>
-                    <StackPanel Orientation="Horizontal">
-                        <TextBlock Text="Steps:" Style="{StaticResource Lbl}" Margin="0,0,4,0"/>
-                        <TextBox Width="62" Text="{Binding MoveSteps, UpdateSourceTrigger=PropertyChanged}" FontSize="11"/>
-                        <Button Content="AZ L"   Width="50" Margin="8,0,3,0" Command="{Binding MoveAzLCommand}"
+                    <!-- Move buttons -->
+                    <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                        <Button Content="AZ L"   Width="50" Margin="0,0,3,0" Command="{Binding MoveAzLCommand}"
                                 ToolTip="MOVE AZ L — approach to rod + push left (Y motor pushes)"/>
                         <Button Content="AZ R"   Width="50" Margin="0,0,3,0" Command="{Binding MoveAzRCommand}"
                                 ToolTip="MOVE AZ R — approach to rod + push right (X motor pushes)"/>
@@ -301,6 +261,28 @@
                         <Button Content="Home AZ" Width="58" Command="{Binding HomeAzCommand}"
                                 ToolTip="HOME AZ — drive both screws to rod contact simultaneously"/>
                     </StackPanel>
+
+                    <!-- Logical positions + Refresh -->
+                    <Grid Margin="0,6,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="60"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="22"/>
+                            <RowDefinition Height="22"/>
+                            <RowDefinition Height="26"/>
+                        </Grid.RowDefinitions>
+                        <TextBlock Grid.Row="0" Grid.Column="0" Text="AZ pos:" Style="{StaticResource Lbl}"/>
+                        <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding PositionAz}"
+                                   FontFamily="Consolas" FontSize="11" VerticalAlignment="Center"/>
+                        <TextBlock Grid.Row="1" Grid.Column="0" Text="ALT pos:" Style="{StaticResource Lbl}"/>
+                        <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding PositionAlt}"
+                                   FontFamily="Consolas" FontSize="11" VerticalAlignment="Center"/>
+                        <Button Grid.Row="2" Grid.Column="0" Grid.ColumnSpan="2"
+                                Content="↻ Refresh" HorizontalAlignment="Left" FontSize="10" Margin="0,2"
+                                Command="{Binding RefreshPositionsCommand}"/>
+                    </Grid>
 
                     <!-- ── TPAA / API ── -->
                     <TextBlock Text="Advanced API" Style="{StaticResource H}"/>

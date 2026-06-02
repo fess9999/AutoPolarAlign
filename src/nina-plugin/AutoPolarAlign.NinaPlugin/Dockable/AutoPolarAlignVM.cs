@@ -89,10 +89,7 @@ public sealed class AutoPolarAlignVM : DockableVM
 
     // ── Motor positions ───────────────────────────────────────────────────────
 
-    private long _posX, _posY, _posZ, _posAz, _posAlt;
-    public long PositionX   { get => _posX;   set { _posX   = value; RaisePropertyChanged(); } }
-    public long PositionY   { get => _posY;   set { _posY   = value; RaisePropertyChanged(); } }
-    public long PositionZ   { get => _posZ;   set { _posZ   = value; RaisePropertyChanged(); } }
+    private long _posAz, _posAlt;
     public long PositionAz  { get => _posAz;  set { _posAz  = value; RaisePropertyChanged(); } }
     public long PositionAlt { get => _posAlt; set { _posAlt = value; RaisePropertyChanged(); } }
 
@@ -101,11 +98,6 @@ public sealed class AutoPolarAlignVM : DockableVM
     private bool _touchL, _touchR;
     public bool TouchL { get => _touchL; set { _touchL = value; RaisePropertyChanged(); } }
     public bool TouchR { get => _touchR; set { _touchR = value; RaisePropertyChanged(); } }
-
-    private string _targetX = "0", _targetY = "0", _targetZ = "0";
-    public string TargetX { get => _targetX; set { _targetX = value; RaisePropertyChanged(); } }
-    public string TargetY { get => _targetY; set { _targetY = value; RaisePropertyChanged(); } }
-    public string TargetZ { get => _targetZ; set { _targetZ = value; RaisePropertyChanged(); } }
 
     private string _moveSteps = "1000";
     public string MoveSteps { get => _moveSteps; set { _moveSteps = value; RaisePropertyChanged(); } }
@@ -117,12 +109,6 @@ public sealed class AutoPolarAlignVM : DockableVM
 
     // ── Commands ──────────────────────────────────────────────────────────────
 
-    // Single string avoids MultiBinding (caused startup hang when dock restored before plugin init)
-    public string JogLegend =>
-        $">>> = {(long)(Settings.ProbeSteps)}   " +
-        $">> = {(long)(Settings.ProbeSteps * 0.5)}   " +
-        $"> = {(long)(Settings.ProbeSteps * 0.1)} steps";
-
     public ICommand ConnectCommand            { get; }
     public ICommand DisconnectCommand         { get; }
     public ICommand StartCommand              { get; }
@@ -132,9 +118,6 @@ public sealed class AutoPolarAlignVM : DockableVM
     public ICommand CopyLogCommand            { get; }
     public ICommand RefreshPortsCommand       { get; }
     public ICommand RefreshPositionsCommand   { get; }
-    public ICommand MoveToXCommand            { get; }
-    public ICommand MoveToYCommand            { get; }
-    public ICommand MoveToZCommand            { get; }
     public ICommand ApplyFirmwareCommand      { get; }
     public ICommand ReadFirmwareCommand       { get; }
     public ICommand SaveSettingsCommand       { get; }
@@ -173,9 +156,6 @@ public sealed class AutoPolarAlignVM : DockableVM
         StopCommand             = new RelayCommand(StopLoop,              () => IsRunning);
         RefreshPortsCommand     = new RelayCommand(RefreshPorts);
         RefreshPositionsCommand = new AsyncRelayCommand(RefreshPositionsAsync, () => IsConnected && !IsMoving);
-        MoveToXCommand          = new AsyncRelayCommand(() => MoveToAsync("X", TargetX), () => IsConnected && !IsMoving);
-        MoveToYCommand          = new AsyncRelayCommand(() => MoveToAsync("Y", TargetY), () => IsConnected && !IsMoving);
-        MoveToZCommand          = new AsyncRelayCommand(() => MoveToAsync("Z", TargetZ), () => IsConnected && !IsMoving);
         ApplyFirmwareCommand    = new AsyncRelayCommand(ApplyFirmwareAsync,  () => IsConnected && !IsMoving);
         ReadFirmwareCommand     = new AsyncRelayCommand(ReadFirmwareAsync,   () => IsConnected && !IsMoving);
         SaveSettingsCommand     = new RelayCommand(Settings.Save);
@@ -195,7 +175,7 @@ public sealed class AutoPolarAlignVM : DockableVM
         JogZ_Rev = new AsyncRelayCommand(() => JogAsync("Z", -1), canJog);
 
         // ── Wire serial log to UI ──
-        _serial.Logged               += OnSerialLogged;
+        _serial.Logged += OnSerialLogged;
         _serial.TouchDetected        += OnTouchDetected;
         _serial.TouchReleased        += OnTouchReleased;
         _serial.UnexpectedDisconnect += OnUnexpectedDisconnect;
@@ -310,8 +290,6 @@ public sealed class AutoPolarAlignVM : DockableVM
 
     private void OnSettingsChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(PluginSettings.ProbeSteps))
-            RaisePropertyChanged(nameof(JogLegend));
         if (e.PropertyName != nameof(PluginSettings.ComPort)) return;
         // Port changed — disconnect; user must reconnect manually.
         _serial.Disconnect();
@@ -414,20 +392,6 @@ public sealed class AutoPolarAlignVM : DockableVM
         finally { IsMoving = false; }
     }
 
-    private async Task MoveToAsync(string axis, string targetStr)
-    {
-        if (!IsConnected || IsMoving) return;
-        if (!long.TryParse(targetStr, out long pos)) return;
-        IsMoving = true;
-        try
-        {
-            await _serial.MoveAsync($"MOVETO {axis} {pos}", CancellationToken.None);
-            await RefreshPositionsAsync();
-        }
-        catch (Exception ex) { AppendLog($"! Move error: {ex.Message}"); }
-        finally { IsMoving = false; }
-    }
-
     private async Task RefreshPositionsAsync()
     {
         if (!IsConnected) return;
@@ -516,9 +480,6 @@ public sealed class AutoPolarAlignVM : DockableVM
             if (kv.Length < 2) continue;
             switch (kv[0].Trim())
             {
-                case "X":   if (long.TryParse(kv[1], out long x))   PositionX   = x;   break;
-                case "Y":   if (long.TryParse(kv[1], out long y))   PositionY   = y;   break;
-                case "Z":   if (long.TryParse(kv[1], out long z))   PositionZ   = z;   break;
                 case "AZ":  if (long.TryParse(kv[1], out long az))  PositionAz  = az;  break;
                 case "ALT": if (long.TryParse(kv[1], out long alt)) PositionAlt = alt; break;
             }
