@@ -3,20 +3,18 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
-             mc:Ignorable="d" d:DesignHeight="80" d:DesignWidth="400">
+             mc:Ignorable="d" d:DesignHeight="40" d:DesignWidth="500">
 
     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
 
-        <TextBlock Text="Tolerance:" VerticalAlignment="Center" Margin="0,0,6,0"/>
-        <TextBox Width="55"
-                 Text="{Binding ToleranceArcsec, StringFormat={}{0:F0}, UpdateSourceTrigger=LostFocus}"
-                 VerticalContentAlignment="Center"/>
-        <TextBlock Text="arcsec" VerticalAlignment="Center" Margin="4,0,16,0"/>
-
-        <TextBlock Text="Max iterations:" VerticalAlignment="Center" Margin="0,0,6,0"/>
-        <TextBox Width="45"
-                 Text="{Binding MaxIterations, UpdateSourceTrigger=LostFocus}"
-                 VerticalContentAlignment="Center"/>
+        <TextBlock Text="Preset:" VerticalAlignment="Center" Margin="0,0,6,0"/>
+        <ComboBox Width="180"
+                  ItemsSource="{Binding AvailablePresets}"
+                  SelectedItem="{Binding PresetName, Mode=TwoWay}"
+                  VerticalContentAlignment="Center"
+                  ToolTip="Preset to load before running alignment. (Default) = use current plugin settings."/>
+        <TextBlock Text="(Default) = current settings" VerticalAlignment="Center"
+                   Foreground="#777777" FontSize="10" Margin="8,0,0,0"/>
 
     </StackPanel>
 </UserControl>

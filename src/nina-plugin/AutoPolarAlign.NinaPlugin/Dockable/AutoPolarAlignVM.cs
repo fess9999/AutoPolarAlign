@@ -180,6 +180,29 @@ public sealed class AutoPolarAlignVM : DockableVM
     private string _moveSteps = "1000";
     public string MoveSteps { get => _moveSteps; set { _moveSteps = value; RaisePropertyChanged(); } }
 
+    // ── Preset management ─────────────────────────────────────────────────────
+    // "(Default)" is the sentinel name for the implicit settings.json baseline —
+    // always shown first in the dropdown, cannot be saved/deleted as a file.
+
+    public const string DefaultPresetName = "(Default)";
+
+    public ObservableCollection<string> Presets { get; } = new();
+
+    private string? _selectedPreset = DefaultPresetName;
+    public string? SelectedPreset
+    {
+        get => _selectedPreset;
+        set
+        {
+            _selectedPreset = value;
+            RaisePropertyChanged();
+            PresetName = (value != null && value != DefaultPresetName) ? value : "";
+        }
+    }
+
+    private string _presetName = "";
+    public string PresetName { get => _presetName; set { _presetName = value; RaisePropertyChanged(); } }
+
     // ── Collections ───────────────────────────────────────────────────────────
 
     public ObservableCollection<string> Log           { get; } = new();
@@ -199,6 +222,10 @@ public sealed class AutoPolarAlignVM : DockableVM
     public ICommand RefreshPositionsCommand   { get; }
     public ICommand PresetEastCommand         { get; }
     public ICommand PresetWestCommand         { get; }
+    public ICommand SavePresetCommand         { get; }
+    public ICommand LoadPresetCommand         { get; }
+    public ICommand DeletePresetCommand       { get; }
+    public ICommand RefreshPresetsCommand     { get; }
     public ICommand ApplyFirmwareCommand      { get; }
     public ICommand ReadFirmwareCommand       { get; }
     public ICommand SaveSettingsCommand       { get; }
@@ -248,6 +275,13 @@ public sealed class AutoPolarAlignVM : DockableVM
         HomeAzCommand           = new AsyncRelayCommand(HomeAzManualAsync,               () => IsConnected && !IsMoving);
         PresetEastCommand       = new RelayCommand(() => { Settings.TpaaAzimuthDeg = 45;  Settings.TpaaAltitudeDeg = 65; });
         PresetWestCommand       = new RelayCommand(() => { Settings.TpaaAzimuthDeg = 315; Settings.TpaaAltitudeDeg = 65; });
+        SavePresetCommand       = new RelayCommand(SavePreset,
+            () => !string.IsNullOrWhiteSpace(PresetName) && PresetName.Trim() != DefaultPresetName);
+        LoadPresetCommand       = new RelayCommand(LoadPreset,
+            () => SelectedPreset != null && SelectedPreset != DefaultPresetName);
+        DeletePresetCommand     = new RelayCommand(DeletePreset,
+            () => SelectedPreset != null && SelectedPreset != DefaultPresetName);
+        RefreshPresetsCommand   = new RelayCommand(RefreshPresets);
 
         // All jog commands share the IsMoving gate — prevents ERROR:BUSY from concurrent moves
         Func<bool> canJog = () => IsConnected && !IsMoving;
@@ -257,6 +291,8 @@ public sealed class AutoPolarAlignVM : DockableVM
         JogY_Rev = new AsyncRelayCommand(() => JogAsync("Y", -1), canJog);
         JogZ_Fwd = new AsyncRelayCommand(() => JogAsync("Z", +1), canJog);
         JogZ_Rev = new AsyncRelayCommand(() => JogAsync("Z", -1), canJog);
+
+        RefreshPresets();
 
         // ── Wire serial log to UI ──
         _serial.Logged += OnSerialLogged;
@@ -699,5 +735,45 @@ public sealed class AutoPolarAlignVM : DockableVM
             _                            => "Stopped."
         };
         AppendLog(StatusText);
+    }
+
+    // ── Preset management ─────────────────────────────────────────────────────
+
+    private void RefreshPresets()
+    {
+        var prev = SelectedPreset;
+        Presets.Clear();
+        Presets.Add(DefaultPresetName);
+        foreach (var n in PresetManager.GetNames()) Presets.Add(n);
+        SelectedPreset = (prev != null && Presets.Contains(prev)) ? prev : DefaultPresetName;
+    }
+
+    private void SavePreset()
+    {
+        var name = PresetName.Trim();
+        if (string.IsNullOrEmpty(name) || name == DefaultPresetName) return;
+        PresetManager.Save(AlignPreset.From(name, Settings));
+        AppendLog($"Preset '{name}' saved.");
+        RefreshPresets();
+        SelectedPreset = name;
+    }
+
+    private void LoadPreset()
+    {
+        if (SelectedPreset is null or DefaultPresetName) return;
+        var preset = PresetManager.Load(SelectedPreset);
+        if (preset is null) { AppendLog($"Preset '{SelectedPreset}' not found on disk."); return; }
+        preset.ApplyTo(Settings);
+        Settings.Save();
+        AppendLog($"Preset '{SelectedPreset}' loaded.");
+    }
+
+    private void DeletePreset()
+    {
+        if (SelectedPreset is null or DefaultPresetName) return;
+        var name = SelectedPreset;
+        PresetManager.Delete(name);
+        AppendLog($"Preset '{name}' deleted.");
+        RefreshPresets();
     }
 }

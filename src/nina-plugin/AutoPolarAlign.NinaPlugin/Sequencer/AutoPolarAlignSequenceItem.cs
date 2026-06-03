@@ -1,6 +1,6 @@
 using System.ComponentModel.Composition;
-using System.Runtime.CompilerServices;
 using AutoPolarAlign.NinaPlugin.Alignment;
+using AutoPolarAlign.NinaPlugin.Dockable;
 using AutoPolarAlign.NinaPlugin.Hardware;
 using AutoPolarAlign.NinaPlugin.Settings;
 using AutoPolarAlign.NinaPlugin.Tppa;
@@ -16,28 +16,25 @@ namespace AutoPolarAlign.NinaPlugin.Sequencer;
 [ExportMetadata("Category",    "Telescope")]
 public sealed class AutoPolarAlignSequenceItem : SequenceItem
 {
-    private readonly PluginSettings _defaults = PluginSettings.Load();
+    // ── Preset selection ──────────────────────────────────────────────────────
+    // Empty / "(Default)" → run with current settings.json as-is.
+    // Any other value → load that preset from disk before running.
 
-    // ── Per-step overrides (shown in sequence editor) ─────────────────────────
-    private double _toleranceArcsec;
-    public double ToleranceArcsec
+    private string _presetName = "";
+    public string PresetName
     {
-        get => _toleranceArcsec;
-        set { _toleranceArcsec = value; RaisePropertyChanged(); }
+        get => _presetName;
+        set { _presetName = value; RaisePropertyChanged(); }
     }
 
-    private int _maxIterations;
-    public int MaxIterations
-    {
-        get => _maxIterations;
-        set { _maxIterations = value; RaisePropertyChanged(); }
-    }
+    // Drives the preset ComboBox in the view — read fresh from disk each time.
+    public IReadOnlyList<string> AvailablePresets =>
+    [
+        AutoPolarAlignVM.DefaultPresetName,
+        .. PresetManager.GetNames(),
+    ];
 
-    public AutoPolarAlignSequenceItem()
-    {
-        _toleranceArcsec = _defaults.ToleranceArcsec;
-        _maxIterations   = _defaults.MaxIterations;
-    }
+    public AutoPolarAlignSequenceItem() { }
 
     // ── Execution ─────────────────────────────────────────────────────────────
     public override async Task Execute(IProgress<ApplicationStatus> progress, CancellationToken token)
@@ -46,10 +43,19 @@ public sealed class AutoPolarAlignSequenceItem : SequenceItem
             ?? throw new InvalidOperationException(
                 "AutoPolarAlign: Arduino not connected. Open the Auto Polar Align panel and connect first.");
 
-        // Build a settings overlay that respects per-step overrides.
         var settings = PluginSettings.Load();
-        settings.ToleranceArcsec = ToleranceArcsec;
-        settings.MaxIterations   = MaxIterations;
+
+        var effectivePreset = string.IsNullOrWhiteSpace(PresetName) || PresetName == AutoPolarAlignVM.DefaultPresetName
+            ? null
+            : PresetName;
+
+        if (effectivePreset != null)
+        {
+            progress.Report(new ApplicationStatus { Status = $"Loading preset '{effectivePreset}'…" });
+            var preset = PresetManager.Load(effectivePreset);
+            if (preset != null)
+                preset.ApplyTo(settings);
+        }
 
         await using var tppa = new TppaWsClient(settings);
         await tppa.ConnectAsync(token);
@@ -69,11 +75,9 @@ public sealed class AutoPolarAlignSequenceItem : SequenceItem
         await loop.RunAsync(token);
     }
 
-    // ── Clone (sequencer requires this) ───────────────────────────────────────
+    // ── Clone ─────────────────────────────────────────────────────────────────
     public override object Clone() => new AutoPolarAlignSequenceItem
     {
-        ToleranceArcsec = ToleranceArcsec,
-        MaxIterations   = MaxIterations
+        PresetName = PresetName,
     };
-
 }

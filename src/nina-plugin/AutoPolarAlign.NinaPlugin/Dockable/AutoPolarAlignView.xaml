@@ -497,6 +497,46 @@
             <ScrollViewer VerticalScrollBarVisibility="Auto">
                 <StackPanel Margin="8">
 
+                    <!-- ── Presets ── -->
+                    <TextBlock Text="Presets" Style="{StaticResource H}"/>
+                    <TextBlock Text="Named snapshots of all alignment settings. (Default) = current settings.json."
+                               Foreground="#666666" FontSize="10" Margin="0,0,0,6" TextWrapping="Wrap"/>
+                    <!-- Select + Load / Delete / Refresh -->
+                    <Grid Margin="0,0,0,4">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <ComboBox Grid.Column="0" Margin="0,0,4,0"
+                                  ItemsSource="{Binding Presets}"
+                                  SelectedItem="{Binding SelectedPreset}"/>
+                        <Button Grid.Column="1" Content="Load"   Width="46" Margin="0,0,3,0"
+                                Command="{Binding LoadPresetCommand}"
+                                ToolTip="Apply selected preset to all settings"/>
+                        <Button Grid.Column="2" Content="Delete" Width="46" Margin="0,0,3,0"
+                                Command="{Binding DeletePresetCommand}"
+                                ToolTip="Delete selected preset file"/>
+                        <Button Grid.Column="3" Content="↻"     Width="26"
+                                Command="{Binding RefreshPresetsCommand}"
+                                ToolTip="Rescan presets folder"/>
+                    </Grid>
+                    <!-- Name + Save -->
+                    <Grid Margin="0,0,0,4">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBox Grid.Column="0" Margin="0,0,4,0"
+                                 Text="{Binding PresetName, UpdateSourceTrigger=PropertyChanged}"
+                                 FontSize="11" FontFamily="Consolas"
+                                 ToolTip="Name for the preset to save"/>
+                        <Button Grid.Column="1" Content="Save" Width="46"
+                                Command="{Binding SavePresetCommand}"
+                                ToolTip="Save all current settings as a named preset"/>
+                    </Grid>
+
                     <!-- ── Connection ── -->
                     <TextBlock Text="Connection" Style="{StaticResource H}"/>
                     <TextBlock Text="Select port and click Connect."

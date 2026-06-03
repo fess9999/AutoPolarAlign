@@ -1,0 +1,77 @@
+using System.Text.Json;
+
+namespace AutoPolarAlign.NinaPlugin.Settings;
+
+public class AlignPreset
+{
+    private static readonly JsonSerializerOptions JsonOpts = new() { WriteIndented = true };
+
+    public string Name { get; set; } = "";
+
+    // ── Alignment loop ────────────────────────────────────────────────────────
+    public double ToleranceArcsec            { get; set; } = 60;
+    public int    MaxIterations              { get; set; } = 10;
+    public int    ProbeSteps                 { get; set; } = 5000;
+    public double ThresholdArcmin            { get; set; } = 0.167;
+    public double ConvergenceN               { get; set; } = 12;
+    public int    MaxCorrectionsPerIteration { get; set; } = 5;
+    public int    MaxProbeRetries            { get; set; } = 3;
+
+    // ── TPAA imaging ──────────────────────────────────────────────────────────
+    public double ExposureSeconds   { get; set; } = 3;
+    public int    Gain              { get; set; } = 100;
+    public int    Binning           { get; set; } = 1;
+    public int    TpaaAzimuthDeg    { get; set; } = 300;
+    public int    TpaaAltitudeDeg   { get; set; } = 45;
+    public int    TpaaTimeoutSeconds { get; set; } = 120;
+
+    // ── Learned coefficients (preserve per-site learning) ────────────────────
+    public double? LearnedCoeffAz  { get; set; }
+    public double? LearnedCoeffAlt { get; set; }
+
+    public static AlignPreset From(string name, PluginSettings s) => new()
+    {
+        Name                      = name,
+        ToleranceArcsec           = s.ToleranceArcsec,
+        MaxIterations             = s.MaxIterations,
+        ProbeSteps                = s.ProbeSteps,
+        ThresholdArcmin           = s.ThresholdArcmin,
+        ConvergenceN              = s.ConvergenceN,
+        MaxCorrectionsPerIteration = s.MaxCorrectionsPerIteration,
+        MaxProbeRetries           = s.MaxProbeRetries,
+        ExposureSeconds           = s.ExposureSeconds,
+        Gain                      = s.Gain,
+        Binning                   = s.Binning,
+        TpaaAzimuthDeg            = s.TpaaAzimuthDeg,
+        TpaaAltitudeDeg           = s.TpaaAltitudeDeg,
+        TpaaTimeoutSeconds        = s.TpaaTimeoutSeconds,
+        LearnedCoeffAz            = s.LearnedCoeffAz,
+        LearnedCoeffAlt           = s.LearnedCoeffAlt,
+    };
+
+    public void ApplyTo(PluginSettings s)
+    {
+        s.ToleranceArcsec           = ToleranceArcsec;
+        s.MaxIterations             = MaxIterations;
+        s.ProbeSteps                = ProbeSteps;
+        s.ThresholdArcmin           = ThresholdArcmin;
+        s.ConvergenceN              = ConvergenceN;
+        s.MaxCorrectionsPerIteration = MaxCorrectionsPerIteration;
+        s.MaxProbeRetries           = MaxProbeRetries;
+        s.ExposureSeconds           = ExposureSeconds;
+        s.Gain                      = Gain;
+        s.Binning                   = Binning;
+        s.TpaaAzimuthDeg            = TpaaAzimuthDeg;
+        s.TpaaAltitudeDeg           = TpaaAltitudeDeg;
+        s.TpaaTimeoutSeconds        = TpaaTimeoutSeconds;
+        s.LearnedCoeffAz            = LearnedCoeffAz;
+        s.LearnedCoeffAlt           = LearnedCoeffAlt;
+    }
+
+    public string ToJson() => JsonSerializer.Serialize(this, JsonOpts);
+    public static AlignPreset? FromJson(string json)
+    {
+        try { return JsonSerializer.Deserialize<AlignPreset>(json); }
+        catch { return null; }
+    }
+}
