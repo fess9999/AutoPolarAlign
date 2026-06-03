@@ -88,6 +88,13 @@ public class PluginSettings : INotifyPropertyChanged
     private int    _simDelay           = 500;
     public  int    SimPlateSolveDelayMs     { get => _simDelay;                  set => Set(ref _simDelay,                  value); }
 
+    // ── Learned coefficients (persisted across sessions) ─────────────────────
+    private double? _learnedCoeffAz;
+    public double? LearnedCoeffAz  { get => _learnedCoeffAz;  set => Set(ref _learnedCoeffAz,  value); }
+
+    private double? _learnedCoeffAlt;
+    public double? LearnedCoeffAlt { get => _learnedCoeffAlt; set => Set(ref _learnedCoeffAlt, value); }
+
     // ── Persistence ───────────────────────────────────────────────────────────
     public static PluginSettings Load()
     {

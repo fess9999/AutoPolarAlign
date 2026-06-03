@@ -107,11 +107,11 @@
                             <RowDefinition Height="18"/><RowDefinition Height="18"/><RowDefinition Height="20"/>
                         </Grid.RowDefinitions>
                         <TextBlock Grid.Row="0" Grid.Column="0" Text="AZ error:"   Style="{StaticResource Lbl}"/>
-                        <TextBlock Grid.Row="0" Grid.Column="1" FontSize="12" VerticalAlignment="Center" Text="{Binding AzError,    StringFormat={}{0:F2} arcmin}"/>
+                        <TextBlock Grid.Row="0" Grid.Column="1" FontSize="12" VerticalAlignment="Center" Text="{Binding AzErrorText}"/>
                         <TextBlock Grid.Row="1" Grid.Column="0" Text="ALT error:"  Style="{StaticResource Lbl}"/>
-                        <TextBlock Grid.Row="1" Grid.Column="1" FontSize="12" VerticalAlignment="Center" Text="{Binding AltError,   StringFormat={}{0:F2} arcmin}"/>
+                        <TextBlock Grid.Row="1" Grid.Column="1" FontSize="12" VerticalAlignment="Center" Text="{Binding AltErrorText}"/>
                         <TextBlock Grid.Row="2" Grid.Column="0" Text="Total error:" Style="{StaticResource Lbl}"/>
-                        <TextBlock Grid.Row="2" Grid.Column="1" FontWeight="SemiBold" FontSize="13" VerticalAlignment="Center" Text="{Binding TotalError, StringFormat={}{0:F2} arcmin}"/>
+                        <TextBlock Grid.Row="2" Grid.Column="1" FontWeight="SemiBold" FontSize="13" VerticalAlignment="Center" Text="{Binding TotalErrorText}"/>
                     </Grid>
                 </StackPanel>
 
@@ -126,6 +126,9 @@
                         <TextBlock Grid.Row="1" Grid.Column="0" Text="ALT steps/':" Style="{StaticResource Lbl}"/>
                         <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding CoeffAltText}" Foreground="#88BBEE" FontSize="11" VerticalAlignment="Center"/>
                     </Grid>
+                    <Button Content="Reset Learning" HorizontalAlignment="Left" Margin="0,4,0,0"
+                            Command="{Binding ResetLearningCommand}"
+                            ToolTip="Clear learned AZ/ALT coefficients — next run will use probe step"/>
                 </StackPanel>
 
                 <!-- Log (collapsible) -->

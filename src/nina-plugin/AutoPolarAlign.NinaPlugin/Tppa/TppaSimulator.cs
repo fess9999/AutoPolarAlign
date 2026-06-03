@@ -98,8 +98,10 @@ public sealed class TppaSimulator : ITppaClient
             // Sign convention:
             //   positive dAz  = L move → reduces positive (L) azimuth error
             //   positive dAlt = UP move → reduces positive (UP) altitude error
-            _azError  -= dAz  / TrueStepsPerArcminAz  + Noise();
-            _altError -= dAlt / TrueStepsPerArcminAlt + Noise();
+            // Motor correction applied to true state — noise only at output so it doesn't
+            // accumulate between consecutive measurements of the same position.
+            _azError  -= dAz  / TrueStepsPerArcminAz;
+            _altError -= dAlt / TrueStepsPerArcminAlt;
 
             // Keep a tiny noise floor so magnitudes are never exactly zero.
             if (Math.Abs(_azError)  < 0.001) _azError  = 0.001 * Math.Sign(_azError  == 0 ? 1 : _azError);
@@ -108,13 +110,13 @@ public sealed class TppaSimulator : ITppaClient
             _lastAz  = az;
             _lastAlt = alt;
 
-            double signedAz  = Math.Round(_azError,  2);
-            double signedAlt = Math.Round(_altError, 2);
+            double signedAz  = Math.Round(_azError  + Noise(), 2);
+            double signedAlt = Math.Round(_altError + Noise(), 2);
 
             SetStatus(TppaStatus.Measuring);
             var p3 = new TppaProgressResponse
             {
-                Status   = $"[SIM] AZ={Math.Abs(signedAz):F2}'  ALT={Math.Abs(signedAlt):F2}'",
+                Status   = $"[SIM] AZ={Dms.Format(Math.Abs(signedAz))}  ALT={Dms.Format(Math.Abs(signedAlt))}",
                 Progress = 1.0,
             };
             ProgressReceived?.Invoke(p3);

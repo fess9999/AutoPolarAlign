@@ -48,3 +48,7 @@
 #define DEFAULT_LED_ENABLED        true
 #define DEFAULT_MAX_APPROACH_STEPS 20000L  // steps before NOTOUCHED error
 #define DEFAULT_ALT_UP_SIGN        (-1)    // -1 = CCW raises alt; verify on mount
+// Extra steps pushed into the rod after first contact during HOME AZ.
+// Ensures firm contact rather than stopping right at the touch threshold,
+// which causes the sensor to oscillate (TOUCH/RELEASE flutter) after motor release.
+#define HOME_AZ_SETTLE_STEPS       10

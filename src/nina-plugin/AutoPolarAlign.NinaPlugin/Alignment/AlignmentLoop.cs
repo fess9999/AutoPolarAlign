@@ -58,6 +58,8 @@ public sealed class AlignmentLoop
         _arduino  = arduino;
         _tppa     = tppa;
         _settings = settings;
+        _stepsPerArcminAz  = settings.LearnedCoeffAz;
+        _stepsPerArcminAlt = settings.LearnedCoeffAlt;
     }
 
     public void ResetCoefficients()
@@ -67,6 +69,9 @@ public sealed class AlignmentLoop
         _lastAltDir        = null;
         _altBacklashAccumulator = 0;
         _altBacklashSamples     = 0;
+        _settings.LearnedCoeffAz  = null;
+        _settings.LearnedCoeffAlt = null;
+        _settings.Save();
     }
 
     // ── Main loop ─────────────────────────────────────────────────────────────
@@ -219,8 +224,8 @@ public sealed class AlignmentLoop
                     }
                     StatusChanged?.Invoke(
                         $"Iteration {iteration}.{innerCount}: " +
-                        $"AZ {current.AzimuthError:F2}' ALT {current.AltitudeError:F2}' below threshold " +
-                        $"but iter-start AZ {initial.AzimuthError:F2}' ALT {initial.AltitudeError:F2}' " +
+                        $"AZ {Dms.Format(current.AzimuthError)} ALT {Dms.Format(current.AltitudeError)} below threshold " +
+                        $"but iter-start AZ {Dms.Format(initial.AzimuthError)} ALT {Dms.Format(initial.AltitudeError)} " +
                         $"> {_settings.ConvergenceN:F1}× threshold — one more pass.");
                     break;
                 }
@@ -303,6 +308,10 @@ public sealed class AlignmentLoop
                 ? c
                 : _stepsPerArcminAlt.Value * 0.6 + c * 0.4;
         }
+
+        _settings.LearnedCoeffAz  = _stepsPerArcminAz;
+        _settings.LearnedCoeffAlt = _stepsPerArcminAlt;
+        _settings.Save();
     }
 
     // ── ALT backlash detection ────────────────────────────────────────────────
@@ -332,7 +341,7 @@ public sealed class AlignmentLoop
 
         StatusChanged?.Invoke(
             $"ALT backlash sample {_altBacklashSamples}: " +
-            $"expected {expected:F3}'  actual {actual:F3}'  deficit {deficit:F3}' → {backlashSteps}st  " +
+            $"expected {Dms.Format(expected)}  actual {Dms.Format(actual)}  deficit {Dms.Format(deficit)} → {backlashSteps}st  " +
             $"(acc {_altBacklashAccumulator}st / {_altBacklashSamples} samples)");
 
         // Apply once we have at least 2 samples for stability
@@ -373,9 +382,9 @@ public sealed class AlignmentLoop
 
     private void LogMeasurement(string label, TppaResult r)
         => StatusChanged?.Invoke(
-            $"[{label}]  AZ {r.AzimuthError:F3}' {r.AzDirection}  " +
-            $"ALT {r.AltitudeError:F3}' {r.AltDirection}  " +
-            $"Total {r.TotalError:F3}'");
+            $"[{label}]  AZ {Dms.Format(r.AzimuthError)} {r.AzDirection}  " +
+            $"ALT {Dms.Format(r.AltitudeError)} {r.AltDirection}  " +
+            $"Total {Dms.Format(r.TotalError)}");
 
     // ── Post-PA homing ────────────────────────────────────────────────────────
 

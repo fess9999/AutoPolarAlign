@@ -268,17 +268,21 @@ static void motionUpdateHomeAz() {
     bool touchL = (digitalRead(PIN_TOUCH_L) == LOW);
     bool touchR = (digitalRead(PIN_TOUCH_R) == LOW);
 
-    // Latch each axis the moment its pin fires; stop motor immediately.
+    // On first contact: redirect motor to push HOME_AZ_SETTLE_STEPS more steps
+    // into the rod instead of stopping dead at the threshold.  This ensures firm
+    // contact and prevents the sensor from oscillating (TOUCH/RELEASE flutter)
+    // after the motor releases.  Both axes use az_map_x as the extend direction
+    // (same as HOME AZ approach — see handleHomeAz in serial_parser.cpp).
     if (!gHomeAz.xTouched && touchL) {
-        motorsStopAxis(AXIS_X);
+        motorsMove(AXIS_X, HOME_AZ_SETTLE_STEPS * (long)gConfig.az_map_x);
         gHomeAz.xTouched = true;
     }
     if (!gHomeAz.yTouched && touchR) {
-        motorsStopAxis(AXIS_Y);
+        motorsMove(AXIS_Y, HOME_AZ_SETTLE_STEPS * (long)gConfig.az_map_x);
         gHomeAz.yTouched = true;
     }
 
-    // Timeout: motor ran out of steps without contact.
+    // Timeout: approach steps exhausted without contact (only while not yet touched).
     if (!gHomeAz.xTouched && !motorsIsRunning(AXIS_X)) {
         Serial.println(F("ERROR:HOME:AZ:NOTOUCHED"));
         motorsStopAxis(AXIS_Y);
@@ -296,8 +300,9 @@ static void motionUpdateHomeAz() {
         return;
     }
 
-    // Success: both axes at contact.
-    if (gHomeAz.xTouched && gHomeAz.yTouched) {
+    // Success: both axes contacted and settle moves complete.
+    if (gHomeAz.xTouched && gHomeAz.yTouched
+        && !motorsIsRunning(AXIS_X) && !motorsIsRunning(AXIS_Y)) {
         Serial.print(F("DONE:HOME:AZ:X:"));
         Serial.print(motorsGetPos(AXIS_X));
         Serial.print(F(":Y:"));

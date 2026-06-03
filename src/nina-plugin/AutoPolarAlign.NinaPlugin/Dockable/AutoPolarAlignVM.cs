@@ -53,6 +53,13 @@ public sealed class AutoPolarAlignVM : DockableVM
     public double AltError   { get => _altError;   set { _altError   = value; RaisePropertyChanged(); } }
     public double TotalError { get => _totalError; set { _totalError = value; RaisePropertyChanged(); } }
 
+    private string _azErrorText  = "—";
+    private string _altErrorText = "—";
+    private string _totalErrorText = "—";
+    public string AzErrorText    { get => _azErrorText;    set { _azErrorText    = value; RaisePropertyChanged(); } }
+    public string AltErrorText   { get => _altErrorText;   set { _altErrorText   = value; RaisePropertyChanged(); } }
+    public string TotalErrorText { get => _totalErrorText; set { _totalErrorText = value; RaisePropertyChanged(); } }
+
     private string _coeffAzText  = "learning…";
     private string _coeffAltText = "learning…";
     public string CoeffAzText  { get => _coeffAzText;  set { _coeffAzText  = value; RaisePropertyChanged(); } }
@@ -114,6 +121,7 @@ public sealed class AutoPolarAlignVM : DockableVM
     public ICommand StartCommand              { get; }
     public ICommand StopCommand               { get; }
     public ICommand HomeScrewsCommand         { get; }
+    public ICommand ResetLearningCommand      { get; }
     public ICommand ClearLogCommand           { get; }
     public ICommand CopyLogCommand            { get; }
     public ICommand RefreshPortsCommand       { get; }
@@ -153,6 +161,7 @@ public sealed class AutoPolarAlignVM : DockableVM
         DisconnectCommand       = new RelayCommand(ManualDisconnect,         () => IsConnected);
         StartCommand            = new AsyncRelayCommand(StartLoopAsync,   () => IsConnected && !IsRunning);
         HomeScrewsCommand       = new AsyncRelayCommand(HomeScrewsAsync,  () => IsConnected && !IsRunning);
+        ResetLearningCommand    = new RelayCommand(ResetLearning,         () => !IsRunning);
         StopCommand             = new RelayCommand(StopLoop,              () => IsRunning);
         RefreshPortsCommand     = new RelayCommand(RefreshPorts);
         RefreshPositionsCommand = new AsyncRelayCommand(RefreshPositionsAsync, () => IsConnected && !IsMoving);
@@ -345,18 +354,17 @@ public sealed class AutoPolarAlignVM : DockableVM
         // even if it was toggled after the last connect.
         RebuildTpaaAndLoop();
 
-        _loop!.ResetCoefficients();
         _loopCts         = new CancellationTokenSource();
         IsRunning        = true;
         CurrentIteration = 0;
         Log.Clear();
-        CoeffAzText  = "learning…";
-        CoeffAltText = "learning…";
+        CoeffAzText  = Settings.LearnedCoeffAz  is null ? "learning…" : $"{Settings.LearnedCoeffAz.Value:F1} st/'";
+        CoeffAltText = Settings.LearnedCoeffAlt is null ? "learning…" : $"{Settings.LearnedCoeffAlt.Value:F1} st/'";
 
         try
         {
             await _tppa!.ConnectAsync(_loopCts.Token);
-            await _loop.RunAsync(_loopCts.Token);
+            await _loop!.RunAsync(_loopCts.Token);
         }
         catch (OperationCanceledException) { StatusText = "Stopped."; }
         catch (Exception ex)               { StatusText = $"Error: {ex.Message}"; }
@@ -374,6 +382,14 @@ public sealed class AutoPolarAlignVM : DockableVM
     {
         if (_loop is null) return;
         await _loop.HomeScrewsAsync(CancellationToken.None);
+    }
+
+    private void ResetLearning()
+    {
+        _loop?.ResetCoefficients();
+        CoeffAzText  = "learning…";
+        CoeffAltText = "learning…";
+        AppendLog("Coefficient learning reset.");
     }
 
     // ── Jog & positions ───────────────────────────────────────────────────────
@@ -571,9 +587,12 @@ public sealed class AutoPolarAlignVM : DockableVM
     private void OnIteration(IterationResult r)
     {
         CurrentIteration = r.Iteration;
-        AzError   = r.AzErrorAfter;
-        AltError  = r.AltErrorAfter;
-        TotalError = r.ErrorAfter;
+        AzError      = r.AzErrorAfter;
+        AltError     = r.AltErrorAfter;
+        TotalError   = r.ErrorAfter;
+        AzErrorText    = Dms.Format(r.AzErrorAfter);
+        AltErrorText   = Dms.Format(r.AltErrorAfter);
+        TotalErrorText = Dms.Format(r.ErrorAfter);
         CoeffAzText  = r.CoeffAz  is null ? "learning…" : $"{r.CoeffAz.Value:F1} st/'";
         CoeffAltText = r.CoeffAlt is null ? "learning…" : $"{r.CoeffAlt.Value:F1} st/'";
 
@@ -583,8 +602,8 @@ public sealed class AutoPolarAlignVM : DockableVM
             : "";
         AppendLog(
             $"  #{r.Iteration}  " +
-            $"AZ {r.AzErrorBefore:F3}'→{r.AzErrorAfter:F3}' {r.AzDirection}({r.AzSteps}st)  " +
-            $"ALT {r.AltErrorBefore:F3}'→{r.AltErrorAfter:F3}' {r.AltDirection}({r.AltSteps}st)  " +
+            $"AZ {Dms.Format(r.AzErrorBefore)}→{Dms.Format(r.AzErrorAfter)} {r.AzDirection}({r.AzSteps}st)  " +
+            $"ALT {Dms.Format(r.AltErrorBefore)}→{Dms.Format(r.AltErrorAfter)} {r.AltDirection}({r.AltSteps}st)  " +
             $"×{r.ImprovementFactor:F2}{coeffStr}");
     }
 
@@ -593,8 +612,8 @@ public sealed class AutoPolarAlignVM : DockableVM
         IsRunning  = false;
         StatusText = args.Reason switch
         {
-            LoopStopReason.Converged     => $"Converged! Final error: {args.FinalError:F2} arcmin after {args.Iterations} iterations.",
-            LoopStopReason.MaxIterations => $"Max iterations reached. Final error: {args.FinalError:F2} arcmin.",
+            LoopStopReason.Converged     => $"Converged! Final error: {Dms.Format(args.FinalError)} after {args.Iterations} iterations.",
+            LoopStopReason.MaxIterations => $"Max iterations reached. Final error: {Dms.Format(args.FinalError)}.",
             LoopStopReason.Error         => $"Error: {args.ErrorMessage}",
             _                            => "Stopped."
         };
