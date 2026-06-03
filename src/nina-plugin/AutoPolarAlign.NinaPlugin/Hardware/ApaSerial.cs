@@ -240,6 +240,19 @@ public sealed class ApaSerial : IDisposable, IApaSerial
         }
     }
 
+    /// <summary>
+    /// Synchronous emergency stop — writes STOP then RELEASE directly to the serial port,
+    /// bypassing the response queue. Safe to call from any thread.
+    /// STOP halts all motors immediately; RELEASE disables all DRV8825 drivers (ENABLE pin HIGH).
+    /// </summary>
+    public void EmergencyStop()
+    {
+        try { _port?.WriteLine("STOP");    } catch { }
+        try { _port?.WriteLine("RELEASE"); } catch { }
+        Logged?.Invoke("→ STOP (emergency)");
+        Logged?.Invoke("→ RELEASE (emergency)");
+    }
+
     private void WriteLine(string cmd)
     {
         Logged?.Invoke($"→ {cmd}");

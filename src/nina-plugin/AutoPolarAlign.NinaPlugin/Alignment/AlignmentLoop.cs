@@ -32,6 +32,11 @@ public sealed class LoopCompletedArgs
     public string?        ErrorMessage  { get; init; }
 }
 
+public readonly record struct MotorPhaseInfo(string Phase, string AzDir, string AltDir, long StepsAz, long StepsAlt)
+{
+    public static readonly MotorPhaseInfo Idle = new("Idle", "", "", 0, 0);
+}
+
 public sealed class AlignmentLoop
 {
     private readonly IApaSerial     _arduino;
@@ -52,6 +57,7 @@ public sealed class AlignmentLoop
     public event Action<IterationResult>?   IterationCompleted;
     public event Action<LoopCompletedArgs>? LoopCompleted;
     public event Action<string>?            StatusChanged;
+    public event Action<MotorPhaseInfo>?    PhaseChanged;
 
     public AlignmentLoop(IApaSerial arduino, ITppaClient tppa, PluginSettings settings)
     {
@@ -142,11 +148,21 @@ public sealed class AlignmentLoop
                         $"ALT {altDir} {altSteps}st…");
 
                     if (azSteps > 0 && altSteps > 0)
+                    {
+                        PhaseChanged?.Invoke(new("Both",    azDir, altDir, azSteps, altSteps));
                         await _arduino.MoveBothAsync(azDir, azSteps, altDir, altSteps, ct);
+                    }
                     else if (azSteps > 0)
+                    {
+                        PhaseChanged?.Invoke(new("MoveAZ",  azDir, "",     azSteps, 0));
                         await _arduino.MoveAzAsync(azDir, azSteps, ct);
+                    }
                     else
+                    {
+                        PhaseChanged?.Invoke(new("MoveALT", "",    altDir, 0,       altSteps));
                         await _arduino.MoveAltAsync(altDir, altSteps, ct);
+                    }
+                    PhaseChanged?.Invoke(MotorPhaseInfo.Idle);
                 }
                 catch (Exception ex)
                 {
@@ -324,16 +340,32 @@ public sealed class AlignmentLoop
         long altSteps, string prevAltDir, string newAltDir,
         CancellationToken ct)
     {
-        // Only act on direction reversals with a known coefficient
-        if (prevAltDir == newAltDir) return;
-        if (_stepsPerArcminAlt is null) return;
-        if (altSteps <= 0) return;
+        if (prevAltDir == newAltDir) return;  // no direction reversal — nothing to sample
 
-        double expected  = altSteps / _stepsPerArcminAlt.Value; // arcmin we expected to move
+        if (_stepsPerArcminAlt is null)
+        {
+            StatusChanged?.Invoke("ALT backlash: direction reversed but coeff not yet learned — skipping sample.");
+            return;
+        }
+        if (altSteps <= 0)
+        {
+            StatusChanged?.Invoke("ALT backlash: direction reversed but ALT was locked this step — skipping sample.");
+            return;
+        }
+
+        double expected  = altSteps / _stepsPerArcminAlt.Value;
         double actual    = Math.Abs(before.AltitudeError - current.AltitudeError);
-        double deficit   = expected - actual;                    // arcmin "lost" to backlash
+        double deficit   = expected - actual;
 
-        if (deficit < _settings.ThresholdArcmin) return;
+        StatusChanged?.Invoke(
+            $"ALT backlash check ({prevAltDir}→{newAltDir}): " +
+            $"expected {Dms.Format(expected)}  actual {Dms.Format(actual)}  deficit {Dms.Format(deficit)}");
+
+        if (deficit < _settings.ThresholdArcmin)
+        {
+            StatusChanged?.Invoke($"ALT backlash: deficit {Dms.Format(deficit)} < threshold — not significant.");
+            return;
+        }
 
         long backlashSteps = (long)(deficit * _stepsPerArcminAlt.Value);
         _altBacklashAccumulator += backlashSteps;
@@ -396,6 +428,7 @@ public sealed class AlignmentLoop
     public async Task HomeScrewsAsync(CancellationToken ct)
     {
         StatusChanged?.Invoke("Homing screws to contact…");
+        PhaseChanged?.Invoke(new("HomeAZ", "", "", 0, 0));
         try
         {
             var (x, y) = await _arduino.HomeAzAsync(ct);
@@ -405,5 +438,6 @@ public sealed class AlignmentLoop
         {
             StatusChanged?.Invoke($"Homing failed: {ex.Message}");
         }
+        finally { PhaseChanged?.Invoke(MotorPhaseInfo.Idle); }
     }
 }

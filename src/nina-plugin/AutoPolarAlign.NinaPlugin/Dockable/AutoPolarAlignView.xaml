@@ -48,91 +48,432 @@
         <TabItem Header="Operate">
             <Grid Margin="8">
                 <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto"/>
-                    <RowDefinition Height="Auto"/>
-                    <RowDefinition Height="Auto"/>
-                    <RowDefinition Height="Auto"/>
-                    <RowDefinition Height="Auto"/>
-                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="Auto"/>  <!-- controls + viz -->
+                    <RowDefinition Height="*"/>     <!-- log full-width -->
                 </Grid.RowDefinitions>
 
-                <!-- Connection status pill -->
-                <Border Grid.Row="0" CornerRadius="3" Padding="6,3" Margin="0,4,0,6" HorizontalAlignment="Left">
-                    <Border.Style>
-                        <Style TargetType="Border">
-                            <Setter Property="Background" Value="#CC553333"/>
-                            <Style.Triggers>
-                                <DataTrigger Binding="{Binding IsConnected}" Value="True">
-                                    <Setter Property="Background" Value="#CC335533"/>
-                                </DataTrigger>
-                            </Style.Triggers>
-                        </Style>
-                    </Border.Style>
-                    <TextBlock Text="{Binding ConnectionStatus}" FontSize="11" FontWeight="SemiBold"/>
-                </Border>
+                <!-- ── Top row: controls (left) + visualisation (right) ── -->
+                <Grid Grid.Row="0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" MinWidth="230"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
 
-                <!-- Alignment buttons -->
-                <StackPanel Grid.Row="1">
-                    <TextBlock Text="Alignment" Style="{StaticResource H}"/>
-                    <StackPanel Orientation="Horizontal">
-                        <Button Content="Start"       Width="72" Margin="0,0,6,0" Command="{Binding StartCommand}"/>
-                        <Button Content="Stop"        Width="72" Margin="0,0,6,0" Command="{Binding StopCommand}"/>
-                        <Button Content="Home Screws" Margin="0,0,0,0"
-                                Command="{Binding HomeScrewsCommand}"
-                                ToolTip="Move both screws to their contact positions after PA"/>
+                    <!-- ── Left column: controls ── -->
+                    <StackPanel Grid.Column="0" Margin="0,0,10,0">
+
+                        <!-- Connection status pill -->
+                        <Border CornerRadius="3" Padding="6,3" Margin="0,4,0,6" HorizontalAlignment="Left">
+                            <Border.Style>
+                                <Style TargetType="Border">
+                                    <Setter Property="Background" Value="#CC553333"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsConnected}" Value="True">
+                                            <Setter Property="Background" Value="#CC335533"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Border.Style>
+                            <TextBlock Text="{Binding ConnectionStatus}" FontSize="11" FontWeight="SemiBold"/>
+                        </Border>
+
+                        <!-- Alignment buttons -->
+                        <TextBlock Text="Alignment" Style="{StaticResource H}"/>
+                        <StackPanel Orientation="Horizontal">
+                            <Button Content="Start"   Width="72" Margin="0,0,6,0" Command="{Binding StartCommand}"/>
+                            <Button Content="Stop"    Width="72" Margin="0,0,6,0" Command="{Binding StopCommand}"/>
+                            <Button Content="Home AZ" Margin="0,0,0,0"
+                                    Command="{Binding HomeScrewsCommand}"
+                                    ToolTip="Move both AZ screws to rod contact (HOME AZ)"/>
+                        </StackPanel>
+
+                        <!-- Status -->
+                        <TextBlock Text="Status" Style="{StaticResource H}" Margin="0,6,0,3"/>
+                        <TextBlock Text="{Binding StatusText}" TextWrapping="Wrap" FontSize="11" Margin="0,0,0,2"/>
+                        <Grid>
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="90"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0" Text="Iteration:" Style="{StaticResource Lbl}"/>
+                            <TextBlock Grid.Column="1" FontSize="12" VerticalAlignment="Center">
+                                <TextBlock.Text><MultiBinding StringFormat="{}{0} / {1}">
+                                    <Binding Path="CurrentIteration"/><Binding Path="Settings.MaxIterations"/>
+                                </MultiBinding></TextBlock.Text>
+                            </TextBlock>
+                        </Grid>
+
+                        <!-- Polar Error -->
+                        <TextBlock Text="Polar Error" Style="{StaticResource H}" Margin="0,4,0,3"/>
+                        <Grid>
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="90"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="18"/><RowDefinition Height="18"/><RowDefinition Height="20"/>
+                            </Grid.RowDefinitions>
+                            <TextBlock Grid.Row="0" Grid.Column="0" Text="AZ error:"    Style="{StaticResource Lbl}"/>
+                            <TextBlock Grid.Row="0" Grid.Column="1" FontSize="12" VerticalAlignment="Center" Text="{Binding AzErrorText}"/>
+                            <TextBlock Grid.Row="1" Grid.Column="0" Text="ALT error:"   Style="{StaticResource Lbl}"/>
+                            <TextBlock Grid.Row="1" Grid.Column="1" FontSize="12" VerticalAlignment="Center" Text="{Binding AltErrorText}"/>
+                            <TextBlock Grid.Row="2" Grid.Column="0" Text="Total error:" Style="{StaticResource Lbl}"/>
+                            <TextBlock Grid.Row="2" Grid.Column="1" FontWeight="SemiBold" FontSize="13" VerticalAlignment="Center" Text="{Binding TotalErrorText}"/>
+                        </Grid>
+
+                        <!-- Coefficients -->
+                        <TextBlock Text="Derived Coefficients" Style="{StaticResource H}" Margin="0,4,0,3"/>
+                        <Grid>
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="90"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions><RowDefinition Height="18"/><RowDefinition Height="18"/></Grid.RowDefinitions>
+                            <TextBlock Grid.Row="0" Grid.Column="0" Text="AZ steps/':"  Style="{StaticResource Lbl}"/>
+                            <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding CoeffAzText}"  Foreground="#88BBEE" FontSize="11" VerticalAlignment="Center"/>
+                            <TextBlock Grid.Row="1" Grid.Column="0" Text="ALT steps/':" Style="{StaticResource Lbl}"/>
+                            <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding CoeffAltText}" Foreground="#88BBEE" FontSize="11" VerticalAlignment="Center"/>
+                        </Grid>
+                        <Button Content="Reset Learning" HorizontalAlignment="Left" Margin="0,4,0,0"
+                                Command="{Binding ResetLearningCommand}"
+                                ToolTip="Clear learned AZ/ALT coefficients — next run will use probe step"/>
                     </StackPanel>
-                </StackPanel>
 
-                <!-- Status -->
-                <StackPanel Grid.Row="2" Margin="0,6,0,0">
-                    <TextBlock Text="Status" Style="{StaticResource H}"/>
-                    <TextBlock Text="{Binding StatusText}" TextWrapping="Wrap" FontSize="11" Margin="0,0,0,2"/>
-                    <Grid>
-                        <Grid.ColumnDefinitions><ColumnDefinition Width="90"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                        <TextBlock Grid.Column="0" Text="Iteration:" Style="{StaticResource Lbl}"/>
-                        <TextBlock Grid.Column="1" FontSize="12" VerticalAlignment="Center">
-                            <TextBlock.Text><MultiBinding StringFormat="{}{0} / {1}">
-                                <Binding Path="CurrentIteration"/><Binding Path="Settings.MaxIterations"/>
-                            </MultiBinding></TextBlock.Text>
-                        </TextBlock>
-                    </Grid>
-                </StackPanel>
+                    <!-- ── Right column: motor visualisation ── -->
+                    <Viewbox Grid.Column="1" Stretch="Uniform" HorizontalAlignment="Left" VerticalAlignment="Top" MaxHeight="360">
+                      <Canvas Width="320" Height="172" Background="Transparent">
 
-                <!-- Polar Error -->
-                <StackPanel Grid.Row="3" Margin="0,4,0,0">
-                    <TextBlock Text="Polar Error" Style="{StaticResource H}"/>
-                    <Grid>
-                        <Grid.ColumnDefinitions><ColumnDefinition Width="90"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="18"/><RowDefinition Height="18"/><RowDefinition Height="20"/>
-                        </Grid.RowDefinitions>
-                        <TextBlock Grid.Row="0" Grid.Column="0" Text="AZ error:"   Style="{StaticResource Lbl}"/>
-                        <TextBlock Grid.Row="0" Grid.Column="1" FontSize="12" VerticalAlignment="Center" Text="{Binding AzErrorText}"/>
-                        <TextBlock Grid.Row="1" Grid.Column="0" Text="ALT error:"  Style="{StaticResource Lbl}"/>
-                        <TextBlock Grid.Row="1" Grid.Column="1" FontSize="12" VerticalAlignment="Center" Text="{Binding AltErrorText}"/>
-                        <TextBlock Grid.Row="2" Grid.Column="0" Text="Total error:" Style="{StaticResource Lbl}"/>
-                        <TextBlock Grid.Row="2" Grid.Column="1" FontWeight="SemiBold" FontSize="13" VerticalAlignment="Center" Text="{Binding TotalErrorText}"/>
-                    </Grid>
-                </StackPanel>
+                    <!-- AZ TOP VIEW label -->
+                    <TextBlock Canvas.Left="0" Canvas.Top="3" Width="320" TextAlignment="Center"
+                               Text="AZ — TOP VIEW" FontFamily="Consolas" FontSize="9" Foreground="#444444"/>
 
-                <!-- Coefficients -->
-                <StackPanel Grid.Row="4" Margin="0,4,0,0">
-                    <TextBlock Text="Derived Coefficients" Style="{StaticResource H}"/>
-                    <Grid>
-                        <Grid.ColumnDefinitions><ColumnDefinition Width="90"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                        <Grid.RowDefinitions><RowDefinition Height="18"/><RowDefinition Height="18"/></Grid.RowDefinitions>
-                        <TextBlock Grid.Row="0" Grid.Column="0" Text="AZ steps/':"  Style="{StaticResource Lbl}"/>
-                        <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding CoeffAzText}"  Foreground="#88BBEE" FontSize="11" VerticalAlignment="Center"/>
-                        <TextBlock Grid.Row="1" Grid.Column="0" Text="ALT steps/':" Style="{StaticResource Lbl}"/>
-                        <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding CoeffAltText}" Foreground="#88BBEE" FontSize="11" VerticalAlignment="Center"/>
-                    </Grid>
-                    <Button Content="Reset Learning" HorizontalAlignment="Left" Margin="0,4,0,0"
-                            Command="{Binding ResetLearningCommand}"
-                            ToolTip="Clear learned AZ/ALT coefficients — next run will use probe step"/>
-                </StackPanel>
+                    <!-- ══ X MOTOR (left) ══ -->
+                    <Rectangle Canvas.Left="8" Canvas.Top="22" Width="52" Height="36" RadiusX="4" RadiusY="4">
+                      <Rectangle.Style>
+                        <Style TargetType="Rectangle">
+                          <Setter Property="Fill" Value="#2a2a2a"/><Setter Property="Stroke" Value="#444444"/><Setter Property="StrokeThickness" Value="1.5"/>
+                          <Style.Triggers>
+                            <DataTrigger Binding="{Binding VizMotorX}" Value="Home">
+                              <Setter Property="Fill" Value="#2a3218"/><Setter Property="Stroke" Value="#88cc44"/><Setter Property="StrokeThickness" Value="2"/>
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding VizMotorX}" Value="Push">
+                              <Setter Property="Fill" Value="#182030"/><Setter Property="Stroke" Value="#55aadd"/><Setter Property="StrokeThickness" Value="2"/>
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding VizMotorX}" Value="Retract">
+                              <Setter Property="Fill" Value="#2a2020"/><Setter Property="Stroke" Value="#cc6644"/><Setter Property="StrokeThickness" Value="2"/>
+                            </DataTrigger>
+                          </Style.Triggers>
+                        </Style>
+                      </Rectangle.Style>
+                    </Rectangle>
+                    <TextBlock Canvas.Left="8" Canvas.Top="27" Width="52" TextAlignment="Center"
+                               Text="X" FontFamily="Consolas" FontSize="10" FontWeight="Bold">
+                      <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                          <Setter Property="Foreground" Value="#666666"/>
+                          <Style.Triggers>
+                            <DataTrigger Binding="{Binding VizMotorX}" Value="Home">   <Setter Property="Foreground" Value="#aee060"/></DataTrigger>
+                            <DataTrigger Binding="{Binding VizMotorX}" Value="Push">   <Setter Property="Foreground" Value="#88ccee"/></DataTrigger>
+                            <DataTrigger Binding="{Binding VizMotorX}" Value="Retract"><Setter Property="Foreground" Value="#ee9977"/></DataTrigger>
+                          </Style.Triggers>
+                        </Style>
+                      </TextBlock.Style>
+                    </TextBlock>
+                    <TextBlock Canvas.Left="8" Canvas.Top="41" Width="52" TextAlignment="Center"
+                               Text="AZ-L" FontFamily="Consolas" FontSize="9" Foreground="#555555"/>
 
-                <!-- Log (collapsible) -->
-                <Expander Grid.Row="5" Margin="0,6,0,0" IsExpanded="True">
+                    <!-- X shaft -->
+                    <Line X1="60" Y1="40" X2="110" Y2="40" StrokeThickness="3" StrokeStartLineCap="Round" StrokeEndLineCap="Round">
+                      <Line.Style>
+                        <Style TargetType="Line">
+                          <Setter Property="Stroke" Value="#555555"/>
+                          <Style.Triggers>
+                            <DataTrigger Binding="{Binding VizMotorX}" Value="Home">   <Setter Property="Stroke" Value="#88cc44"/></DataTrigger>
+                            <DataTrigger Binding="{Binding VizMotorX}" Value="Push">   <Setter Property="Stroke" Value="#55aadd"/></DataTrigger>
+                            <DataTrigger Binding="{Binding VizMotorX}" Value="Retract"><Setter Property="Stroke" Value="#cc6644"/></DataTrigger>
+                          </Style.Triggers>
+                        </Style>
+                      </Line.Style>
+                    </Line>
+                    <!-- X step label -->
+                    <TextBlock Canvas.Left="58" Canvas.Top="24" Width="54" TextAlignment="Center"
+                               Text="{Binding VizStepsX}" FontFamily="Consolas" FontSize="7.5">
+                      <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                          <Setter Property="Foreground" Value="#888888"/>
+                          <Style.Triggers>
+                            <DataTrigger Binding="{Binding VizMotorX}" Value="Home">   <Setter Property="Foreground" Value="#88cc44"/></DataTrigger>
+                            <DataTrigger Binding="{Binding VizMotorX}" Value="Push">   <Setter Property="Foreground" Value="#55aadd"/></DataTrigger>
+                            <DataTrigger Binding="{Binding VizMotorX}" Value="Retract"><Setter Property="Foreground" Value="#cc6644"/></DataTrigger>
+                          </Style.Triggers>
+                        </Style>
+                      </TextBlock.Style>
+                    </TextBlock>
+                    <!-- X arrow → RIGHT (Push or Home) -->
+                    <Polygon Points="104,36 116,40 104,44">
+                      <Polygon.Style>
+                        <Style TargetType="Polygon">
+                          <Setter Property="Fill" Value="Transparent"/>
+                          <Style.Triggers>
+                            <DataTrigger Binding="{Binding VizMotorX}" Value="Push"><Setter Property="Fill" Value="#55aadd"/></DataTrigger>
+                            <DataTrigger Binding="{Binding VizMotorX}" Value="Home"><Setter Property="Fill" Value="#88cc44"/></DataTrigger>
+                          </Style.Triggers>
+                        </Style>
+                      </Polygon.Style>
+                    </Polygon>
+                    <!-- X arrow ← LEFT (Retract) -->
+                    <Polygon Points="66,36 54,40 66,44">
+                      <Polygon.Style>
+                        <Style TargetType="Polygon">
+                          <Setter Property="Fill" Value="Transparent"/>
+                          <Style.Triggers>
+                            <DataTrigger Binding="{Binding VizMotorX}" Value="Retract"><Setter Property="Fill" Value="#cc6644"/></DataTrigger>
+                          </Style.Triggers>
+                        </Style>
+                      </Polygon.Style>
+                    </Polygon>
+
+                    <!-- TouchL -->
+                    <Ellipse Canvas.Left="105" Canvas.Top="33" Width="14" Height="14">
+                      <Ellipse.Style>
+                        <Style TargetType="Ellipse">
+                          <Setter Property="Fill" Value="#2a2a2a"/><Setter Property="Stroke" Value="#555555"/><Setter Property="StrokeThickness" Value="1.5"/>
+                          <Style.Triggers>
+                            <DataTrigger Binding="{Binding TouchL}" Value="True">
+                              <Setter Property="Fill" Value="#226622"/><Setter Property="Stroke" Value="#44ee77"/><Setter Property="StrokeThickness" Value="2"/>
+                            </DataTrigger>
+                          </Style.Triggers>
+                        </Style>
+                      </Ellipse.Style>
+                    </Ellipse>
+                    <TextBlock Canvas.Left="99" Canvas.Top="64" Width="26" TextAlignment="Center"
+                               Text="TCH-L" FontFamily="Consolas" FontSize="7.5">
+                      <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                          <Setter Property="Foreground" Value="#555555"/>
+                          <Style.Triggers>
+                            <DataTrigger Binding="{Binding TouchL}" Value="True"><Setter Property="Foreground" Value="#44ee77"/></DataTrigger>
+                          </Style.Triggers>
+                        </Style>
+                      </TextBlock.Style>
+                    </TextBlock>
+
+                    <!-- ROD -->
+                    <Rectangle Canvas.Left="120" Canvas.Top="14" Width="80" Height="52" RadiusX="3" RadiusY="3">
+                      <Rectangle.Style>
+                        <Style TargetType="Rectangle">
+                          <Setter Property="Fill" Value="#252525"/><Setter Property="Stroke" Value="#444444"/><Setter Property="StrokeThickness" Value="1.5"/>
+                          <Style.Triggers>
+                            <DataTrigger Binding="{Binding VizRodActive}" Value="True">
+                              <Setter Property="Stroke" Value="#55aadd"/><Setter Property="StrokeThickness" Value="2"/>
+                            </DataTrigger>
+                          </Style.Triggers>
+                        </Style>
+                      </Rectangle.Style>
+                    </Rectangle>
+                    <TextBlock Canvas.Left="120" Canvas.Top="35" Width="80" TextAlignment="Center"
+                               Text="ROD" FontFamily="Consolas" FontSize="10">
+                      <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                          <Setter Property="Foreground" Value="#555555"/>
+                          <Style.Triggers>
+                            <DataTrigger Binding="{Binding VizRodActive}" Value="True"><Setter Property="Foreground" Value="#88ccee"/></DataTrigger>
+                          </Style.Triggers>
+                        </Style>
+                      </TextBlock.Style>
+                    </TextBlock>
+
+                    <!-- TouchR -->
+                    <Ellipse Canvas.Left="201" Canvas.Top="33" Width="14" Height="14">
+                      <Ellipse.Style>
+                        <Style TargetType="Ellipse">
+                          <Setter Property="Fill" Value="#2a2a2a"/><Setter Property="Stroke" Value="#555555"/><Setter Property="StrokeThickness" Value="1.5"/>
+                          <Style.Triggers>
+                            <DataTrigger Binding="{Binding TouchR}" Value="True">
+                              <Setter Property="Fill" Value="#226622"/><Setter Property="Stroke" Value="#44ee77"/><Setter Property="StrokeThickness" Value="2"/>
+                            </DataTrigger>
+                          </Style.Triggers>
+                        </Style>
+                      </Ellipse.Style>
+                    </Ellipse>
+                    <TextBlock Canvas.Left="195" Canvas.Top="64" Width="26" TextAlignment="Center"
+                               Text="TCH-R" FontFamily="Consolas" FontSize="7.5">
+                      <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                          <Setter Property="Foreground" Value="#555555"/>
+                          <Style.Triggers>
+                            <DataTrigger Binding="{Binding TouchR}" Value="True"><Setter Property="Foreground" Value="#44ee77"/></DataTrigger>
+                          </Style.Triggers>
+                        </Style>
+                      </TextBlock.Style>
+                    </TextBlock>
+
+                    <!-- Y shaft -->
+                    <Line X1="215" Y1="40" X2="262" Y2="40" StrokeThickness="3" StrokeStartLineCap="Round" StrokeEndLineCap="Round">
+                      <Line.Style>
+                        <Style TargetType="Line">
+                          <Setter Property="Stroke" Value="#555555"/>
+                          <Style.Triggers>
+                            <DataTrigger Binding="{Binding VizMotorY}" Value="Home">   <Setter Property="Stroke" Value="#88cc44"/></DataTrigger>
+                            <DataTrigger Binding="{Binding VizMotorY}" Value="Push">   <Setter Property="Stroke" Value="#55aadd"/></DataTrigger>
+                            <DataTrigger Binding="{Binding VizMotorY}" Value="Retract"><Setter Property="Stroke" Value="#cc6644"/></DataTrigger>
+                          </Style.Triggers>
+                        </Style>
+                      </Line.Style>
+                    </Line>
+                    <!-- Y step label -->
+                    <TextBlock Canvas.Left="210" Canvas.Top="24" Width="54" TextAlignment="Center"
+                               Text="{Binding VizStepsY}" FontFamily="Consolas" FontSize="7.5">
+                      <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                          <Setter Property="Foreground" Value="#888888"/>
+                          <Style.Triggers>
+                            <DataTrigger Binding="{Binding VizMotorY}" Value="Home">   <Setter Property="Foreground" Value="#88cc44"/></DataTrigger>
+                            <DataTrigger Binding="{Binding VizMotorY}" Value="Push">   <Setter Property="Foreground" Value="#55aadd"/></DataTrigger>
+                            <DataTrigger Binding="{Binding VizMotorY}" Value="Retract"><Setter Property="Foreground" Value="#cc6644"/></DataTrigger>
+                          </Style.Triggers>
+                        </Style>
+                      </TextBlock.Style>
+                    </TextBlock>
+                    <!-- Y arrow ← LEFT (Push or Home) -->
+                    <Polygon Points="214,36 202,40 214,44">
+                      <Polygon.Style>
+                        <Style TargetType="Polygon">
+                          <Setter Property="Fill" Value="Transparent"/>
+                          <Style.Triggers>
+                            <DataTrigger Binding="{Binding VizMotorY}" Value="Push"><Setter Property="Fill" Value="#55aadd"/></DataTrigger>
+                            <DataTrigger Binding="{Binding VizMotorY}" Value="Home"><Setter Property="Fill" Value="#88cc44"/></DataTrigger>
+                          </Style.Triggers>
+                        </Style>
+                      </Polygon.Style>
+                    </Polygon>
+                    <!-- Y arrow → RIGHT (Retract) -->
+                    <Polygon Points="258,36 270,40 258,44">
+                      <Polygon.Style>
+                        <Style TargetType="Polygon">
+                          <Setter Property="Fill" Value="Transparent"/>
+                          <Style.Triggers>
+                            <DataTrigger Binding="{Binding VizMotorY}" Value="Retract"><Setter Property="Fill" Value="#cc6644"/></DataTrigger>
+                          </Style.Triggers>
+                        </Style>
+                      </Polygon.Style>
+                    </Polygon>
+
+                    <!-- ══ Y MOTOR (right) ══ -->
+                    <Rectangle Canvas.Left="262" Canvas.Top="22" Width="52" Height="36" RadiusX="4" RadiusY="4">
+                      <Rectangle.Style>
+                        <Style TargetType="Rectangle">
+                          <Setter Property="Fill" Value="#2a2a2a"/><Setter Property="Stroke" Value="#444444"/><Setter Property="StrokeThickness" Value="1.5"/>
+                          <Style.Triggers>
+                            <DataTrigger Binding="{Binding VizMotorY}" Value="Home">
+                              <Setter Property="Fill" Value="#2a3218"/><Setter Property="Stroke" Value="#88cc44"/><Setter Property="StrokeThickness" Value="2"/>
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding VizMotorY}" Value="Push">
+                              <Setter Property="Fill" Value="#182030"/><Setter Property="Stroke" Value="#55aadd"/><Setter Property="StrokeThickness" Value="2"/>
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding VizMotorY}" Value="Retract">
+                              <Setter Property="Fill" Value="#2a2020"/><Setter Property="Stroke" Value="#cc6644"/><Setter Property="StrokeThickness" Value="2"/>
+                            </DataTrigger>
+                          </Style.Triggers>
+                        </Style>
+                      </Rectangle.Style>
+                    </Rectangle>
+                    <TextBlock Canvas.Left="262" Canvas.Top="27" Width="52" TextAlignment="Center"
+                               Text="Y" FontFamily="Consolas" FontSize="10" FontWeight="Bold">
+                      <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                          <Setter Property="Foreground" Value="#666666"/>
+                          <Style.Triggers>
+                            <DataTrigger Binding="{Binding VizMotorY}" Value="Home">   <Setter Property="Foreground" Value="#aee060"/></DataTrigger>
+                            <DataTrigger Binding="{Binding VizMotorY}" Value="Push">   <Setter Property="Foreground" Value="#88ccee"/></DataTrigger>
+                            <DataTrigger Binding="{Binding VizMotorY}" Value="Retract"><Setter Property="Foreground" Value="#ee9977"/></DataTrigger>
+                          </Style.Triggers>
+                        </Style>
+                      </TextBlock.Style>
+                    </TextBlock>
+                    <TextBlock Canvas.Left="262" Canvas.Top="41" Width="52" TextAlignment="Center"
+                               Text="AZ-R" FontFamily="Consolas" FontSize="9" Foreground="#555555"/>
+
+                    <!-- ══ ALT SECTION ══ -->
+                    <TextBlock Canvas.Left="0" Canvas.Top="77" Width="320" TextAlignment="Center"
+                               Text="ALT — SIDE VIEW" FontFamily="Consolas" FontSize="9" Foreground="#444444"/>
+
+                    <!-- Z arrow UP (above motor) -->
+                    <Polygon Points="160,87 154,96 166,96">
+                      <Polygon.Style>
+                        <Style TargetType="Polygon">
+                          <Setter Property="Fill" Value="Transparent"/>
+                          <Style.Triggers>
+                            <DataTrigger Binding="{Binding VizArrowZUp}" Value="True"><Setter Property="Fill" Value="#bb77ee"/></DataTrigger>
+                          </Style.Triggers>
+                        </Style>
+                      </Polygon.Style>
+                    </Polygon>
+                    <!-- Z arrow DOWN (above motor, pointing down) -->
+                    <Polygon Points="154,87 166,87 160,96">
+                      <Polygon.Style>
+                        <Style TargetType="Polygon">
+                          <Setter Property="Fill" Value="Transparent"/>
+                          <Style.Triggers>
+                            <DataTrigger Binding="{Binding VizArrowZDown}" Value="True"><Setter Property="Fill" Value="#bb77ee"/></DataTrigger>
+                          </Style.Triggers>
+                        </Style>
+                      </Polygon.Style>
+                    </Polygon>
+
+                    <!-- Z Motor box -->
+                    <Rectangle Canvas.Left="130" Canvas.Top="98" Width="60" Height="26" RadiusX="4" RadiusY="4">
+                      <Rectangle.Style>
+                        <Style TargetType="Rectangle">
+                          <Setter Property="Fill" Value="#2a2a2a"/><Setter Property="Stroke" Value="#444444"/><Setter Property="StrokeThickness" Value="1.5"/>
+                          <Style.Triggers>
+                            <DataTrigger Binding="{Binding VizMotorZ}" Value="Alt">
+                              <Setter Property="Fill" Value="#281a38"/><Setter Property="Stroke" Value="#bb77ee"/><Setter Property="StrokeThickness" Value="2"/>
+                            </DataTrigger>
+                          </Style.Triggers>
+                        </Style>
+                      </Rectangle.Style>
+                    </Rectangle>
+                    <TextBlock Canvas.Left="130" Canvas.Top="107" Width="60" TextAlignment="Center"
+                               Text="Z  ALT" FontFamily="Consolas" FontSize="10" FontWeight="Bold">
+                      <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                          <Setter Property="Foreground" Value="#666666"/>
+                          <Style.Triggers>
+                            <DataTrigger Binding="{Binding VizMotorZ}" Value="Alt"><Setter Property="Foreground" Value="#cc99ff"/></DataTrigger>
+                          </Style.Triggers>
+                        </Style>
+                      </TextBlock.Style>
+                    </TextBlock>
+
+                    <!-- Z screw -->
+                    <Line X1="160" Y1="124" X2="160" Y2="148" StrokeThickness="3" StrokeStartLineCap="Round" StrokeEndLineCap="Round">
+                      <Line.Style>
+                        <Style TargetType="Line">
+                          <Setter Property="Stroke" Value="#555555"/>
+                          <Style.Triggers>
+                            <DataTrigger Binding="{Binding VizMotorZ}" Value="Alt"><Setter Property="Stroke" Value="#bb77ee"/></DataTrigger>
+                          </Style.Triggers>
+                        </Style>
+                      </Line.Style>
+                    </Line>
+                    <!-- Z step label -->
+                    <TextBlock Canvas.Left="164" Canvas.Top="127" Text="{Binding VizStepsZ}"
+                               FontFamily="Consolas" FontSize="7.5">
+                      <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                          <Setter Property="Foreground" Value="#888888"/>
+                          <Style.Triggers>
+                            <DataTrigger Binding="{Binding VizMotorZ}" Value="Alt"><Setter Property="Foreground" Value="#bb77ee"/></DataTrigger>
+                          </Style.Triggers>
+                        </Style>
+                      </TextBlock.Style>
+                    </TextBlock>
+
+                    <!-- Mount platform -->
+                    <Rectangle Canvas.Left="110" Canvas.Top="148" Width="100" Height="6" RadiusX="2" RadiusY="2"
+                               Fill="#2d2d2d" Stroke="#444444" StrokeThickness="1"/>
+
+                    <!-- Phase label -->
+                    <TextBlock Canvas.Left="0" Canvas.Top="159" Width="320" TextAlignment="Center"
+                               Text="{Binding VizPhaseLabel}" FontFamily="Consolas" FontSize="8" Foreground="#667788"/>
+                  </Canvas>
+                </Viewbox>
+                </Grid><!-- end inner 2-column grid -->
+
+                <!-- ── Log: full width below both columns ── -->
+                <Expander Grid.Row="1" Margin="0,6,0,0" IsExpanded="True">
                     <Expander.Header>
                         <StackPanel Orientation="Horizontal">
                             <TextBlock Text="Log" FontWeight="Bold" FontSize="11"
@@ -294,7 +635,7 @@
                             <ColumnDefinition Width="90"/><ColumnDefinition Width="*"/>
                         </Grid.ColumnDefinitions>
                         <Grid.RowDefinitions>
-                            <RowDefinition Height="24"/><RowDefinition Height="24"/>
+                            <RowDefinition Height="24"/><RowDefinition Height="24"/><RowDefinition Height="28"/>
                         </Grid.RowDefinitions>
                         <TextBlock Grid.Row="0" Grid.Column="0" Text="URL:" Style="{StaticResource Lbl}"/>
                         <TextBox   Grid.Row="0" Grid.Column="1" Text="{Binding Settings.AdvancedApiUrl, UpdateSourceTrigger=LostFocus}" FontSize="11"/>
@@ -310,6 +651,15 @@
                             <TextBlock Text="°  Alt:" Style="{StaticResource Lbl}" Margin="4,0,4,0"/>
                             <TextBox Width="38" Text="{Binding Settings.TpaaAltitudeDeg}" FontSize="11"/>
                             <TextBlock Text="°" Style="{StaticResource Lbl}" Margin="2,0,0,0"/>
+                        </StackPanel>
+                        <TextBlock Grid.Row="2" Grid.Column="0" Text="TPPA field:" Style="{StaticResource Lbl}"/>
+                        <StackPanel Grid.Row="2" Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button Content="East" Width="46" Margin="0,0,4,0"
+                                    Command="{Binding PresetEastCommand}"
+                                    ToolTip="Northeast preset: AZ 45° Alt 65° — pole-side, clear of exact east and meridian"/>
+                            <Button Content="West" Width="46"
+                                    Command="{Binding PresetWestCommand}"
+                                    ToolTip="Northwest preset: AZ 315° Alt 65° — pole-side, clear of exact west and meridian"/>
                         </StackPanel>
                     </Grid>
 

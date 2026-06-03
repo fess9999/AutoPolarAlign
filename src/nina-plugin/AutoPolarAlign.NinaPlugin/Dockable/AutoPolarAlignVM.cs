@@ -106,6 +106,77 @@ public sealed class AutoPolarAlignVM : DockableVM
     public bool TouchL { get => _touchL; set { _touchL = value; RaisePropertyChanged(); } }
     public bool TouchR { get => _touchR; set { _touchR = value; RaisePropertyChanged(); } }
 
+    // ── Motor visualisation state ─────────────────────────────────────────────
+
+    private string _vizPhase = "Idle";
+    private string _vizAzDir = "";
+    private string _vizAltDir = "";
+    private long   _vizStepsAz, _vizStepsAlt;
+
+    private void SetVizPhase(MotorPhaseInfo info) =>
+        SetVizPhase(info.Phase, info.AzDir, info.AltDir, info.StepsAz, info.StepsAlt);
+
+    private void SetVizPhase(string phase, string azDir = "", string altDir = "",
+                              long stepsAz = 0, long stepsAlt = 0)
+    {
+        _vizPhase   = phase;
+        _vizAzDir   = azDir;
+        _vizAltDir  = altDir;
+        _vizStepsAz = stepsAz;
+        _vizStepsAlt = stepsAlt;
+        foreach (var n in _vizPropNames) RaisePropertyChanged(n);
+    }
+
+    private static readonly string[] _vizPropNames =
+    [
+        nameof(VizMotorX), nameof(VizMotorY), nameof(VizMotorZ),
+        nameof(VizArrowZUp), nameof(VizArrowZDown),
+        nameof(VizStepsX), nameof(VizStepsY), nameof(VizStepsZ),
+        nameof(VizRodActive), nameof(VizPhaseLabel),
+    ];
+
+    // "Idle" | "Push" | "Retract" | "Home"
+    public string VizMotorX => _vizPhase switch
+    {
+        "HomeAZ"                                    => "Home",
+        "MoveAZ" or "Both" when _vizAzDir == "R"   => "Push",
+        "MoveAZ" or "Both"                          => "Retract",
+        _                                           => "Idle",
+    };
+    public string VizMotorY => _vizPhase switch
+    {
+        "HomeAZ"                                    => "Home",
+        "MoveAZ" or "Both" when _vizAzDir == "L"   => "Push",
+        "MoveAZ" or "Both"                          => "Retract",
+        _                                           => "Idle",
+    };
+    // "Idle" | "Alt"
+    public string VizMotorZ  => _vizPhase is "MoveALT" or "Both" ? "Alt" : "Idle";
+
+    public bool VizArrowZUp   => VizMotorZ == "Alt" && _vizAltDir == "UP";
+    public bool VizArrowZDown => VizMotorZ == "Alt" && _vizAltDir == "DOWN";
+    public bool VizRodActive  => _vizPhase is "MoveAZ" or "Both";
+
+    public string VizStepsX => VizMotorX != "Idle" ? FormatVizSteps(_vizStepsAz)  : "";
+    public string VizStepsY => VizMotorY != "Idle" ? FormatVizSteps(_vizStepsAz)  : "";
+    public string VizStepsZ => VizMotorZ != "Idle" ? FormatVizSteps(_vizStepsAlt) : "";
+
+    public string VizPhaseLabel => _vizPhase switch
+    {
+        "HomeAZ"  => "HOME AZ",
+        "MoveAZ"  => $"MOVE AZ {_vizAzDir}",
+        "MoveALT" => $"MOVE ALT {_vizAltDir}",
+        "Both"    => $"MOVE AZ {_vizAzDir}  +  ALT {_vizAltDir}",
+        _         => "",
+    };
+
+    private static string FormatVizSteps(long steps)
+    {
+        if (steps <= 0)    return "";
+        if (steps >= 1000) return $"{steps / 1000.0:F0}k st";
+        return $"{steps} st";
+    }
+
     private string _moveSteps = "1000";
     public string MoveSteps { get => _moveSteps; set { _moveSteps = value; RaisePropertyChanged(); } }
 
@@ -126,6 +197,8 @@ public sealed class AutoPolarAlignVM : DockableVM
     public ICommand CopyLogCommand            { get; }
     public ICommand RefreshPortsCommand       { get; }
     public ICommand RefreshPositionsCommand   { get; }
+    public ICommand PresetEastCommand         { get; }
+    public ICommand PresetWestCommand         { get; }
     public ICommand ApplyFirmwareCommand      { get; }
     public ICommand ReadFirmwareCommand       { get; }
     public ICommand SaveSettingsCommand       { get; }
@@ -173,6 +246,8 @@ public sealed class AutoPolarAlignVM : DockableVM
         MoveAltUpCommand        = new AsyncRelayCommand(() => MoveAltManualAsync("UP"),  () => IsConnected && !IsMoving);
         MoveAltDownCommand      = new AsyncRelayCommand(() => MoveAltManualAsync("DOWN"), () => IsConnected && !IsMoving);
         HomeAzCommand           = new AsyncRelayCommand(HomeAzManualAsync,               () => IsConnected && !IsMoving);
+        PresetEastCommand       = new RelayCommand(() => { Settings.TpaaAzimuthDeg = 45;  Settings.TpaaAltitudeDeg = 65; });
+        PresetWestCommand       = new RelayCommand(() => { Settings.TpaaAzimuthDeg = 315; Settings.TpaaAltitudeDeg = 65; });
 
         // All jog commands share the IsMoving gate — prevents ERROR:BUSY from concurrent moves
         Func<bool> canJog = () => IsConnected && !IsMoving;
@@ -339,9 +414,10 @@ public sealed class AutoPolarAlignVM : DockableVM
         }
 
         _loop = new AlignmentLoop(_serial, _tppa, Settings);
-        _loop.IterationCompleted += r => InvokeOnUI(() => OnIteration(r));
-        _loop.LoopCompleted      += a => InvokeOnUI(() => OnLoopCompleted(a));
-        _loop.StatusChanged      += s => InvokeOnUI(() => { StatusText = s; AppendLog(s); });
+        _loop.IterationCompleted += r    => InvokeOnUI(() => OnIteration(r));
+        _loop.LoopCompleted      += a    => InvokeOnUI(() => OnLoopCompleted(a));
+        _loop.StatusChanged      += s    => InvokeOnUI(() => { StatusText = s; AppendLog(s); });
+        _loop.PhaseChanged       += info => InvokeOnUI(() => SetVizPhase(info));
         if (_tppa is TppaWsClient ws)
             ws.LogMessage += s => InvokeOnUI(() => AppendLog(s));
     }
@@ -375,7 +451,8 @@ public sealed class AutoPolarAlignVM : DockableVM
     {
         _loopCts?.Cancel();
         _ = _tppa?.StopAsync();
-        _ = _serial.SendAsync("STOP");
+        _serial.EmergencyStop();
+        SetVizPhase("Idle");
     }
 
     private async Task HomeScrewsAsync()
@@ -543,6 +620,7 @@ public sealed class AutoPolarAlignVM : DockableVM
         if (!IsConnected || IsMoving) return;
         if (!long.TryParse(MoveSteps, out long steps) || steps <= 0) return;
         IsMoving = true;
+        SetVizPhase("MoveAZ", dir, "", steps, 0);
         try
         {
             long pos = await _serial.MoveAzAsync(dir, steps, CancellationToken.None);
@@ -550,7 +628,7 @@ public sealed class AutoPolarAlignVM : DockableVM
             await RefreshPositionsAsync();
         }
         catch (Exception ex) { AppendLog($"! MOVE AZ {dir}: {ex.Message}"); }
-        finally { IsMoving = false; }
+        finally { IsMoving = false; SetVizPhase("Idle"); }
     }
 
     private async Task MoveAltManualAsync(string dir)
@@ -558,6 +636,7 @@ public sealed class AutoPolarAlignVM : DockableVM
         if (!IsConnected || IsMoving) return;
         if (!long.TryParse(MoveSteps, out long steps) || steps <= 0) return;
         IsMoving = true;
+        SetVizPhase("MoveALT", "", dir, 0, steps);
         try
         {
             long pos = await _serial.MoveAltAsync(dir, steps, CancellationToken.None);
@@ -565,13 +644,14 @@ public sealed class AutoPolarAlignVM : DockableVM
             await RefreshPositionsAsync();
         }
         catch (Exception ex) { AppendLog($"! MOVE ALT {dir}: {ex.Message}"); }
-        finally { IsMoving = false; }
+        finally { IsMoving = false; SetVizPhase("Idle"); }
     }
 
     private async Task HomeAzManualAsync()
     {
         if (!IsConnected || IsMoving) return;
         IsMoving = true;
+        SetVizPhase("HomeAZ");
         try
         {
             var (x, y) = await _serial.HomeAzAsync(CancellationToken.None);
@@ -579,7 +659,7 @@ public sealed class AutoPolarAlignVM : DockableVM
             await RefreshPositionsAsync();
         }
         catch (Exception ex) { AppendLog($"! HOME AZ: {ex.Message}"); }
-        finally { IsMoving = false; }
+        finally { IsMoving = false; SetVizPhase("Idle"); }
     }
 
     // ── Iteration / loop events ───────────────────────────────────────────────
@@ -610,6 +690,7 @@ public sealed class AutoPolarAlignVM : DockableVM
     private void OnLoopCompleted(LoopCompletedArgs args)
     {
         IsRunning  = false;
+        SetVizPhase("Idle");
         StatusText = args.Reason switch
         {
             LoopStopReason.Converged     => $"Converged! Final error: {Dms.Format(args.FinalError)} after {args.Iterations} iterations.",
