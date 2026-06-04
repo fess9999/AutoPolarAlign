@@ -25,7 +25,8 @@ public class AlignPreset
     public int    TpaaAltitudeDeg   { get; set; } = 45;
     public int    TpaaTimeoutSeconds { get; set; } = 120;
 
-    // ── Learned coefficients (preserve per-site learning) ────────────────────
+    // Retained for JSON backward-compat (old preset files may have these fields) but
+    // never applied — learned coefficients are hardware calibration, not session settings.
     public double? LearnedCoeffAz  { get; set; }
     public double? LearnedCoeffAlt { get; set; }
 
@@ -45,8 +46,6 @@ public class AlignPreset
         TpaaAzimuthDeg            = s.TpaaAzimuthDeg,
         TpaaAltitudeDeg           = s.TpaaAltitudeDeg,
         TpaaTimeoutSeconds        = s.TpaaTimeoutSeconds,
-        LearnedCoeffAz            = s.LearnedCoeffAz,
-        LearnedCoeffAlt           = s.LearnedCoeffAlt,
     };
 
     public void ApplyTo(PluginSettings s)
@@ -64,8 +63,8 @@ public class AlignPreset
         s.TpaaAzimuthDeg            = TpaaAzimuthDeg;
         s.TpaaAltitudeDeg           = TpaaAltitudeDeg;
         s.TpaaTimeoutSeconds        = TpaaTimeoutSeconds;
-        s.LearnedCoeffAz            = LearnedCoeffAz;
-        s.LearnedCoeffAlt           = LearnedCoeffAlt;
+        // LearnedCoeffAz/Alt intentionally NOT applied — coefficients are mount-specific
+        // hardware calibration and must not be overwritten by a session preset.
     }
 
     public string ToJson() => JsonSerializer.Serialize(this, JsonOpts);

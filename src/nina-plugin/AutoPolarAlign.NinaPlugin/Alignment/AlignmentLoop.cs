@@ -172,7 +172,7 @@ public sealed class AlignmentLoop
                 }
 
                 string prevAltDir = _lastAltDir ?? altDir;
-                _lastAltDir = altDir;
+                if (altSteps > 0) _lastAltDir = altDir;  // only track actual moves, not lock/threshold skips
 
                 StatusChanged?.Invoke($"Iteration {iteration}.{innerCount}: measuring…");
                 try
@@ -354,7 +354,12 @@ public sealed class AlignmentLoop
         }
 
         double expected  = altSteps / _stepsPerArcminAlt.Value;
-        double actual    = Math.Abs(before.AltitudeError - current.AltitudeError);
+        // When the correction crossed zero (overshoot), the real movement is before+after.
+        // Simple subtraction underestimates it and produces a false positive deficit.
+        bool   crossedZero = before.AltDirection != current.AltDirection;
+        double actual      = crossedZero
+            ? before.AltitudeError + current.AltitudeError
+            : Math.Abs(before.AltitudeError - current.AltitudeError);
         double deficit   = expected - actual;
 
         StatusChanged?.Invoke(

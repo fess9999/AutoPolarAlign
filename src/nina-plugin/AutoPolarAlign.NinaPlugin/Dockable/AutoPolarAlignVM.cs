@@ -220,8 +220,6 @@ public sealed class AutoPolarAlignVM : DockableVM
     public ICommand CopyLogCommand            { get; }
     public ICommand RefreshPortsCommand       { get; }
     public ICommand RefreshPositionsCommand   { get; }
-    public ICommand PresetEastCommand         { get; }
-    public ICommand PresetWestCommand         { get; }
     public ICommand SavePresetCommand         { get; }
     public ICommand LoadPresetCommand         { get; }
     public ICommand DeletePresetCommand       { get; }
@@ -273,8 +271,6 @@ public sealed class AutoPolarAlignVM : DockableVM
         MoveAltUpCommand        = new AsyncRelayCommand(() => MoveAltManualAsync("UP"),  () => IsConnected && !IsMoving);
         MoveAltDownCommand      = new AsyncRelayCommand(() => MoveAltManualAsync("DOWN"), () => IsConnected && !IsMoving);
         HomeAzCommand           = new AsyncRelayCommand(HomeAzManualAsync,               () => IsConnected && !IsMoving);
-        PresetEastCommand       = new RelayCommand(() => { Settings.TpaaAzimuthDeg = 45;  Settings.TpaaAltitudeDeg = 65; });
-        PresetWestCommand       = new RelayCommand(() => { Settings.TpaaAzimuthDeg = 315; Settings.TpaaAltitudeDeg = 65; });
         SavePresetCommand       = new RelayCommand(SavePreset,
             () => !string.IsNullOrWhiteSpace(PresetName) && PresetName.Trim() != DefaultPresetName);
         LoadPresetCommand       = new RelayCommand(LoadPreset,
