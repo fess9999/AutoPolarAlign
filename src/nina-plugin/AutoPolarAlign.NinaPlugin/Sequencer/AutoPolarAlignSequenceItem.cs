@@ -1,4 +1,6 @@
 using System.ComponentModel.Composition;
+using System.Runtime.Serialization;
+using Newtonsoft.Json;
 using AutoPolarAlign.NinaPlugin.Alignment;
 using AutoPolarAlign.NinaPlugin.Dockable;
 using AutoPolarAlign.NinaPlugin.Hardware;
@@ -14,17 +16,20 @@ namespace AutoPolarAlign.NinaPlugin.Sequencer;
 [ExportMetadata("Description", "Run automated polar alignment via TPAA and motorized screws.")]
 [ExportMetadata("Icon",        Plugin.IconKey)]
 [ExportMetadata("Category",    "Telescope")]
+[JsonObject(MemberSerialization.OptIn)]
 public sealed class AutoPolarAlignSequenceItem : SequenceItem
 {
     // ── Preset selection ──────────────────────────────────────────────────────
     // Empty / "(Default)" → run with current settings.json as-is.
     // Any other value → load that preset from disk before running.
 
-    private string _presetName = "";
+    private string _presetName = AutoPolarAlignVM.DefaultPresetName;
+
+    [JsonProperty]
     public string PresetName
     {
         get => _presetName;
-        set { _presetName = value; RaisePropertyChanged(); }
+        set { _presetName = string.IsNullOrWhiteSpace(value) ? AutoPolarAlignVM.DefaultPresetName : value; RaisePropertyChanged(); }
     }
 
     // Drives the preset ComboBox in the view — read fresh from disk each time.

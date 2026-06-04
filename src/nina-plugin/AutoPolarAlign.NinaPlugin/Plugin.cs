@@ -41,11 +41,9 @@ public class Plugin : IPluginManifest
 
     public Task Initialize()
     {
-        // Register the icon geometry for the sequence item to look up.
-        var geom = PathGeometry.CreateFromGeometry(Geometry.Parse(IconPathData));
-        geom.FillRule = FillRule.EvenOdd;
-        geom.Freeze();
-        Application.Current.Resources[IconKey] = geom;
+        // Icon is already registered as a GeometryGroup in DataTemplates.xaml.cs
+        // (runs during resource-dictionary merge, before any sequence-item rendering).
+        // Nothing to do here.
 
         // DataTemplates for dockable panel and sequence item are registered via
         // the MEF-exported ResourceDictionary in Dockable/DataTemplates.xaml.

@@ -27,6 +27,39 @@ public sealed class ApaSerial : IDisposable, IApaSerial
 
     public bool IsConnected => _port?.IsOpen == true;
 
+    // ── Port autodiscovery ────────────────────────────────────────────────────
+
+    /// <summary>
+    /// Opens <paramref name="comPort"/> briefly, sends IDENTIFY, and returns true if the
+    /// firmware replies with "APA:…". The port is closed regardless of outcome.
+    /// Safe to call in parallel across multiple ports.
+    /// </summary>
+    public static async Task<bool> ProbeAsync(string comPort, CancellationToken ct)
+    {
+        SerialPort? port = null;
+        try
+        {
+            port = new SerialPort(comPort, 115200, Parity.None, 8, StopBits.One)
+            {
+                ReadTimeout  = 2000,
+                WriteTimeout = 1000,
+                NewLine      = "\r\n"
+            };
+            await Task.Run(() => port.Open(), ct);
+            await Task.Delay(500, ct);                        // let device settle / drain boot noise
+            try { if (port.BytesToRead > 0) port.ReadExisting(); } catch { }
+            port.WriteLine("IDENTIFY");
+            string reply = await Task.Run(() => port.ReadLine(), ct);
+            return reply.TrimEnd().StartsWith("APA:", StringComparison.Ordinal);
+        }
+        catch { return false; }
+        finally
+        {
+            try { port?.Close(); } catch { }
+            port?.Dispose();
+        }
+    }
+
     // ── Connect / disconnect ──────────────────────────────────────────────────
 
     public async Task<bool> ConnectAsync(string comPort, CancellationToken ct = default)

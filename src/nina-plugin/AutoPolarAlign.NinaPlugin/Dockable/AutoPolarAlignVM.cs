@@ -218,6 +218,7 @@ public sealed class AutoPolarAlignVM : DockableVM
     public ICommand ResetLearningCommand      { get; }
     public ICommand ClearLogCommand           { get; }
     public ICommand CopyLogCommand            { get; }
+    public ICommand ScanCommand               { get; }
     public ICommand RefreshPortsCommand       { get; }
     public ICommand RefreshPositionsCommand   { get; }
     public ICommand SavePresetCommand         { get; }
@@ -255,6 +256,7 @@ public sealed class AutoPolarAlignVM : DockableVM
         ClearLogCommand         = new RelayCommand(() => Log.Clear());
         CopyLogCommand          = new RelayCommand(() =>
             Clipboard.SetText(string.Join(Environment.NewLine, Log)));
+        ScanCommand             = new AsyncRelayCommand(ScanAndConnectAsync,  () => !IsConnected && !IsRunning);
         ConnectCommand          = new AsyncRelayCommand(ManualConnectAsync,  () => !IsConnected);
         DisconnectCommand       = new RelayCommand(ManualDisconnect,         () => IsConnected);
         StartCommand            = new AsyncRelayCommand(StartLoopAsync,   () => IsConnected && !IsRunning);
@@ -325,6 +327,38 @@ public sealed class AutoPolarAlignVM : DockableVM
     }
 
     // ── Connection management ─────────────────────────────────────────────────
+
+    private async Task ScanAndConnectAsync()
+    {
+        var ports = SerialPort.GetPortNames();
+        if (ports.Length == 0)
+        {
+            ConnectionStatus = "No COM ports found.";
+            return;
+        }
+
+        ConnectionStatus = $"Scanning {ports.Length} port(s)…";
+
+        using var scanCts = new CancellationTokenSource(TimeSpan.FromSeconds(6));
+        var probes  = ports.Select(p => ApaSerial.ProbeAsync(p, scanCts.Token)
+                                                 .ContinueWith(t => (Port: p, Found: !t.IsFaulted && t.Result)));
+        var results = await Task.WhenAll(probes);
+        var match   = results.FirstOrDefault(r => r.Found);
+
+        if (!match.Found)
+        {
+            ConnectionStatus = "No APA device found on any port.";
+            return;
+        }
+
+        Settings.ComPort = match.Port;
+        Settings.Save();
+
+        _connectionCts?.Cancel();
+        _connectionCts = new CancellationTokenSource();
+        await TryConnectAsync(_connectionCts.Token);
+        _ = ReconnectLoopAsync(_connectionCts.Token);
+    }
 
     private async Task ManualConnectAsync()
     {
