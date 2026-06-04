@@ -1,5 +1,5 @@
+using System.Collections.Generic;
 using System.ComponentModel.Composition;
-using System.Runtime.Serialization;
 using Newtonsoft.Json;
 using AutoPolarAlign.NinaPlugin.Alignment;
 using AutoPolarAlign.NinaPlugin.Dockable;
@@ -7,7 +7,9 @@ using AutoPolarAlign.NinaPlugin.Hardware;
 using AutoPolarAlign.NinaPlugin.Settings;
 using AutoPolarAlign.NinaPlugin.Tppa;
 using NINA.Core.Model;
+using NINA.Equipment.Interfaces.Mediator;
 using NINA.Sequencer.SequenceItem;
+using NINA.Sequencer.Validations;
 
 namespace AutoPolarAlign.NinaPlugin.Sequencer;
 
@@ -17,11 +19,25 @@ namespace AutoPolarAlign.NinaPlugin.Sequencer;
 [ExportMetadata("Icon",        Plugin.IconKey)]
 [ExportMetadata("Category",    "Telescope")]
 [JsonObject(MemberSerialization.OptIn)]
-public sealed class AutoPolarAlignSequenceItem : SequenceItem
+public sealed class AutoPolarAlignSequenceItem : SequenceItem, IValidatable
 {
+    private readonly ICameraMediator?    _camera;
+    private readonly ITelescopeMediator? _telescope;
+
+    // ── Constructors ──────────────────────────────────────────────────────────
+
+    [ImportingConstructor]
+    public AutoPolarAlignSequenceItem(ICameraMediator camera, ITelescopeMediator telescope)
+    {
+        _camera    = camera;
+        _telescope = telescope;
+    }
+
+    // Used by Clone() to carry mediator references to cloned instances.
+    private AutoPolarAlignSequenceItem(AutoPolarAlignSequenceItem src)
+        : this(src._camera!, src._telescope!) { }
+
     // ── Preset selection ──────────────────────────────────────────────────────
-    // Empty / "(Default)" → run with current settings.json as-is.
-    // Any other value → load that preset from disk before running.
 
     private string _presetName = AutoPolarAlignVM.DefaultPresetName;
 
@@ -32,34 +48,59 @@ public sealed class AutoPolarAlignSequenceItem : SequenceItem
         set { _presetName = string.IsNullOrWhiteSpace(value) ? AutoPolarAlignVM.DefaultPresetName : value; RaisePropertyChanged(); }
     }
 
-    // Drives the preset ComboBox in the view — read fresh from disk each time.
     public IReadOnlyList<string> AvailablePresets =>
     [
         AutoPolarAlignVM.DefaultPresetName,
         .. PresetManager.GetNames(),
     ];
 
-    public AutoPolarAlignSequenceItem() { }
+    // ── Validation ────────────────────────────────────────────────────────────
+
+    private IList<string> _issues = [];
+    public IList<string> Issues
+    {
+        get => _issues;
+        private set { _issues = value; RaisePropertyChanged(); }
+    }
+
+    public bool Validate()
+    {
+        var issues = new List<string>();
+
+        if (ApaSerial.Current?.IsConnected != true)
+            issues.Add("APA device not connected — open the Auto Polar Align panel and connect.");
+
+        if (_camera?.GetInfo().Connected != true)
+            issues.Add("Camera not connected.");
+
+        if (_telescope?.GetInfo().Connected != true)
+            issues.Add("Telescope not connected.");
+
+        bool tppaLoaded = AppDomain.CurrentDomain.GetAssemblies()
+            .Any(a => a.GetName().Name?.Contains("PolarAlignment") == true);
+        if (!tppaLoaded)
+            issues.Add("Three Point Polar Alignment plugin not found — install it from the NINA plugin store.");
+
+        Issues = issues;
+        return issues.Count == 0;
+    }
 
     // ── Execution ─────────────────────────────────────────────────────────────
+
     public override async Task Execute(IProgress<ApplicationStatus> progress, CancellationToken token)
     {
         var serial = ApaSerial.Current
             ?? throw new InvalidOperationException(
-                "AutoPolarAlign: Arduino not connected. Open the Auto Polar Align panel and connect first.");
+                "APA device not connected. Open the Auto Polar Align panel and connect first.");
 
         var settings = PluginSettings.Load();
 
-        var effectivePreset = string.IsNullOrWhiteSpace(PresetName) || PresetName == AutoPolarAlignVM.DefaultPresetName
-            ? null
-            : PresetName;
-
+        var effectivePreset = PresetName == AutoPolarAlignVM.DefaultPresetName ? null : PresetName;
         if (effectivePreset != null)
         {
             progress.Report(new ApplicationStatus { Status = $"Loading preset '{effectivePreset}'…" });
             var preset = PresetManager.Load(effectivePreset);
-            if (preset != null)
-                preset.ApplyTo(settings);
+            if (preset != null) preset.ApplyTo(settings);
         }
 
         await using var tppa = new TppaWsClient(settings);
@@ -68,9 +109,7 @@ public sealed class AutoPolarAlignSequenceItem : SequenceItem
         var loop = new AlignmentLoop(serial, tppa, settings);
         loop.StatusChanged      += s  => progress.Report(new ApplicationStatus { Status = s });
         loop.IterationCompleted += r  => progress.Report(new ApplicationStatus
-        {
-            Status = $"Iteration {r.Iteration}: {r.ErrorAfter:F2} arcmin  ×{r.ImprovementFactor:F1}"
-        });
+            { Status = $"Iteration {r.Iteration}: {r.ErrorAfter:F2} arcmin  ×{r.ImprovementFactor:F1}" });
         loop.LoopCompleted += args =>
         {
             if (args.Reason == LoopStopReason.Error)
@@ -81,8 +120,11 @@ public sealed class AutoPolarAlignSequenceItem : SequenceItem
     }
 
     // ── Clone ─────────────────────────────────────────────────────────────────
-    public override object Clone() => new AutoPolarAlignSequenceItem
+
+    public override object Clone()
     {
-        PresetName = PresetName,
-    };
+        var clone = new AutoPolarAlignSequenceItem(this) { PresetName = PresetName };
+        clone.CopyMetaData(this);
+        return clone;
+    }
 }
