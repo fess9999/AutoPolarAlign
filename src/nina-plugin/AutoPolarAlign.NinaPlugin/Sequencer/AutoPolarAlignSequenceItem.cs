@@ -81,6 +81,11 @@ public sealed class AutoPolarAlignSequenceItem : SequenceItem, IValidatable
         if (!tppaLoaded)
             issues.Add("Three Point Polar Alignment plugin not found — install it from the NINA plugin store.");
 
+        bool advApiLoaded = AppDomain.CurrentDomain.GetAssemblies()
+            .Any(a => a.GetName().Name == "ninaAPI");
+        if (!advApiLoaded)
+            issues.Add("Advanced API plugin (ninaAPI) not found — install it from the NINA plugin store.");
+
         Issues = issues;
         return issues.Count == 0;
     }
