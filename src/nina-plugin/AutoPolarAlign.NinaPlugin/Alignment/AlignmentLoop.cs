@@ -44,9 +44,13 @@ public sealed class AlignmentLoop
     private readonly PluginSettings _settings;
 
     // ── Learned coefficients (steps per arcminute) ────────────────────────────
-    // Updated via exponential moving average after each correction.
+    // Each valid measurement adds a sample; the active coeff is the rolling median.
+    // Median is robust to individual bad measurements that slip past the noise floor.
     private double? _stepsPerArcminAz;
     private double? _stepsPerArcminAlt;
+    private readonly List<double> _coeffSamplesAz  = new();
+    private readonly List<double> _coeffSamplesAlt = new();
+    private const int MaxCoeffSamples = 20;
 
     // ── ALT backlash tracking ─────────────────────────────────────────────────
     // AZ has no backlash tracking — MOVE AZ L/R always approaches from contact.
@@ -66,6 +70,10 @@ public sealed class AlignmentLoop
         _settings = settings;
         _stepsPerArcminAz  = settings.LearnedCoeffAz;
         _stepsPerArcminAlt = settings.LearnedCoeffAlt;
+        // Seed the sample window from persisted values so the first correction
+        // uses the learned coeff rather than falling back to ProbeSteps.
+        if (settings.LearnedCoeffAz.HasValue)  _coeffSamplesAz.Add(settings.LearnedCoeffAz.Value);
+        if (settings.LearnedCoeffAlt.HasValue) _coeffSamplesAlt.Add(settings.LearnedCoeffAlt.Value);
     }
 
     public void ResetCoefficients()
@@ -75,6 +83,8 @@ public sealed class AlignmentLoop
         _lastAltDir        = null;
         _altBacklashAccumulator = 0;
         _altBacklashSamples     = 0;
+        _coeffSamplesAz.Clear();
+        _coeffSamplesAlt.Clear();
         _settings.LearnedCoeffAz  = null;
         _settings.LearnedCoeffAlt = null;
         _settings.Save();
@@ -100,7 +110,7 @@ public sealed class AlignmentLoop
                 lastResult = initial;
                 LogMeasurement(iteration == 1 ? "Initial" : $"Iter {iteration}", initial);
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 LoopCompleted?.Invoke(new LoopCompletedArgs
                     { Reason = LoopStopReason.Error, ErrorMessage = ex.Message });
@@ -134,8 +144,8 @@ public sealed class AlignmentLoop
                 ct.ThrowIfCancellationRequested();
                 innerCount++;
 
-                long azSteps  = azLocked  ? 0 : ComputeSteps(current.AzimuthError,  _stepsPerArcminAz);
-                long altSteps = altLocked ? 0 : ComputeSteps(current.AltitudeError, _stepsPerArcminAlt);
+                long azSteps  = azLocked  ? 0 : ComputeSteps(current.AzimuthError,  _stepsPerArcminAz,  _settings.MaxSteps);
+                long altSteps = altLocked ? 0 : ComputeSteps(current.AltitudeError, _stepsPerArcminAlt, _settings.MaxSteps);
 
                 if (azSteps == 0 && altSteps == 0) break;
 
@@ -147,6 +157,7 @@ public sealed class AlignmentLoop
                         $"Iteration {iteration}.{innerCount}: AZ {azDir} {azSteps}st, " +
                         $"ALT {altDir} {altSteps}st…");
 
+                    _tppa.SuppressLog = true;
                     if (azSteps > 0 && altSteps > 0)
                     {
                         PhaseChanged?.Invoke(new("Both",    azDir, altDir, azSteps, altSteps));
@@ -164,11 +175,15 @@ public sealed class AlignmentLoop
                     }
                     PhaseChanged?.Invoke(MotorPhaseInfo.Idle);
                 }
-                catch (Exception ex)
+                catch (Exception ex) when (ex is not OperationCanceledException)
                 {
                     LoopCompleted?.Invoke(new LoopCompletedArgs
                         { Reason = LoopStopReason.Error, ErrorMessage = $"Motor error: {ex.Message}" });
                     return;
+                }
+                finally
+                {
+                    _tppa.SuppressLog = false;
                 }
 
                 string prevAltDir = _lastAltDir ?? altDir;
@@ -177,11 +192,14 @@ public sealed class AlignmentLoop
                 StatusChanged?.Invoke($"Iteration {iteration}.{innerCount}: measuring…");
                 try
                 {
+                    // Discard any TPPA results that arrived during the motor move so
+                    // MeasureAsync reads the next genuinely post-correction result.
+                    _tppa.DrainMessages();
                     current    = await MeasureAsync(ct);
                     lastResult = current;
                     LogMeasurement($"#{iteration}.{innerCount}", current);
                 }
-                catch (Exception ex)
+                catch (Exception ex) when (ex is not OperationCanceledException)
                 {
                     LoopCompleted?.Invoke(new LoopCompletedArgs
                         { Reason = LoopStopReason.Error, ErrorMessage = ex.Message });
@@ -282,14 +300,17 @@ public sealed class AlignmentLoop
 
     // ── Step computation ──────────────────────────────────────────────────────
 
-    private long ComputeSteps(double errorArcmin, double? coeff)
+    private long ComputeSteps(double errorArcmin, double? coeff, long maxSteps)
     {
         if (coeff is null) return _settings.ProbeSteps;
         if (errorArcmin < _settings.ThresholdArcmin) return 0;
-        return Math.Max(1L, (long)(errorArcmin * coeff.Value));
+        var raw = (long)(errorArcmin * coeff.Value * _settings.CorrectionPercent / 100.0);
+        if (raw > maxSteps)
+            StatusChanged?.Invoke($"Step cap: {raw:N0} → {maxSteps:N0}  (coeff={coeff.Value:F0}, error={errorArcmin:F2}', corr={_settings.CorrectionPercent}%)");
+        return Math.Clamp(raw, 1L, maxSteps);
     }
 
-    // ── Coefficient update (exponential moving average) ───────────────────────
+    // ── Coefficient update (rolling median) ──────────────────────────────────
 
     private void UpdateCoefficients(TppaResult before, TppaResult current,
                                     long azSteps, long altSteps)
@@ -301,33 +322,66 @@ public sealed class AlignmentLoop
         //
         //  Same direction:   moved = before − after   (normal reduction)
         //  Direction flipped: moved = before + after  (zero-crossing)
-        double azMoved  = before.AzDirection == current.AzDirection
-            ? before.AzimuthError  - current.AzimuthError
-            : before.AzimuthError  + current.AzimuthError;
+        bool azFlipped  = before.AzDirection  != current.AzDirection;
+        bool altFlipped = before.AltDirection != current.AltDirection;
 
-        double altMoved = before.AltDirection == current.AltDirection
-            ? before.AltitudeError - current.AltitudeError
-            : before.AltitudeError + current.AltitudeError;
+        double azMoved  = azFlipped
+            ? before.AzimuthError  + current.AzimuthError
+            : before.AzimuthError  - current.AzimuthError;
 
-        if (azSteps > 0 && Math.Abs(azMoved) > 0)
+        double altMoved = altFlipped
+            ? before.AltitudeError + current.AltitudeError
+            : before.AltitudeError - current.AltitudeError;
+
+        if (azSteps > 0)
         {
-            double c = azSteps / Math.Abs(azMoved);
-            _stepsPerArcminAz = _stepsPerArcminAz is null
-                ? c
-                : _stepsPerArcminAz.Value * 0.6 + c * 0.4;
+            if (Math.Abs(azMoved) < _settings.ThresholdArcmin)
+                StatusChanged?.Invoke(
+                    $"Coeff AZ: moved {azMoved:F2}' < {_settings.ThresholdArcmin:F2}' threshold — update skipped");
+            else
+            {
+                double c = azSteps / Math.Abs(azMoved);
+                AddCoeffSample(_coeffSamplesAz, c);
+                _stepsPerArcminAz = CoeffMedian(_coeffSamplesAz);
+                StatusChanged?.Invoke(
+                    $"Coeff AZ: sample {c:F0} → median {_stepsPerArcminAz:F0} (n={_coeffSamplesAz.Count})");
+            }
         }
 
-        if (altSteps > 0 && Math.Abs(altMoved) > 0)
+        if (altSteps > 0)
         {
-            double c = altSteps / Math.Abs(altMoved);
-            _stepsPerArcminAlt = _stepsPerArcminAlt is null
-                ? c
-                : _stepsPerArcminAlt.Value * 0.6 + c * 0.4;
+            if (Math.Abs(altMoved) < _settings.ThresholdArcmin)
+                StatusChanged?.Invoke(
+                    $"Coeff ALT: moved {altMoved:F2}' < {_settings.ThresholdArcmin:F2}' threshold — update skipped");
+            else
+            {
+                double c = altSteps / Math.Abs(altMoved);
+                AddCoeffSample(_coeffSamplesAlt, c);
+                _stepsPerArcminAlt = CoeffMedian(_coeffSamplesAlt);
+                StatusChanged?.Invoke(
+                    $"Coeff ALT: sample {c:F0} → median {_stepsPerArcminAlt:F0} (n={_coeffSamplesAlt.Count})");
+            }
         }
 
         _settings.LearnedCoeffAz  = _stepsPerArcminAz;
         _settings.LearnedCoeffAlt = _stepsPerArcminAlt;
         _settings.Save();
+    }
+
+    private static void AddCoeffSample(List<double> samples, double c)
+    {
+        samples.Add(c);
+        if (samples.Count > MaxCoeffSamples)
+            samples.RemoveAt(0);
+    }
+
+    private static double CoeffMedian(List<double> samples)
+    {
+        var sorted = samples.OrderBy(x => x).ToList();
+        int mid = sorted.Count / 2;
+        return sorted.Count % 2 == 0
+            ? (sorted[mid - 1] + sorted[mid]) / 2.0
+            : sorted[mid];
     }
 
     // ── ALT backlash detection ────────────────────────────────────────────────
@@ -366,9 +420,9 @@ public sealed class AlignmentLoop
             $"ALT backlash check ({prevAltDir}→{newAltDir}): " +
             $"expected {Dms.Format(expected)}  actual {Dms.Format(actual)}  deficit {Dms.Format(deficit)}");
 
-        if (deficit < _settings.ThresholdArcmin)
+        if (deficit <= 0)
         {
-            StatusChanged?.Invoke($"ALT backlash: deficit {Dms.Format(deficit)} < threshold — not significant.");
+            StatusChanged?.Invoke($"ALT backlash: actual {Dms.Format(actual)} > expected {Dms.Format(expected)} — overshoot, no sample.");
             return;
         }
 

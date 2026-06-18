@@ -24,6 +24,8 @@ public sealed class SequentialTppaClient : ITppaClient
     /// <inheritdoc/>
     public IAsyncEnumerable<TppaWsResponse> Messages => DequeueAsync();
 
+    public bool SuppressLog { get; set; }
+
     private async IAsyncEnumerable<TppaWsResponse> DequeueAsync(
         [EnumeratorCancellation] CancellationToken ct = default)
     {
@@ -45,6 +47,8 @@ public sealed class SequentialTppaClient : ITppaClient
     public Task StartAlignmentAsync(CancellationToken ct) => Task.CompletedTask;
 
     public Task StopAsync(CancellationToken ct = default) => Task.CompletedTask;
+
+    public void DrainMessages() { }  // queue is demand-driven; nothing to drain in tests
 
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 }
