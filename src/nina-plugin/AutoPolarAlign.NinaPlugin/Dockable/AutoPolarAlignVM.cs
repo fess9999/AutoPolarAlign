@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.ComponentModel.Composition;
+using System.IO;
 using System.IO.Ports;
 using System.Windows;
 using System.Windows.Input;
@@ -181,9 +182,10 @@ public sealed class AutoPolarAlignVM : DockableVM
     private string _moveSteps = "1000";
     public string MoveSteps { get => _moveSteps; set { _moveSteps = value; RaisePropertyChanged(); } }
 
+    private StreamWriter? _sessionLog;
+
     // ── Collections ───────────────────────────────────────────────────────────
 
-    public ObservableCollection<string> Log           { get; } = new();
     public ObservableCollection<string> AvailablePorts { get; } = new();
 
     // ── Commands ──────────────────────────────────────────────────────────────
@@ -194,8 +196,6 @@ public sealed class AutoPolarAlignVM : DockableVM
     public ICommand StopCommand               { get; }
     public ICommand HomeScrewsCommand         { get; }
     public ICommand ResetLearningCommand      { get; }
-    public ICommand ClearLogCommand           { get; }
-    public ICommand CopyLogCommand            { get; }
     public ICommand ScanCommand               { get; }
     public ICommand RefreshPortsCommand       { get; }
     public ICommand RefreshPositionsCommand   { get; }
@@ -226,9 +226,6 @@ public sealed class AutoPolarAlignVM : DockableVM
         ImageGeometry = gg;
 
         // ── Commands ──
-        ClearLogCommand         = new RelayCommand(() => Log.Clear());
-        CopyLogCommand          = new RelayCommand(() =>
-            Clipboard.SetText(string.Join(Environment.NewLine, Log)));
         ScanCommand             = new AsyncRelayCommand(ScanAndConnectAsync,  () => !IsConnected && !IsRunning);
         ConnectCommand          = new AsyncRelayCommand(ManualConnectAsync,  () => !IsConnected);
         DisconnectCommand       = new RelayCommand(ManualDisconnect,         () => IsConnected);
@@ -257,7 +254,7 @@ public sealed class AutoPolarAlignVM : DockableVM
 
         // ── Wire serial log to UI ──
         _serial.Logged += OnSerialLogged;
-        Presets.Logged += msg => AppendLog(msg);
+        Presets.Logged += msg => InvokeOnUI(() => WriteToLog(msg));
         _serial.TouchDetected        += OnTouchDetected;
         _serial.TouchReleased        += OnTouchReleased;
         _serial.UnexpectedDisconnect += OnUnexpectedDisconnect;
@@ -272,8 +269,6 @@ public sealed class AutoPolarAlignVM : DockableVM
         foreach (var p in SerialPort.GetPortNames()) AvailablePorts.Add(p);
     }
 
-    private const int MaxLogLines = 400;
-
     private void InvokeOnUI(Action action)
     {
         if (Application.Current?.Dispatcher.CheckAccess() == true)
@@ -282,12 +277,38 @@ public sealed class AutoPolarAlignVM : DockableVM
             Application.Current?.Dispatcher.Invoke(action);
     }
 
-    private void OnSerialLogged(string msg) => InvokeOnUI(() => AppendLog(msg));
+    private void OnSerialLogged(string msg) => InvokeOnUI(() => WriteToLog(msg));
 
-    private void AppendLog(string msg)
+    private void OpenSessionLog()
     {
-        Log.Add(msg);
-        while (Log.Count > MaxLogLines) Log.RemoveAt(0);
+        try
+        {
+            var dir = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "NINA", "AutoPolarAlign", "logs");
+            Directory.CreateDirectory(dir);
+            var path = Path.Combine(dir, $"session_{DateTime.Now:yyyy-MM-dd_HH-mm-ss}.log");
+            _sessionLog = new StreamWriter(path, append: false, System.Text.Encoding.UTF8) { AutoFlush = true };
+            _sessionLog.WriteLine($"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] Session started");
+        }
+        catch { _sessionLog = null; }
+    }
+
+    private void CloseSessionLog()
+    {
+        try
+        {
+            _sessionLog?.WriteLine($"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] Session ended");
+            _sessionLog?.Dispose();
+        }
+        catch { }
+        _sessionLog = null;
+    }
+
+    private void WriteToLog(string msg)
+    {
+        try { _sessionLog?.WriteLine($"[{DateTime.Now:HH:mm:ss}] {msg}"); }
+        catch { }
     }
 
     // ── Connection management ─────────────────────────────────────────────────
@@ -436,7 +457,7 @@ public sealed class AutoPolarAlignVM : DockableVM
                 NoiseArcmin           = Settings.SimNoiseArcmin,
                 PlateSolveDelayMs     = Settings.SimPlateSolveDelayMs,
             };
-            AppendLog("[SIM] TPAA simulation mode active");
+            WriteToLog("[SIM] TPAA simulation mode active");
         }
         else
         {
@@ -446,10 +467,10 @@ public sealed class AutoPolarAlignVM : DockableVM
         _loop = new AlignmentLoop(_serial, _tppa, Settings);
         _loop.IterationCompleted += r    => InvokeOnUI(() => OnIteration(r));
         _loop.LoopCompleted      += a    => InvokeOnUI(() => OnLoopCompleted(a));
-        _loop.StatusChanged      += s    => InvokeOnUI(() => { StatusText = s; AppendLog(s); });
+        _loop.StatusChanged      += s    => InvokeOnUI(() => { StatusText = s; WriteToLog(s); });
         _loop.PhaseChanged       += info => InvokeOnUI(() => SetVizPhase(info));
         if (_tppa is TppaWsClient ws)
-            ws.LogMessage += s => InvokeOnUI(() => AppendLog(s));
+            ws.LogMessage += s => InvokeOnUI(() => WriteToLog(s));
     }
 
     private async Task StartLoopAsync()
@@ -463,20 +484,21 @@ public sealed class AutoPolarAlignVM : DockableVM
         _loopCts         = new CancellationTokenSource();
         IsRunning        = true;
         CurrentIteration = 0;
-        Log.Clear();
         CoeffAzText  = Settings.CoeffSamplesAz.Count  == 0 ? "learning…" : $"{Settings.CoeffSamplesAz.Average():F1} st/' (n={Settings.CoeffSamplesAz.Count})";
         CoeffAltText = Settings.CoeffSamplesAlt.Count == 0 ? "learning…" : $"{Settings.CoeffSamplesAlt.Average():F1} st/' (n={Settings.CoeffSamplesAlt.Count})";
 
+        OpenSessionLog();
         try
         {
             await _tppa!.ConnectAsync(_loopCts.Token);
             await _loop!.RunAsync(_loopCts.Token);
         }
-        catch (OperationCanceledException) { StatusText = "Stopped."; AppendLog("Stopped."); }
-        catch (Exception ex)               { StatusText = $"Error: {ex.Message}"; }
+        catch (OperationCanceledException) { StatusText = "Stopped."; WriteToLog("Stopped."); }
+        catch (Exception ex)               { StatusText = $"Error: {ex.Message}"; WriteToLog($"Error: {ex.Message}"); }
         finally
         {
             IsRunning = false;
+            CloseSessionLog();
             using var stopCts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
             try { await (_tppa?.StopAsync(stopCts.Token) ?? Task.CompletedTask); } catch { }
         }
@@ -500,7 +522,7 @@ public sealed class AutoPolarAlignVM : DockableVM
         _loop?.ResetAll();
         CoeffAzText  = "learning…";
         CoeffAltText = "learning…";
-        AppendLog("Coefficient learning reset.");
+        StatusText   = "Coefficient learning reset.";
     }
 
     // ── Jog & positions ───────────────────────────────────────────────────────
@@ -515,7 +537,7 @@ public sealed class AutoPolarAlignVM : DockableVM
             await _serial.MoveAsync($"JOG {axis} {sign * steps}", CancellationToken.None);
             await RefreshPositionsAsync();
         }
-        catch (Exception ex) { AppendLog($"! Jog error: {ex.Message}"); }
+        catch (Exception ex) { StatusText = $"Jog error: {ex.Message}"; WriteToLog($"Jog error: {ex.Message}"); }
         finally { IsMoving = false; }
     }
 
@@ -658,10 +680,10 @@ public sealed class AutoPolarAlignVM : DockableVM
         try
         {
             long pos = await _serial.MoveAzAsync(dir, steps, CancellationToken.None);
-            AppendLog($"MOVE AZ {dir} {steps} → az={pos}");
+            StatusText = $"MOVE AZ {dir} {steps} → az={pos}";
             await RefreshPositionsAsync();
         }
-        catch (Exception ex) { AppendLog($"! MOVE AZ {dir}: {ex.Message}"); }
+        catch (Exception ex) { StatusText = $"MOVE AZ {dir} error: {ex.Message}"; }
         finally { IsMoving = false; SetVizPhase("Idle"); }
     }
 
@@ -674,10 +696,10 @@ public sealed class AutoPolarAlignVM : DockableVM
         try
         {
             long pos = await _serial.MoveAltAsync(dir, steps, CancellationToken.None);
-            AppendLog($"MOVE ALT {dir} {steps} → alt={pos}");
+            StatusText = $"MOVE ALT {dir} {steps} → alt={pos}";
             await RefreshPositionsAsync();
         }
-        catch (Exception ex) { AppendLog($"! MOVE ALT {dir}: {ex.Message}"); }
+        catch (Exception ex) { StatusText = $"MOVE ALT {dir} error: {ex.Message}"; }
         finally { IsMoving = false; SetVizPhase("Idle"); }
     }
 
@@ -689,10 +711,10 @@ public sealed class AutoPolarAlignVM : DockableVM
         try
         {
             var (x, y) = await _serial.HomeAzAsync(CancellationToken.None);
-            AppendLog($"HOME AZ → X={x} Y={y}");
+            StatusText = $"HOME AZ → X={x} Y={y}";
             await RefreshPositionsAsync();
         }
-        catch (Exception ex) { AppendLog($"! HOME AZ: {ex.Message}"); }
+        catch (Exception ex) { StatusText = $"HOME AZ error: {ex.Message}"; }
         finally { IsMoving = false; SetVizPhase("Idle"); }
     }
 
@@ -710,11 +732,11 @@ public sealed class AutoPolarAlignVM : DockableVM
         CoeffAzText  = r.CoeffAz  is null ? "learning…" : $"{r.CoeffAz.Value:F1} st/'";
         CoeffAltText = r.CoeffAlt is null ? "learning…" : $"{r.CoeffAlt.Value:F1} st/'";
 
-        // One compact line per correction showing per-axis before→after and steps moved
+        // One compact line per correction written to the session log
         string coeffStr = (r.CoeffAz is not null && r.CoeffAlt is not null)
             ? $"  coeff {r.CoeffAz.Value:F0}/{r.CoeffAlt.Value:F0}"
             : "";
-        AppendLog(
+        WriteToLog(
             $"  #{r.Iteration}  " +
             $"AZ {Dms.Format(r.AzErrorBefore)}→{Dms.Format(r.AzErrorAfter)} {r.AzDirection}({r.AzSteps}st)  " +
             $"ALT {Dms.Format(r.AltErrorBefore)}→{Dms.Format(r.AltErrorAfter)} {r.AltDirection}({r.AltSteps}st)  " +
@@ -732,6 +754,6 @@ public sealed class AutoPolarAlignVM : DockableVM
             LoopStopReason.Error         => $"Error: {args.ErrorMessage}",
             _                            => "Stopped."
         };
-        AppendLog(StatusText);
+        WriteToLog(StatusText);
     }
 }

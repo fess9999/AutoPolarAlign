@@ -30,109 +30,129 @@
             <Setter Property="FontSize" Value="10"/>
             <Setter Property="Margin" Value="1,1"/>
         </Style>
-        <Style x:Key="Log" TargetType="ListBox">
-            <Setter Property="Background" Value="Transparent"/>
-            <Setter Property="BorderBrush" Value="#333333"/>
-            <Setter Property="Foreground" Value="#CCCCCC"/>
-            <Setter Property="FontFamily" Value="Consolas"/>
-            <Setter Property="FontSize" Value="10"/>
-            <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled"/>
-        </Style>
     </UserControl.Resources>
 
-    <TabControl>
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel Margin="8">
 
-        <!-- ═══════════════════════════════════════════════════════════════════ -->
-        <!--  OPERATE TAB                                                         -->
-        <!-- ═══════════════════════════════════════════════════════════════════ -->
-        <TabItem Header="Operate">
-            <Grid Margin="8">
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto"/>  <!-- controls + viz -->
-                    <RowDefinition Height="*"/>     <!-- log full-width -->
-                </Grid.RowDefinitions>
+            <!-- ── Controls (left) + visualisation (right) ── -->
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" MinWidth="230"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
 
-                <!-- ── Top row: controls (left) + visualisation (right) ── -->
-                <Grid Grid.Row="0">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto" MinWidth="230"/>
-                        <ColumnDefinition Width="*"/>
-                    </Grid.ColumnDefinitions>
+                <!-- ── Left column: controls ── -->
+                <StackPanel Grid.Column="0" Margin="0,0,10,0">
 
-                    <!-- ── Left column: controls ── -->
-                    <StackPanel Grid.Column="0" Margin="0,0,10,0">
-
-                        <!-- Connection status pill -->
-                        <Border CornerRadius="3" Padding="6,3" Margin="0,4,0,6" HorizontalAlignment="Left">
-                            <Border.Style>
-                                <Style TargetType="Border">
-                                    <Setter Property="Background" Value="#CC553333"/>
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding IsConnected}" Value="True">
-                                            <Setter Property="Background" Value="#CC335533"/>
-                                        </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </Border.Style>
-                            <TextBlock Text="{Binding ConnectionStatus}" FontSize="11" FontWeight="SemiBold"/>
-                        </Border>
-
-                        <!-- Alignment buttons -->
-                        <TextBlock Text="Alignment" Style="{StaticResource H}"/>
-                        <StackPanel Orientation="Horizontal">
-                            <Button Content="Start"   Width="72" Margin="0,0,6,0" Command="{Binding StartCommand}"/>
-                            <Button Content="Stop"    Width="72" Margin="0,0,6,0" Command="{Binding StopCommand}"/>
-                            <Button Content="Home AZ" Margin="0,0,0,0"
-                                    Command="{Binding HomeScrewsCommand}"
-                                    ToolTip="Move both AZ screws to rod contact (HOME AZ)"/>
-                        </StackPanel>
-
-                        <!-- Status -->
-                        <TextBlock Text="Status" Style="{StaticResource H}" Margin="0,6,0,3"/>
-                        <TextBlock Text="{Binding StatusText}" TextWrapping="Wrap" FontSize="11" Margin="0,0,0,2"/>
-                        <Grid>
-                            <Grid.ColumnDefinitions><ColumnDefinition Width="90"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                            <TextBlock Grid.Column="0" Text="Iteration:" Style="{StaticResource Lbl}"/>
-                            <TextBlock Grid.Column="1" FontSize="12" VerticalAlignment="Center">
-                                <TextBlock.Text><MultiBinding StringFormat="{}{0} / {1}">
-                                    <Binding Path="CurrentIteration"/><Binding Path="Settings.MaxIterations"/>
-                                </MultiBinding></TextBlock.Text>
-                            </TextBlock>
-                        </Grid>
-
-                        <!-- Polar Error -->
-                        <TextBlock Text="Polar Error" Style="{StaticResource H}" Margin="0,4,0,3"/>
-                        <Grid>
-                            <Grid.ColumnDefinitions><ColumnDefinition Width="90"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="18"/><RowDefinition Height="18"/><RowDefinition Height="20"/>
-                            </Grid.RowDefinitions>
-                            <TextBlock Grid.Row="0" Grid.Column="0" Text="AZ error:"    Style="{StaticResource Lbl}"/>
-                            <TextBlock Grid.Row="0" Grid.Column="1" FontSize="12" VerticalAlignment="Center" Text="{Binding AzErrorText}"/>
-                            <TextBlock Grid.Row="1" Grid.Column="0" Text="ALT error:"   Style="{StaticResource Lbl}"/>
-                            <TextBlock Grid.Row="1" Grid.Column="1" FontSize="12" VerticalAlignment="Center" Text="{Binding AltErrorText}"/>
-                            <TextBlock Grid.Row="2" Grid.Column="0" Text="Total error:" Style="{StaticResource Lbl}"/>
-                            <TextBlock Grid.Row="2" Grid.Column="1" FontWeight="SemiBold" FontSize="13" VerticalAlignment="Center" Text="{Binding TotalErrorText}"/>
-                        </Grid>
-
-                        <!-- Coefficients -->
-                        <TextBlock Text="Derived Coefficients" Style="{StaticResource H}" Margin="0,4,0,3"/>
-                        <Grid>
-                            <Grid.ColumnDefinitions><ColumnDefinition Width="90"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                            <Grid.RowDefinitions><RowDefinition Height="18"/><RowDefinition Height="18"/></Grid.RowDefinitions>
-                            <TextBlock Grid.Row="0" Grid.Column="0" Text="AZ steps/':"  Style="{StaticResource Lbl}"/>
-                            <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding CoeffAzText}"  Foreground="#88BBEE" FontSize="11" VerticalAlignment="Center"/>
-                            <TextBlock Grid.Row="1" Grid.Column="0" Text="ALT steps/':" Style="{StaticResource Lbl}"/>
-                            <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding CoeffAltText}" Foreground="#88BBEE" FontSize="11" VerticalAlignment="Center"/>
-                        </Grid>
-                        <Button Content="Reset Learning" HorizontalAlignment="Left" Margin="0,4,0,0"
-                                Command="{Binding ResetLearningCommand}"
-                                ToolTip="Clear learned AZ/ALT coefficients — next run will use probe step"/>
+                    <!-- Connection (status, port selector, controls — always visible) -->
+                    <TextBlock Text="Connection" Style="{StaticResource H}" Margin="0,4,0,3"/>
+                    <Border CornerRadius="3" Padding="6,3" Margin="0,0,0,6" HorizontalAlignment="Left">
+                        <Border.Style>
+                            <Style TargetType="Border">
+                                <Setter Property="Background" Value="#CC553333"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsConnected}" Value="True">
+                                        <Setter Property="Background" Value="#CC335533"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Border.Style>
+                        <TextBlock Text="{Binding ConnectionStatus}" FontSize="11" FontWeight="SemiBold"/>
+                    </Border>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="30"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Text="COM port:" Style="{StaticResource Lbl}" Margin="0,0,4,0"/>
+                        <ComboBox  Grid.Column="1" Margin="0,0,4,0"
+                                   ItemsSource="{Binding AvailablePorts}"
+                                   SelectedItem="{Binding Settings.ComPort}"/>
+                        <Button    Grid.Column="2" Content="↻" Command="{Binding RefreshPortsCommand}" ToolTip="Refresh ports"/>
+                    </Grid>
+                    <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                        <Button Content="Scan" Width="50" Margin="0,0,6,0"
+                                Command="{Binding ScanCommand}"
+                                ToolTip="Probe all COM ports and connect to the first APA device found"/>
+                        <Button Content="Connect"    Width="74" Margin="0,0,6,0"
+                                Command="{Binding ConnectCommand}"/>
+                        <Button Content="Disconnect" Width="74"
+                                Command="{Binding DisconnectCommand}"/>
                     </StackPanel>
 
-                    <!-- ── Right column: motor visualisation ── -->
-                    <Viewbox Grid.Column="1" Stretch="Uniform" HorizontalAlignment="Left" VerticalAlignment="Top" MaxHeight="360">
-                      <Canvas Width="320" Height="172" Background="Transparent">
+                    <!-- Preset quick-selector (full management lives on the plugin Options page) -->
+                    <TextBlock Text="Preset" Style="{StaticResource H}"/>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <ComboBox Grid.Column="0" Margin="0,0,4,0"
+                                  ItemsSource="{Binding Presets.Names}"
+                                  SelectedItem="{Binding Presets.SelectedPreset}"/>
+                        <Button Grid.Column="1" Content="Load" Width="46"
+                                Command="{Binding Presets.LoadCommand}"
+                                ToolTip="Apply selected preset to all settings"/>
+                    </Grid>
+
+                    <!-- Alignment buttons -->
+                    <TextBlock Text="Alignment" Style="{StaticResource H}"/>
+                    <StackPanel Orientation="Horizontal">
+                        <Button Content="Start"   Width="72" Margin="0,0,6,0" Command="{Binding StartCommand}"/>
+                        <Button Content="Stop"    Width="72" Margin="0,0,6,0" Command="{Binding StopCommand}"/>
+                        <Button Content="Home AZ" Margin="0,0,0,0"
+                                Command="{Binding HomeScrewsCommand}"
+                                ToolTip="Move both AZ screws to rod contact (HOME AZ)"/>
+                    </StackPanel>
+
+                    <!-- Status -->
+                    <TextBlock Text="Status" Style="{StaticResource H}" Margin="0,6,0,3"/>
+                    <TextBlock Text="{Binding StatusText}" TextWrapping="Wrap" FontSize="11" Margin="0,0,0,2"/>
+                    <Grid>
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="90"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Text="Iteration:" Style="{StaticResource Lbl}"/>
+                        <TextBlock Grid.Column="1" FontSize="12" VerticalAlignment="Center">
+                            <TextBlock.Text><MultiBinding StringFormat="{}{0} / {1}">
+                                <Binding Path="CurrentIteration"/><Binding Path="Settings.MaxIterations"/>
+                            </MultiBinding></TextBlock.Text>
+                        </TextBlock>
+                    </Grid>
+
+                    <!-- Polar Error -->
+                    <TextBlock Text="Polar Error" Style="{StaticResource H}" Margin="0,4,0,3"/>
+                    <Grid>
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="90"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="18"/><RowDefinition Height="18"/><RowDefinition Height="20"/>
+                        </Grid.RowDefinitions>
+                        <TextBlock Grid.Row="0" Grid.Column="0" Text="AZ error:"    Style="{StaticResource Lbl}"/>
+                        <TextBlock Grid.Row="0" Grid.Column="1" FontSize="12" VerticalAlignment="Center" Text="{Binding AzErrorText}"/>
+                        <TextBlock Grid.Row="1" Grid.Column="0" Text="ALT error:"   Style="{StaticResource Lbl}"/>
+                        <TextBlock Grid.Row="1" Grid.Column="1" FontSize="12" VerticalAlignment="Center" Text="{Binding AltErrorText}"/>
+                        <TextBlock Grid.Row="2" Grid.Column="0" Text="Total error:" Style="{StaticResource Lbl}"/>
+                        <TextBlock Grid.Row="2" Grid.Column="1" FontWeight="SemiBold" FontSize="13" VerticalAlignment="Center" Text="{Binding TotalErrorText}"/>
+                    </Grid>
+
+                    <!-- Coefficients -->
+                    <TextBlock Text="Derived Coefficients" Style="{StaticResource H}" Margin="0,4,0,3"/>
+                    <Grid>
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="90"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions><RowDefinition Height="18"/><RowDefinition Height="18"/></Grid.RowDefinitions>
+                        <TextBlock Grid.Row="0" Grid.Column="0" Text="AZ steps/':"  Style="{StaticResource Lbl}"/>
+                        <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding CoeffAzText}"  Foreground="#88BBEE" FontSize="11" VerticalAlignment="Center"/>
+                        <TextBlock Grid.Row="1" Grid.Column="0" Text="ALT steps/':" Style="{StaticResource Lbl}"/>
+                        <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding CoeffAltText}" Foreground="#88BBEE" FontSize="11" VerticalAlignment="Center"/>
+                    </Grid>
+                    <Button Content="Reset Learning" HorizontalAlignment="Left" Margin="0,4,0,0"
+                            Command="{Binding ResetLearningCommand}"
+                            ToolTip="Clear learned AZ/ALT coefficients — next run will use probe step"/>
+                </StackPanel>
+
+                <!-- ── Right column: motor visualisation ── -->
+                <Viewbox Grid.Column="1" Stretch="Uniform" HorizontalAlignment="Left" VerticalAlignment="Top" MaxHeight="360">
+                  <Canvas Width="320" Height="172" Background="Transparent">
 
                     <!-- AZ TOP VIEW label -->
                     <TextBlock Canvas.Left="0" Canvas.Top="3" Width="320" TextAlignment="Center"
@@ -470,113 +490,18 @@
                                Text="{Binding VizPhaseLabel}" FontFamily="Consolas" FontSize="8" Foreground="#667788"/>
                   </Canvas>
                 </Viewbox>
-                </Grid><!-- end inner 2-column grid -->
-
-                <!-- ── Log: full width below both columns ── -->
-                <Expander Grid.Row="1" Margin="0,6,0,0" IsExpanded="True">
-                    <Expander.Header>
-                        <StackPanel Orientation="Horizontal">
-                            <TextBlock Text="Log" FontWeight="Bold" FontSize="11"
-                                       Foreground="{DynamicResource PrimaryBrush}"/>
-                            <Button Content="Clear" FontSize="10" Padding="6,0" Margin="8,0,0,0"
-                                    VerticalAlignment="Center" Command="{Binding ClearLogCommand}"/>
-                            <Button Content="Copy" FontSize="10" Padding="6,0" Margin="4,0,0,0"
-                                    VerticalAlignment="Center" Command="{Binding CopyLogCommand}"/>
-                        </StackPanel>
-                    </Expander.Header>
-                    <ListBox x:Name="OperateLog" ItemsSource="{Binding Log}" Style="{StaticResource Log}"
-                             MinHeight="80" Margin="0,4,0,0"/>
-                </Expander>
             </Grid>
-        </TabItem>
 
-        <!-- ═══════════════════════════════════════════════════════════════════ -->
-        <!--  SETUP TAB                                                           -->
-        <!-- ═══════════════════════════════════════════════════════════════════ -->
-        <TabItem Header="Setup">
-            <ScrollViewer VerticalScrollBarVisibility="Auto">
-                <StackPanel Margin="8">
-
-                    <!-- ── Presets + Connection (2 columns) ── -->
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="12"/>
-                            <ColumnDefinition Width="*"/>
-                        </Grid.ColumnDefinitions>
-
-                        <!-- LEFT: Presets -->
-                        <StackPanel Grid.Column="0">
-                            <TextBlock Text="Presets" Style="{StaticResource H}"/>
-                            <TextBlock Text="Named snapshots of all alignment settings. (Default) = current settings.json."
-                                       Foreground="#666666" FontSize="10" Margin="0,0,0,6" TextWrapping="Wrap"/>
-                            <Grid Margin="0,0,0,4">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="Auto"/>
-                                    <ColumnDefinition Width="Auto"/>
-                                    <ColumnDefinition Width="Auto"/>
-                                </Grid.ColumnDefinitions>
-                                <ComboBox Grid.Column="0" Margin="0,0,4,0"
-                                          ItemsSource="{Binding Presets}"
-                                          SelectedItem="{Binding SelectedPreset}"/>
-                                <Button Grid.Column="1" Content="Load"   Width="46" Margin="0,0,3,0"
-                                        Command="{Binding LoadPresetCommand}"
-                                        ToolTip="Apply selected preset to all settings"/>
-                                <Button Grid.Column="2" Content="Delete" Width="46" Margin="0,0,3,0"
-                                        Command="{Binding DeletePresetCommand}"
-                                        ToolTip="Delete selected preset file"/>
-                                <Button Grid.Column="3" Content="↻"     Width="26"
-                                        Command="{Binding RefreshPresetsCommand}"
-                                        ToolTip="Rescan presets folder"/>
-                            </Grid>
-                            <Grid Margin="0,0,0,4">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="Auto"/>
-                                </Grid.ColumnDefinitions>
-                                <TextBox Grid.Column="0" Margin="0,0,4,0"
-                                         Text="{Binding PresetName, UpdateSourceTrigger=PropertyChanged}"
-                                         FontSize="11" FontFamily="Consolas"
-                                         ToolTip="Name for the preset to save"/>
-                                <Button Grid.Column="1" Content="Save" Width="46"
-                                        Command="{Binding SavePresetCommand}"
-                                        ToolTip="Save all current settings as a named preset"/>
-                            </Grid>
-                        </StackPanel>
-
-                        <!-- RIGHT: Connection -->
-                        <StackPanel Grid.Column="2">
-                            <TextBlock Text="Connection" Style="{StaticResource H}"/>
-                            <TextBlock Text="Select port and click Connect."
-                                       Foreground="#666666" FontSize="10" Margin="0,0,0,4" TextWrapping="Wrap"/>
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto"/>
-                                    <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="30"/>
-                                </Grid.ColumnDefinitions>
-                                <TextBlock Grid.Column="0" Text="COM port:" Style="{StaticResource Lbl}" Margin="0,0,4,0"/>
-                                <ComboBox  Grid.Column="1" Margin="0,0,4,0"
-                                           ItemsSource="{Binding AvailablePorts}"
-                                           SelectedItem="{Binding Settings.ComPort}"/>
-                                <Button    Grid.Column="2" Content="↻" Command="{Binding RefreshPortsCommand}" ToolTip="Refresh ports"/>
-                            </Grid>
-                            <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
-                                <Button Content="Scan" Width="50" Margin="0,0,6,0"
-                                        Command="{Binding ScanCommand}"
-                                        ToolTip="Probe all COM ports and connect to the first APA device found"/>
-                                <Button Content="Connect"    Width="74" Margin="0,0,6,0"
-                                        Command="{Binding ConnectCommand}"/>
-                                <Button Content="Disconnect" Width="74"
-                                        Command="{Binding DisconnectCommand}"/>
-                            </StackPanel>
-                            <TextBlock Text="{Binding ConnectionStatus}" FontSize="11" Foreground="#AAAAAA" Margin="0,3,0,0"/>
-                        </StackPanel>
-                    </Grid>
+            <!-- ── Advanced (collapsible): motor controls + firmware settings ── -->
+            <Expander Margin="0,8,0,0" IsExpanded="False">
+                <Expander.Header>
+                    <TextBlock Text="Advanced" FontWeight="Bold" FontSize="11"
+                               Foreground="{DynamicResource PrimaryBrush}"/>
+                </Expander.Header>
+                <StackPanel Margin="0,6,0,0">
 
                     <!-- ── Motor Controls ── -->
-                    <TextBlock Text="Motor Controls" Style="{StaticResource H}"/>
+                    <TextBlock Text="Motor Controls" Style="{StaticResource H}" Margin="0,0,0,3"/>
 
                     <!-- Steps field -->
                     <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
@@ -684,191 +609,61 @@
                                 Command="{Binding RefreshPositionsCommand}"/>
                     </Grid>
 
-                    <!-- ── TPAA / API ── -->
-                    <TextBlock Text="Advanced API" Style="{StaticResource H}"/>
-                    <Grid Margin="0,0,0,3">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="90"/><ColumnDefinition Width="*"/>
-                        </Grid.ColumnDefinitions>
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="24"/><RowDefinition Height="24"/>
-                        </Grid.RowDefinitions>
-                        <TextBlock Grid.Row="0" Grid.Column="0" Text="URL:" Style="{StaticResource Lbl}"/>
-                        <TextBox   Grid.Row="0" Grid.Column="1" Text="{Binding Settings.AdvancedApiUrl, UpdateSourceTrigger=LostFocus}" FontSize="11"/>
-                        <TextBlock Grid.Row="1" Grid.Column="0" Text="Exposure (s):" Style="{StaticResource Lbl}"/>
-                        <StackPanel Grid.Row="1" Grid.Column="1" Orientation="Horizontal">
-                            <TextBox Width="38" Text="{Binding Settings.ExposureSeconds}" FontSize="11"/>
-                            <TextBlock Text="  Gain:" Style="{StaticResource Lbl}" Margin="6,0,4,0"/>
-                            <TextBox Width="38" Text="{Binding Settings.Gain}" FontSize="11"/>
-                            <TextBlock Text="  Bin:" Style="{StaticResource Lbl}" Margin="6,0,4,0"/>
-                            <TextBox Width="26" Text="{Binding Settings.Binning}" FontSize="11"/>
-                            <TextBlock Text="  AZ:" Style="{StaticResource Lbl}" Margin="6,0,4,0"/>
-                            <TextBox Width="38" Text="{Binding Settings.TpaaAzimuthDeg}" FontSize="11"/>
-                            <TextBlock Text="°  Alt:" Style="{StaticResource Lbl}" Margin="4,0,4,0"/>
-                            <TextBox Width="38" Text="{Binding Settings.TpaaAltitudeDeg}" FontSize="11"/>
-                            <TextBlock Text="°" Style="{StaticResource Lbl}" Margin="2,0,0,0"/>
-                        </StackPanel>
-                    </Grid>
-
-                    <!-- ── Alignment Loop  +  Firmware Settings side by side ── -->
+                    <!-- ── Firmware Settings ── -->
+                    <TextBlock Text="Firmware Settings" Style="{StaticResource H}"/>
                     <Grid>
                         <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto"/>
-                            <ColumnDefinition Width="12"/>
-                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="55"/>
+                            <ColumnDefinition Width="48"/>  <!-- Speed -->
+                            <ColumnDefinition Width="4"/>
+                            <ColumnDefinition Width="48"/>  <!-- Accel -->
+                            <ColumnDefinition Width="4"/>
+                            <ColumnDefinition Width="48"/>  <!-- Backlash -->
                         </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="20"/>
+                            <RowDefinition Height="26"/>
+                            <RowDefinition Height="26"/>
+                            <RowDefinition Height="26"/>
+                        </Grid.RowDefinitions>
+                        <TextBlock Grid.Row="0" Grid.Column="1" Text="Speed"    Style="{StaticResource Lbl}" HorizontalAlignment="Center" FontSize="10"/>
+                        <TextBlock Grid.Row="0" Grid.Column="3" Text="Accel"    Style="{StaticResource Lbl}" HorizontalAlignment="Center" FontSize="10"/>
+                        <TextBlock Grid.Row="0" Grid.Column="5" Text="Backlash" Style="{StaticResource Lbl}" HorizontalAlignment="Center" FontSize="10"/>
 
-                        <!-- LEFT: Alignment Loop -->
-                        <StackPanel Grid.Column="0">
-                            <TextBlock Text="Alignment Loop" Style="{StaticResource H}"/>
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="90"/><ColumnDefinition Width="55"/><ColumnDefinition Width="*"/>
-                                </Grid.ColumnDefinitions>
-                                <Grid.RowDefinitions>
-                                    <RowDefinition Height="24"/><RowDefinition Height="24"/><RowDefinition Height="24"/>
-                                    <RowDefinition Height="24"/>
-                                </Grid.RowDefinitions>
-                                <TextBlock Grid.Row="0" Grid.Column="0" Text="Tolerance:"     Style="{StaticResource Lbl}"/>
-                                <TextBox   Grid.Row="0" Grid.Column="1" Text="{Binding Settings.ToleranceArcsec}" FontSize="11"/>
-                                <TextBlock Grid.Row="0" Grid.Column="2" Text="&quot;" Style="{StaticResource Lbl}" Margin="3,0,0,0"/>
-                                <TextBlock Grid.Row="1" Grid.Column="0" Text="Max iterations:" Style="{StaticResource Lbl}"/>
-                                <TextBox   Grid.Row="1" Grid.Column="1" Text="{Binding Settings.MaxIterations}" FontSize="11"/>
-                                <TextBlock Grid.Row="2" Grid.Column="0" Text="Probe steps:"   Style="{StaticResource Lbl}"/>
-                                <TextBox   Grid.Row="2" Grid.Column="1" Text="{Binding Settings.ProbeSteps}" FontSize="11"/>
-                                <TextBlock Grid.Row="3" Grid.Column="0" Text="Convergence N:" Style="{StaticResource Lbl}"
-                                           ToolTip="Convergence qualifies only when run-start error (per axis) ≤ N × threshold"/>
-                                <TextBox   Grid.Row="3" Grid.Column="1" Text="{Binding Settings.ConvergenceN}" FontSize="11"/>
-                                <TextBlock Grid.Row="3" Grid.Column="2" Text="× thr" Style="{StaticResource Lbl}" Margin="3,0,0,0"/>
-                            </Grid>
-                            <Button Content="Save Settings" HorizontalAlignment="Left" Margin="0,6,0,0"
-                                    Command="{Binding SaveSettingsCommand}"/>
-                        </StackPanel>
-
-                        <!-- RIGHT: Firmware Settings -->
-                        <StackPanel Grid.Column="2">
-                            <TextBlock Text="Firmware Settings" Style="{StaticResource H}"/>
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="55"/>
-                                    <ColumnDefinition Width="48"/>  <!-- Speed -->
-                                    <ColumnDefinition Width="4"/>
-                                    <ColumnDefinition Width="48"/>  <!-- Accel -->
-                                    <ColumnDefinition Width="4"/>
-                                    <ColumnDefinition Width="48"/>  <!-- Backlash -->
-                                </Grid.ColumnDefinitions>
-                                <Grid.RowDefinitions>
-                                    <RowDefinition Height="20"/>
-                                    <RowDefinition Height="26"/>
-                                    <RowDefinition Height="26"/>
-                                    <RowDefinition Height="26"/>
-                                </Grid.RowDefinitions>
-                                <TextBlock Grid.Row="0" Grid.Column="1" Text="Speed"    Style="{StaticResource Lbl}" HorizontalAlignment="Center" FontSize="10"/>
-                                <TextBlock Grid.Row="0" Grid.Column="3" Text="Accel"    Style="{StaticResource Lbl}" HorizontalAlignment="Center" FontSize="10"/>
-                                <TextBlock Grid.Row="0" Grid.Column="5" Text="Backlash" Style="{StaticResource Lbl}" HorizontalAlignment="Center" FontSize="10"/>
-
-                                <TextBlock Grid.Row="1" Grid.Column="0" Text="X (AZ-L)" Style="{StaticResource Lbl}" FontSize="10" VerticalAlignment="Center"/>
-                                <TextBox   Grid.Row="1" Grid.Column="1" Text="{Binding FwSpeedX}"    FontSize="11" Margin="2,2"/>
-                                <TextBox   Grid.Row="1" Grid.Column="3" Text="{Binding FwAccelX}"    FontSize="11" Margin="2,2"/>
-                                <TextBox   Grid.Row="1" Grid.Column="5" Text="{Binding FwBacklashX}" FontSize="11" Margin="2,2"/>
-                                <TextBlock Grid.Row="2" Grid.Column="0" Text="Y (AZ-R)" Style="{StaticResource Lbl}" FontSize="10" VerticalAlignment="Center"/>
-                                <TextBox   Grid.Row="2" Grid.Column="1" Text="{Binding FwSpeedY}"    FontSize="11" Margin="2,2"/>
-                                <TextBox   Grid.Row="2" Grid.Column="3" Text="{Binding FwAccelY}"    FontSize="11" Margin="2,2"/>
-                                <TextBox   Grid.Row="2" Grid.Column="5" Text="{Binding FwBacklashY}" FontSize="11" Margin="2,2"/>
-                                <TextBlock Grid.Row="3" Grid.Column="0" Text="Z (ALT)"  Style="{StaticResource Lbl}" FontSize="10" VerticalAlignment="Center"/>
-                                <TextBox   Grid.Row="3" Grid.Column="1" Text="{Binding FwSpeedZ}"    FontSize="11" Margin="2,2"/>
-                                <TextBox   Grid.Row="3" Grid.Column="3" Text="{Binding FwAccelZ}"    FontSize="11" Margin="2,2"/>
-                                <TextBox   Grid.Row="3" Grid.Column="5" Text="{Binding FwBacklashZ}" FontSize="11" Margin="2,2"/>
-                            </Grid>
-                            <StackPanel Orientation="Horizontal" Margin="0,3,0,0">
-                                <TextBlock Text="AZ X:" Style="{StaticResource Lbl}" Margin="0,0,3,0"/>
-                                <ComboBox Width="42" ItemsSource="{Binding AzMapOptions}" SelectedItem="{Binding FwAzMapX}" FontSize="11"/>
-                                <TextBlock Text=" Y:" Style="{StaticResource Lbl}" Margin="4,0,3,0"/>
-                                <ComboBox Width="42" ItemsSource="{Binding AzMapOptions}" SelectedItem="{Binding FwAzMapY}" FontSize="11"/>
-                            </StackPanel>
-                            <StackPanel Orientation="Horizontal" Margin="0,3,0,0">
-                                <TextBlock Text="Microstep:" Style="{StaticResource Lbl}" Margin="0,0,3,0"/>
-                                <ComboBox Width="46" ItemsSource="{Binding MicrostepOptions}" SelectedItem="{Binding FwMicrostep}" FontSize="11"/>
-                            </StackPanel>
-                            <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
-                                <Button Content="Read from Arduino"  Margin="0,0,4,0" Command="{Binding ReadFirmwareCommand}"/>
-                                <Button Content="Apply to Arduino"                    Command="{Binding ApplyFirmwareCommand}"/>
-                            </StackPanel>
-                        </StackPanel>
+                        <TextBlock Grid.Row="1" Grid.Column="0" Text="X (AZ-L)" Style="{StaticResource Lbl}" FontSize="10" VerticalAlignment="Center"/>
+                        <TextBox   Grid.Row="1" Grid.Column="1" Text="{Binding FwSpeedX}"    FontSize="11" Margin="2,2"/>
+                        <TextBox   Grid.Row="1" Grid.Column="3" Text="{Binding FwAccelX}"    FontSize="11" Margin="2,2"/>
+                        <TextBox   Grid.Row="1" Grid.Column="5" Text="{Binding FwBacklashX}" FontSize="11" Margin="2,2"/>
+                        <TextBlock Grid.Row="2" Grid.Column="0" Text="Y (AZ-R)" Style="{StaticResource Lbl}" FontSize="10" VerticalAlignment="Center"/>
+                        <TextBox   Grid.Row="2" Grid.Column="1" Text="{Binding FwSpeedY}"    FontSize="11" Margin="2,2"/>
+                        <TextBox   Grid.Row="2" Grid.Column="3" Text="{Binding FwAccelY}"    FontSize="11" Margin="2,2"/>
+                        <TextBox   Grid.Row="2" Grid.Column="5" Text="{Binding FwBacklashY}" FontSize="11" Margin="2,2"/>
+                        <TextBlock Grid.Row="3" Grid.Column="0" Text="Z (ALT)"  Style="{StaticResource Lbl}" FontSize="10" VerticalAlignment="Center"/>
+                        <TextBox   Grid.Row="3" Grid.Column="1" Text="{Binding FwSpeedZ}"    FontSize="11" Margin="2,2"/>
+                        <TextBox   Grid.Row="3" Grid.Column="3" Text="{Binding FwAccelZ}"    FontSize="11" Margin="2,2"/>
+                        <TextBox   Grid.Row="3" Grid.Column="5" Text="{Binding FwBacklashZ}" FontSize="11" Margin="2,2"/>
                     </Grid>
-
-                    <!-- ── Log (collapsible) ── -->
-                    <Expander Margin="0,8,0,0" IsExpanded="False">
-                        <Expander.Header>
-                            <StackPanel Orientation="Horizontal">
-                                <TextBlock Text="Log" FontWeight="Bold" FontSize="11"
-                                           Foreground="{DynamicResource PrimaryBrush}"/>
-                                <Button Content="Clear" FontSize="10" Padding="6,0" Margin="8,0,0,0"
-                                        VerticalAlignment="Center" Command="{Binding ClearLogCommand}"/>
-                                <Button Content="Copy" FontSize="10" Padding="6,0" Margin="4,0,0,0"
-                                        VerticalAlignment="Center" Command="{Binding CopyLogCommand}"/>
-                            </StackPanel>
-                        </Expander.Header>
-                        <ListBox x:Name="SetupLog" ItemsSource="{Binding Log}" Style="{StaticResource Log}"
-                                 MinHeight="80" MaxHeight="200" Margin="0,4,0,0"/>
-                    </Expander>
-
-                    <!-- ── TPAA Simulation ── -->
-                    <Expander Margin="0,8,0,0" IsExpanded="False">
-                        <Expander.Header>
-                            <StackPanel Orientation="Horizontal">
-                                <TextBlock Text="TPAA Simulation" FontWeight="Bold" FontSize="11"
-                                           Foreground="{DynamicResource PrimaryBrush}"/>
-                                <CheckBox Content="Enable" Margin="10,0,0,0" FontSize="11"
-                                          IsChecked="{Binding Settings.SimulationMode}"
-                                          VerticalAlignment="Center"/>
-                            </StackPanel>
-                        </Expander.Header>
-                        <StackPanel Margin="0,6,0,0">
-                            <TextBlock Text="Arduino is real. Only TPAA responses are simulated."
-                                       Foreground="#666666" FontSize="10" Margin="0,0,0,6" TextWrapping="Wrap"/>
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="130"/>
-                                    <ColumnDefinition Width="65"/>
-                                    <ColumnDefinition Width="*"/>
-                                </Grid.ColumnDefinitions>
-                                <Grid.RowDefinitions>
-                                    <RowDefinition Height="24"/><RowDefinition Height="24"/>
-                                    <RowDefinition Height="24"/><RowDefinition Height="24"/>
-                                    <RowDefinition Height="24"/><RowDefinition Height="24"/>
-                                </Grid.RowDefinitions>
-
-                                <TextBlock Grid.Row="0" Grid.Column="0" Text="Initial AZ error:" Style="{StaticResource Lbl}"/>
-                                <TextBox   Grid.Row="0" Grid.Column="1" Text="{Binding Settings.SimInitialAzError}" FontSize="11"/>
-                                <TextBlock Grid.Row="0" Grid.Column="2" Text="arcmin" Style="{StaticResource Lbl}" Margin="4,0,0,0"/>
-
-                                <TextBlock Grid.Row="1" Grid.Column="0" Text="Initial ALT error:" Style="{StaticResource Lbl}"/>
-                                <TextBox   Grid.Row="1" Grid.Column="1" Text="{Binding Settings.SimInitialAltError}" FontSize="11"/>
-                                <TextBlock Grid.Row="1" Grid.Column="2" Text="arcmin" Style="{StaticResource Lbl}" Margin="4,0,0,0"/>
-
-                                <TextBlock Grid.Row="2" Grid.Column="0" Text="True steps/' AZ:" Style="{StaticResource Lbl}"/>
-                                <TextBox   Grid.Row="2" Grid.Column="1" Text="{Binding Settings.SimTrueStepsPerArcminAz}" FontSize="11"/>
-                                <TextBlock Grid.Row="2" Grid.Column="2" Foreground="#666" FontSize="10" VerticalAlignment="Center" Margin="4,0,0,0"
-                                           Text="(algorithm must discover this)"/>
-
-                                <TextBlock Grid.Row="3" Grid.Column="0" Text="True steps/' ALT:" Style="{StaticResource Lbl}"/>
-                                <TextBox   Grid.Row="3" Grid.Column="1" Text="{Binding Settings.SimTrueStepsPerArcminAlt}" FontSize="11"/>
-
-                                <TextBlock Grid.Row="4" Grid.Column="0" Text="Noise:" Style="{StaticResource Lbl}"/>
-                                <TextBox   Grid.Row="4" Grid.Column="1" Text="{Binding Settings.SimNoiseArcmin}" FontSize="11"/>
-                                <TextBlock Grid.Row="4" Grid.Column="2" Text="arcmin ±" Style="{StaticResource Lbl}" Margin="4,0,0,0"/>
-
-                                <TextBlock Grid.Row="5" Grid.Column="0" Text="Plate-solve delay:" Style="{StaticResource Lbl}"/>
-                                <TextBox   Grid.Row="5" Grid.Column="1" Text="{Binding Settings.SimPlateSolveDelayMs}" FontSize="11"/>
-                                <TextBlock Grid.Row="5" Grid.Column="2" Text="ms" Style="{StaticResource Lbl}" Margin="4,0,0,0"/>
-                            </Grid>
-                        </StackPanel>
-                    </Expander>
-
+                    <StackPanel Orientation="Horizontal" Margin="0,3,0,0">
+                        <TextBlock Text="AZ X:" Style="{StaticResource Lbl}" Margin="0,0,3,0"/>
+                        <ComboBox Width="42" ItemsSource="{Binding AzMapOptions}" SelectedItem="{Binding FwAzMapX}" FontSize="11"/>
+                        <TextBlock Text=" Y:" Style="{StaticResource Lbl}" Margin="4,0,3,0"/>
+                        <ComboBox Width="42" ItemsSource="{Binding AzMapOptions}" SelectedItem="{Binding FwAzMapY}" FontSize="11"/>
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Margin="0,3,0,0">
+                        <TextBlock Text="Microstep:" Style="{StaticResource Lbl}" Margin="0,0,3,0"/>
+                        <ComboBox Width="46" ItemsSource="{Binding MicrostepOptions}" SelectedItem="{Binding FwMicrostep}" FontSize="11"/>
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Margin="0,3,0,0">
+                        <TextBlock Text="ALT up sign:" Style="{StaticResource Lbl}" Margin="0,0,3,0"/>
+                        <ComboBox Width="46" ItemsSource="{Binding AltUpSignOptions}" SelectedItem="{Binding FwAltUpSign}" FontSize="11"/>
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                        <Button Content="Read from Arduino"  Margin="0,0,4,0" Command="{Binding ReadFirmwareCommand}"/>
+                        <Button Content="Apply to Arduino"                    Command="{Binding ApplyFirmwareCommand}"/>
+                    </StackPanel>
                 </StackPanel>
-            </ScrollViewer>
-        </TabItem>
+            </Expander>
 
-    </TabControl>
+        </StackPanel>
+    </ScrollViewer>
 </UserControl>
