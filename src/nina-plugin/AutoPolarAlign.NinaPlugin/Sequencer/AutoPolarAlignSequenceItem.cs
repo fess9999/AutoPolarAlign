@@ -1,8 +1,7 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using System.ComponentModel.Composition;
 using Newtonsoft.Json;
 using AutoPolarAlign.NinaPlugin.Alignment;
-using AutoPolarAlign.NinaPlugin.Dockable;
 using AutoPolarAlign.NinaPlugin.Hardware;
 using AutoPolarAlign.NinaPlugin.Settings;
 using AutoPolarAlign.NinaPlugin.Tppa;
@@ -24,7 +23,7 @@ public sealed class AutoPolarAlignSequenceItem : SequenceItem, IValidatable
     private readonly ICameraMediator?    _camera;
     private readonly ITelescopeMediator? _telescope;
 
-    // ── Constructors ──────────────────────────────────────────────────────────
+    // â”€â”€ Constructors â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
     [ImportingConstructor]
     public AutoPolarAlignSequenceItem(ICameraMediator camera, ITelescopeMediator telescope)
@@ -37,24 +36,24 @@ public sealed class AutoPolarAlignSequenceItem : SequenceItem, IValidatable
     private AutoPolarAlignSequenceItem(AutoPolarAlignSequenceItem src)
         : this(src._camera!, src._telescope!) { }
 
-    // ── Preset selection ──────────────────────────────────────────────────────
+    // â”€â”€ Preset selection â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
-    private string _presetName = AutoPolarAlignVM.DefaultPresetName;
+    private string _presetName = PresetsController.DefaultPresetName;
 
     [JsonProperty]
     public string PresetName
     {
         get => _presetName;
-        set { _presetName = string.IsNullOrWhiteSpace(value) ? AutoPolarAlignVM.DefaultPresetName : value; RaisePropertyChanged(); }
+        set { _presetName = string.IsNullOrWhiteSpace(value) ? PresetsController.DefaultPresetName : value; RaisePropertyChanged(); }
     }
 
     public IReadOnlyList<string> AvailablePresets =>
     [
-        AutoPolarAlignVM.DefaultPresetName,
+        PresetsController.DefaultPresetName,
         .. PresetManager.GetNames(),
     ];
 
-    // ── Validation ────────────────────────────────────────────────────────────
+    // â”€â”€ Validation â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
     private IList<string> _issues = [];
     public IList<string> Issues
@@ -68,7 +67,7 @@ public sealed class AutoPolarAlignSequenceItem : SequenceItem, IValidatable
         var issues = new List<string>();
 
         if (ApaSerial.Current?.IsConnected != true)
-            issues.Add("APA device not connected — open the Auto Polar Align panel and connect.");
+            issues.Add("APA device not connected â€” open the Auto Polar Align panel and connect.");
 
         if (_camera?.GetInfo().Connected != true)
             issues.Add("Camera not connected.");
@@ -79,18 +78,18 @@ public sealed class AutoPolarAlignSequenceItem : SequenceItem, IValidatable
         bool tppaLoaded = AppDomain.CurrentDomain.GetAssemblies()
             .Any(a => a.GetName().Name?.Contains("PolarAlignment") == true);
         if (!tppaLoaded)
-            issues.Add("Three Point Polar Alignment plugin not found — install it from the NINA plugin store.");
+            issues.Add("Three Point Polar Alignment plugin not found â€” install it from the NINA plugin store.");
 
         bool advApiLoaded = AppDomain.CurrentDomain.GetAssemblies()
             .Any(a => a.GetName().Name == "ninaAPI");
         if (!advApiLoaded)
-            issues.Add("Advanced API plugin (ninaAPI) not found — install it from the NINA plugin store.");
+            issues.Add("Advanced API plugin (ninaAPI) not found â€” install it from the NINA plugin store.");
 
         Issues = issues;
         return issues.Count == 0;
     }
 
-    // ── Execution ─────────────────────────────────────────────────────────────
+    // â”€â”€ Execution â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
     public override async Task Execute(IProgress<ApplicationStatus> progress, CancellationToken token)
     {
@@ -100,10 +99,10 @@ public sealed class AutoPolarAlignSequenceItem : SequenceItem, IValidatable
 
         var settings = PluginSettings.Load();
 
-        var effectivePreset = PresetName == AutoPolarAlignVM.DefaultPresetName ? null : PresetName;
+        var effectivePreset = PresetName == PresetsController.DefaultPresetName ? null : PresetName;
         if (effectivePreset != null)
         {
-            progress.Report(new ApplicationStatus { Status = $"Loading preset '{effectivePreset}'…" });
+            progress.Report(new ApplicationStatus { Status = $"Loading preset '{effectivePreset}'â€¦" });
             var preset = PresetManager.Load(effectivePreset);
             if (preset != null) preset.ApplyTo(settings);
         }
@@ -114,7 +113,7 @@ public sealed class AutoPolarAlignSequenceItem : SequenceItem, IValidatable
         var loop = new AlignmentLoop(serial, tppa, settings);
         loop.StatusChanged      += s  => progress.Report(new ApplicationStatus { Status = s });
         loop.IterationCompleted += r  => progress.Report(new ApplicationStatus
-            { Status = $"Iteration {r.Iteration}: {r.ErrorAfter:F2} arcmin  ×{r.ImprovementFactor:F1}" });
+            { Status = $"Iteration {r.Iteration}: {r.ErrorAfter:F2} arcmin  Ã—{r.ImprovementFactor:F1}" });
         loop.LoopCompleted += args =>
         {
             if (args.Reason == LoopStopReason.Error)
@@ -124,7 +123,7 @@ public sealed class AutoPolarAlignSequenceItem : SequenceItem, IValidatable
         await loop.RunAsync(token);
     }
 
-    // ── Clone ─────────────────────────────────────────────────────────────────
+    // â”€â”€ Clone â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
     public override object Clone()
     {

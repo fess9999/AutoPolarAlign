@@ -9,6 +9,7 @@
     <LangVersion>latest</LangVersion>
     <NINARoot>C:\Program Files\N.I.N.A. - Nighttime Imaging 'N' Astronomy</NINARoot>
     <NINAPluginOut>$(LocalAppData)\NINA\Plugins\3.0.0\AutoPolarAlign</NINAPluginOut>
+    <NINARemotePluginOut>\\IMAGINGPC\Astro\N.I.N.A\AutoPolarAlign</NINARemotePluginOut>
     <!-- MSB3277: net8.0 BCL provides STJ v8; NINA ships STJ v9 transitively.
          The conflict is structural and harmless — NINA's v9 wins at runtime. -->
     <NoWarn>$(NoWarn);MSB3277</NoWarn>
@@ -68,5 +69,15 @@
           DestinationFolder="$(NINAPluginOut)"
           OverwriteReadOnlyFiles="true" />
     <Message Text="Plugin deployed to $(NINAPluginOut)" Importance="high" />
+  </Target>
+
+  <!-- Copy plugin DLL to IMAGINGPC imaging PC over the network (pass -p:SkipRemoteDeploy=true to suppress;
+       skipped automatically if the share is unreachable) -->
+  <Target Name="DeployPluginRemote" AfterTargets="Build" Condition="'$(SkipRemoteDeploy)' != 'true' AND Exists('\\IMAGINGPC\Astro\N.I.N.A')">
+    <MakeDir Directories="$(NINARemotePluginOut)" />
+    <Copy SourceFiles="$(OutputPath)$(AssemblyName).dll"
+          DestinationFolder="$(NINARemotePluginOut)"
+          OverwriteReadOnlyFiles="true" />
+    <Message Text="Plugin deployed to $(NINARemotePluginOut)" Importance="high" />
   </Target>
 </Project>
