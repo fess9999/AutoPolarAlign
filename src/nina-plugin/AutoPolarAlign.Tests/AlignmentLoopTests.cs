@@ -112,17 +112,16 @@ public class AlignmentLoopTests
     [Fact]
     public async Task Probe_TooSmall_DoublesStepsOnRetry_Converges()
     {
-        // First probe below noise floor; second (2× steps) succeeds and learns coefficients.
+        // First probe yields no movement (below the 1' learn floor).
+        // Second inner step gets a measurable change (≥ 1') → coefficient learned → converges.
         var serial = new FakeApaSerial();
         var tppa   = new SequentialTppaClient(new[]
         {
             R(5.0, 2.0),   // [0] initial
-            R(5.0, 2.0),   // [1] probe 1 pre
-            R(5.0, 2.0),   // [2] probe 1 post — no change (5000 steps too small)
-            R(5.0, 2.0),   // [3] probe 2 pre  (10000 steps)
-            R(4.5, 1.8),   // [4] probe 2 post — measurable reduction → coefficients learned
-            R(4.5, 1.8),   // [5] re-measure
-            R(0.1, 0.1),   // [6] after correction → converged
+            R(5.0, 2.0),   // [1] step 1 post — no change → coeff skipped (0' < 1')
+            R(3.5, 0.8),   // [2] step 2 post — azMoved=1.5', altMoved=1.2' → coefficients learned
+            R(0.2, 0.1),   // [3] step 3 post — correction; gate fails (AZ iter-start=5.0>0.999)
+            R(0.2, 0.1),   // [4] iter-2 initial → gate: both ≤ 0.999 → converge
         });
         var loop = new AlignmentLoop(serial, tppa, S());
 
@@ -140,15 +139,16 @@ public class AlignmentLoopTests
     {
         // AZ direction flips during probe (error crosses zero).
         // Correct formula: azMoved = before + after (NOT before − after).
-        // With before=0.5 L and after=0.3 R: correct coeff = 5000/(0.5+0.3) = 6250.
-        // Wrong formula would give coeff = 5000/(0.5−0.3) = 25000.
+        // With before=5.0 L and after=4.0 R: correct coeff = 5000/(5.0+4.0) = 556.
+        // Wrong formula (subtraction) would give coeff = 5000/(5.0−4.0) = 5000.
         var (log, loop, _) = BuildLogged(S(), new[]
         {
-            R(0.5, 0.3),                    // [0] initial
-            R(0.5, 0.3),                    // [1] probe pre  (AZ=L)
-            R(0.3, 0.2, azDir: "R"),        // [2] probe post (AZ flipped L→R)
-            R(0.3, 0.2, azDir: "R"),        // [3] re-measure
-            R(0.1, 0.1, azDir: "R"),        // [4] correction → converged
+            R(5.0, 2.0),                    // [0] initial
+            R(5.0, 2.0),                    // [1] probe pre  (AZ=L)
+            R(4.0, 1.0, azDir: "R"),        // [2] probe post: azMoved=5.0+4.0=9.0' ✓; altMoved=1.0' ✓
+            R(4.0, 1.0, azDir: "R"),        // [3] re-measure
+            R(0.1, 0.1, azDir: "R"),        // [4] correction → converged; gate fails (AZ iter-start=5.0)
+            R(0.1, 0.1, azDir: "R"),        // [5] iter-2 initial → converge
         });
 
         double? coeffAz = null;
@@ -158,10 +158,9 @@ public class AlignmentLoopTests
 
         Assert.Equal(LoopStopReason.Converged, result.Reason);
         Assert.NotNull(coeffAz);
-        // Zero-crossing formula: initial coeff ≈ 6250, after EMA ≈ 7500.
-        // Wrong formula would give > 15000.
-        Assert.True(coeffAz < 12_000,
-            $"CoeffAz={coeffAz:F0} — expected zero-crossing formula (≈6250–9000), not simple subtraction (≈25000)");
+        // Zero-crossing formula: coeff ≈ 556. Wrong formula (subtraction) would give ≈ 5000.
+        Assert.True(coeffAz < 1200,
+            $"CoeffAz={coeffAz:F0} — expected zero-crossing formula (≈556), not simple subtraction (≈5000)");
     }
 
     // ══════════════════════════════════════════════════════════════════════════
@@ -260,8 +259,8 @@ public class AlignmentLoopTests
         // inner loop breaks (both axes zero). Iter-2 converges from outer gate.
         var (log, loop, _) = BuildLogged(S(), new[]
         {
-            R(2.0, 1.0),                    // [0] initial
-            R(1.5, 0.8),                    // [1] probe (step 1): coeff_az=10000, coeff_alt=25000
+            R(3.0, 2.0),                    // [0] initial
+            R(1.5, 0.8),                    // [1] probe (step 1): azMoved=1.5' ✓ → coeff_az=3333; altMoved=1.2' ✓ → coeff_alt=4167
             R(0.5, 0.1, azDir: "R"),        // [2] step 2: AZ direction flip, ALT=0.1<threshold → both lock/zero → break
             R(0.1, 0.1, azDir: "R"),        // [3] iter-2 initial → outer gate converges
         });
@@ -430,13 +429,14 @@ public class AlignmentLoopTests
     public async Task OnlyAzNeedsCorrection_AltBelowNoiseFloor_UsesMoveAzOnly()
     {
         // Step 1 (probe): coeff null → ProbeSteps for both axes → MoveBothAsync.
-        // Step 2: ALT=0.04 < threshold → altSteps=0 → MoveAzAsync only.
+        // After probe, both coefficients are learned (movements ≥ 1').
+        // Step 2: ALT=0.20 < threshold → altSteps=0 → MoveAzAsync only.
         var (loop, serial) = Build(S(), new[]
         {
-            R(2.0, 0.10),   // [0] initial
-            R(1.5, 0.04),   // [1] probe: AZ Δ=0.5→coeff=10000; ALT Δ=0.06→coeff≈83000. BothMoves=1.
-            R(0.1, 0.03),   // [2] AZ-only correction: below threshold; gate fails (AZ=1.5>0.999) → one more pass
-            R(0.1, 0.03),   // [3] iter-2 initial → outer gate converges
+            R(3.0, 1.5),   // [0] initial
+            R(1.5, 0.3),   // [1] probe: azMoved=1.5' ✓ → coeff_az=3333; altMoved=1.2' ✓ → coeff_alt=4167. BothMoves=1.
+            R(0.1, 0.25),  // [2] AZ-only correction: below threshold; gate fails (AZ=3.0>0.999) → one more pass
+            R(0.1, 0.25),  // [3] iter-2 initial → outer gate converges
         });
 
         await RunLoop(loop);
@@ -450,13 +450,14 @@ public class AlignmentLoopTests
     public async Task OnlyAltNeedsCorrection_AzBelowNoiseFloor_UsesMoveAltOnly()
     {
         // Step 1 (probe): coeff null → ProbeSteps for both axes → MoveBothAsync.
-        // Step 2: AZ=0.04 < threshold → azSteps=0 → MoveAltAsync only.
+        // After probe, both coefficients are learned (movements ≥ 1').
+        // Step 2: AZ=0.20 < threshold → azSteps=0 → MoveAltAsync only.
         var (loop, serial) = Build(S(), new[]
         {
-            R(0.10, 2.0),   // [0] initial
-            R(0.04, 1.5),   // [1] probe: AZ Δ=0.06→coeff≈83000; ALT Δ=0.5→coeff=10000. BothMoves=1.
-            R(0.03, 0.1),   // [2] ALT-only correction: below threshold; gate fails (ALT=1.5>0.999) → one more pass
-            R(0.03, 0.1),   // [3] iter-2 initial → outer gate converges
+            R(1.5, 3.0),   // [0] initial
+            R(0.2, 1.5),   // [1] probe: azMoved=1.3' ✓ → coeff_az=3846; altMoved=1.5' ✓ → coeff_alt=3333. BothMoves=1.
+            R(0.15, 0.1),  // [2] ALT-only correction: below threshold; gate fails (ALT=3.0>0.999) → one more pass
+            R(0.15, 0.1),  // [3] iter-2 initial → outer gate converges
         });
 
         await RunLoop(loop);
@@ -613,9 +614,12 @@ public class AlignmentLoopTests
     [Fact]
     public async Task AltBacklash_TwoDirectionReversals_SendsSetBacklashCommand()
     {
-        // SET BACKLASH Z is issued after accumulating 2 ALT direction-reversal samples.
+        // SET BACKLASH Z is issued after each ALT direction-reversal sample.
         // Each reversal is detected when the first inner step of a new outer iteration
         // uses a different altDir than _lastAltDir (which persists across iterations).
+        //
+        // Probe must give ≥ 1' movement so coefficients are learned.
+        // Backlash samples require actual movement ≥ threshold and deficit > threshold.
         //
         // Iter-1: altDir=UP → ends with one more pass. _lastAltDir=UP.
         // Iter-2: altDir=DOWN → step 1 prevAltDir=UP≠DOWN → SAMPLE 1. Ends one more pass.
@@ -623,13 +627,13 @@ public class AlignmentLoopTests
         var (loop, serial) = Build(S(), new[]
         {
             R(5.0, 3.0),                       // [0] iter-1 initial [L,UP]
-            R(4.5, 2.5),                       // [1] probe: coeff_az=coeff_alt=10000
+            R(3.5, 1.5),                       // [1] probe: azMoved=1.5' ✓, altMoved=1.5' ✓ → coeff_az=coeff_alt=3333
             R(0.2, 0.2),                       // [2] correction → one more pass; _lastAltDir=UP
-            R(3.0, 2.5, altDir: "DOWN"),       // [3] iter-2 initial [L,DOWN]: not converged
-            R(0.5, 1.9, altDir: "DOWN"),       // [4] step 1: direction reversal → SAMPLE 1 (deficit>0.333')
+            R(3.0, 3.0, altDir: "DOWN"),       // [3] iter-2 initial [L,DOWN]: not converged
+            R(0.5, 1.2, altDir: "DOWN"),       // [4] step 1: direction reversal; actual=|3.0-1.2|=1.8' ✓ → SAMPLE 1
             R(0.1, 0.2, altDir: "DOWN"),       // [5] step 2 → one more pass; _lastAltDir=DOWN
-            R(3.0, 2.0),                       // [6] iter-3 initial [L,UP]: not converged
-            R(0.5, 1.4),                       // [7] step 1: direction reversal → SAMPLE 2 → SET BACKLASH Z
+            R(3.0, 3.0),                       // [6] iter-3 initial [L,UP]: not converged
+            R(0.5, 1.2),                       // [7] step 1: direction reversal; actual=|3.0-1.2|=1.8' ✓ → SAMPLE 2 → SET BACKLASH Z
             R(0.1, 0.1),                       // [8] step 2 → one more pass; _lastAltDir=UP
             R(0.1, 0.1),                       // [9] iter-4 initial → outer gate converges
         });
@@ -669,7 +673,7 @@ public class AlignmentLoopTests
         await RunLoop(loop);
         int bothAfterRun1 = serial.BothMoves;  // 2: probe + correction
 
-        loop.ResetCoefficients();
+        loop.ResetAll();
         await RunLoop(loop);
         int bothInRun2 = serial.BothMoves - bothAfterRun1;  // must be 2: probe + correction again
         Assert.Equal(2, bothInRun2);
@@ -678,18 +682,17 @@ public class AlignmentLoopTests
     [Fact]
     public async Task Probe_LearnedCoefficientMatchesExpectedArithmetic()
     {
-        // Probe: before=R(2.0,1.0), after=R(1.5,0.8), probeSteps=5000
-        //   azMoved=0.5 → coeff_az_probe = 5000/0.5 = 10000
-        //   altMoved=0.2 → coeff_alt_probe = 5000/0.2 = 25000
-        // Inner 1.1 applies a second EMA update from the correction itself, keeping
-        // both coefficients in a predictable range.
+        // Probe: before=R(3.0,2.0), after=R(1.5,0.8), probeSteps=5000
+        //   azMoved=1.5' → coeff_az = 5000/1.5 = 3333
+        //   altMoved=1.2' → coeff_alt = 5000/1.2 = 4167
+        // A second inner step applies an average update; both coefficients stay in a predictable range.
         var (loop, _) = Build(S(), new[]
         {
-            R(2.0, 1.0),   // [0] initial
-            R(2.0, 1.0),   // [1] probe pre
-            R(1.5, 0.8),   // [2] probe post
-            R(1.5, 0.8),   // [3] re-measure
-            R(0.1, 0.1),   // [4] correction → converged
+            R(3.0, 2.0),   // [0] initial
+            R(3.0, 2.0),   // [1] step 1 post — no change (probe too small → 0' < 1')
+            R(1.5, 0.8),   // [2] step 2 post — azMoved=1.5' ✓, altMoved=1.2' ✓ → coefficients learned
+            R(0.1, 0.1),   // [3] step 3 post — correction; gate fails (AZ=3.0>0.999) → one more pass
+            R(0.1, 0.1),   // [4] iter-2 initial → converge
         });
 
         double? coeffAz = null, coeffAlt = null;
@@ -702,9 +705,9 @@ public class AlignmentLoopTests
         await RunLoop(loop);
 
         Assert.NotNull(coeffAz);
-        Assert.InRange(coeffAz!.Value,  8_000, 14_000);   // probe→10000, EMA→≈10286
+        Assert.InRange(coeffAz!.Value,  2_000, 6_000);   // probe→3333, avg of [3333, …]
 
         Assert.NotNull(coeffAlt);
-        Assert.InRange(coeffAlt!.Value, 20_000, 40_000);  // probe→25000, EMA→≈26429
+        Assert.InRange(coeffAlt!.Value, 3_000, 7_000);   // probe→4167
     }
 }

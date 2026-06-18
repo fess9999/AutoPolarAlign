@@ -44,19 +44,16 @@ public sealed class AlignmentLoop
     private readonly PluginSettings _settings;
 
     // ── Learned coefficients (steps per arcminute) ────────────────────────────
-    // Each valid measurement adds a sample; the active coeff is the rolling median.
-    // Median is robust to individual bad measurements that slip past the noise floor.
     private double? _stepsPerArcminAz;
     private double? _stepsPerArcminAlt;
-    private readonly List<double> _coeffSamplesAz  = new();
-    private readonly List<double> _coeffSamplesAlt = new();
-    private const int MaxCoeffSamples = 20;
+    private readonly List<double> _coeffSamplesAz     = new();
+    private readonly List<double> _coeffSamplesAlt    = new();
+    private readonly List<double> _backlashSamplesAlt = new();
+    private const int MaxSamples = 20;
 
     // ── ALT backlash tracking ─────────────────────────────────────────────────
     // AZ has no backlash tracking — MOVE AZ L/R always approaches from contact.
-    private string? _lastAltDir;               // direction used in the previous ALT move
-    private double  _altBacklashAccumulator;   // sum of detected backlash (arcmin → steps)
-    private int     _altBacklashSamples;
+    private string? _lastAltDir;   // direction used in the previous ALT move
 
     public event Action<IterationResult>?   IterationCompleted;
     public event Action<LoopCompletedArgs>? LoopCompleted;
@@ -68,25 +65,24 @@ public sealed class AlignmentLoop
         _arduino  = arduino;
         _tppa     = tppa;
         _settings = settings;
-        _stepsPerArcminAz  = settings.LearnedCoeffAz;
-        _stepsPerArcminAlt = settings.LearnedCoeffAlt;
-        // Seed the sample window from persisted values so the first correction
-        // uses the learned coeff rather than falling back to ProbeSteps.
-        if (settings.LearnedCoeffAz.HasValue)  _coeffSamplesAz.Add(settings.LearnedCoeffAz.Value);
-        if (settings.LearnedCoeffAlt.HasValue) _coeffSamplesAlt.Add(settings.LearnedCoeffAlt.Value);
+        _coeffSamplesAz.AddRange(settings.CoeffSamplesAz);
+        _coeffSamplesAlt.AddRange(settings.CoeffSamplesAlt);
+        _backlashSamplesAlt.AddRange(settings.BacklashSamplesAlt);
+        _stepsPerArcminAz  = _coeffSamplesAz.Count  > 0 ? _coeffSamplesAz.Average()  : (double?)null;
+        _stepsPerArcminAlt = _coeffSamplesAlt.Count > 0 ? _coeffSamplesAlt.Average() : (double?)null;
     }
 
-    public void ResetCoefficients()
+    public void ResetAll()
     {
         _stepsPerArcminAz  = null;
         _stepsPerArcminAlt = null;
         _lastAltDir        = null;
-        _altBacklashAccumulator = 0;
-        _altBacklashSamples     = 0;
         _coeffSamplesAz.Clear();
         _coeffSamplesAlt.Clear();
-        _settings.LearnedCoeffAz  = null;
-        _settings.LearnedCoeffAlt = null;
+        _backlashSamplesAlt.Clear();
+        _settings.CoeffSamplesAz.Clear();
+        _settings.CoeffSamplesAlt.Clear();
+        _settings.BacklashSamplesAlt.Clear();
         _settings.Save();
     }
 
@@ -310,18 +306,14 @@ public sealed class AlignmentLoop
         return Math.Clamp(raw, 1L, maxSteps);
     }
 
-    // ── Coefficient update (rolling median) ──────────────────────────────────
+    // ── Coefficient update (rolling average, 20-sample buffer) ───────────────
 
     private void UpdateCoefficients(TppaResult before, TppaResult current,
                                     long azSteps, long altSteps)
     {
-        // When a correction overshoots zero the error direction flips.
-        // In that case the actual arcmin moved = before + after (the motor passed through
-        // zero and came out the other side).  Using before − after gives a spuriously small
-        // number and inflates the learned coefficient by 4–10×, causing divergence.
-        //
-        //  Same direction:   moved = before − after   (normal reduction)
-        //  Direction flipped: moved = before + after  (zero-crossing)
+        // Same direction:    moved = before − after  (normal reduction)
+        // Direction flipped: moved = before + after  (zero-crossing; simple subtraction
+        //                    gives spuriously small value and inflates coeff 4–10×)
         bool azFlipped  = before.AzDirection  != current.AzDirection;
         bool altFlipped = before.AltDirection != current.AltDirection;
 
@@ -341,10 +333,10 @@ public sealed class AlignmentLoop
             else
             {
                 double c = azSteps / Math.Abs(azMoved);
-                AddCoeffSample(_coeffSamplesAz, c);
-                _stepsPerArcminAz = CoeffMedian(_coeffSamplesAz);
+                AddSample(_coeffSamplesAz, c);
+                _stepsPerArcminAz = _coeffSamplesAz.Average();
                 StatusChanged?.Invoke(
-                    $"Coeff AZ: sample {c:F0} → median {_stepsPerArcminAz:F0} (n={_coeffSamplesAz.Count})");
+                    $"Coeff AZ: sample {c:F0} → avg {_stepsPerArcminAz:F0} (n={_coeffSamplesAz.Count})");
             }
         }
 
@@ -356,32 +348,25 @@ public sealed class AlignmentLoop
             else
             {
                 double c = altSteps / Math.Abs(altMoved);
-                AddCoeffSample(_coeffSamplesAlt, c);
-                _stepsPerArcminAlt = CoeffMedian(_coeffSamplesAlt);
+                AddSample(_coeffSamplesAlt, c);
+                _stepsPerArcminAlt = _coeffSamplesAlt.Average();
                 StatusChanged?.Invoke(
-                    $"Coeff ALT: sample {c:F0} → median {_stepsPerArcminAlt:F0} (n={_coeffSamplesAlt.Count})");
+                    $"Coeff ALT: sample {c:F0} → avg {_stepsPerArcminAlt:F0} (n={_coeffSamplesAlt.Count})");
             }
         }
 
-        _settings.LearnedCoeffAz  = _stepsPerArcminAz;
-        _settings.LearnedCoeffAlt = _stepsPerArcminAlt;
+        _settings.CoeffSamplesAz.Clear();
+        _settings.CoeffSamplesAz.AddRange(_coeffSamplesAz);
+        _settings.CoeffSamplesAlt.Clear();
+        _settings.CoeffSamplesAlt.AddRange(_coeffSamplesAlt);
         _settings.Save();
     }
 
-    private static void AddCoeffSample(List<double> samples, double c)
+    private static void AddSample(List<double> samples, double value)
     {
-        samples.Add(c);
-        if (samples.Count > MaxCoeffSamples)
+        samples.Add(value);
+        if (samples.Count > MaxSamples)
             samples.RemoveAt(0);
-    }
-
-    private static double CoeffMedian(List<double> samples)
-    {
-        var sorted = samples.OrderBy(x => x).ToList();
-        int mid = sorted.Count / 2;
-        return sorted.Count % 2 == 0
-            ? (sorted[mid - 1] + sorted[mid]) / 2.0
-            : sorted[mid];
     }
 
     // ── ALT backlash detection ────────────────────────────────────────────────
@@ -422,32 +407,30 @@ public sealed class AlignmentLoop
 
         if (deficit <= 0)
         {
-            StatusChanged?.Invoke($"ALT backlash: actual {Dms.Format(actual)} > expected {Dms.Format(expected)} — overshoot, no sample.");
+            StatusChanged?.Invoke($"ALT backlash: actual {Dms.Format(actual)} ≥ expected {Dms.Format(expected)} — overshoot, no sample.");
             return;
         }
 
-        long backlashSteps = (long)(deficit * _stepsPerArcminAlt.Value);
-        _altBacklashAccumulator += backlashSteps;
-        _altBacklashSamples++;
+        AddSample(_backlashSamplesAlt, deficit);
+        _settings.BacklashSamplesAlt.Clear();
+        _settings.BacklashSamplesAlt.AddRange(_backlashSamplesAlt);
+        _settings.Save();
+
+        double avgDeficit    = _backlashSamplesAlt.Average();
+        long   backlashSteps = (long)(avgDeficit * _stepsPerArcminAlt.Value);
 
         StatusChanged?.Invoke(
-            $"ALT backlash sample {_altBacklashSamples}: " +
-            $"expected {Dms.Format(expected)}  actual {Dms.Format(actual)}  deficit {Dms.Format(deficit)} → {backlashSteps}st  " +
-            $"(acc {_altBacklashAccumulator}st / {_altBacklashSamples} samples)");
+            $"ALT backlash sample {_backlashSamplesAlt.Count}: " +
+            $"deficit {Dms.Format(deficit)} → buf avg {Dms.Format(avgDeficit)} → {backlashSteps}st");
 
-        // Apply once we have at least 2 samples for stability
-        if (_altBacklashSamples >= 2)
+        try
         {
-            long avg = (long)(_altBacklashAccumulator / _altBacklashSamples);
-            try
-            {
-                await _arduino.SendAsync($"SET BACKLASH Z {avg}", ct);
-                StatusChanged?.Invoke($"ALT backlash updated → {avg}st");
-            }
-            catch (Exception ex)
-            {
-                StatusChanged?.Invoke($"ALT backlash update failed: {ex.Message}");
-            }
+            await _arduino.SendAsync($"SET BACKLASH Z {backlashSteps}", ct);
+            StatusChanged?.Invoke($"ALT backlash updated → {backlashSteps}st");
+        }
+        catch (Exception ex)
+        {
+            StatusChanged?.Invoke($"ALT backlash update failed: {ex.Message}");
         }
     }
 

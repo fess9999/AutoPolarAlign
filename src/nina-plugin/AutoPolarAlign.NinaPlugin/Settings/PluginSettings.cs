@@ -14,6 +14,11 @@ public class PluginSettings : INotifyPropertyChanged
 
     private static readonly JsonSerializerOptions JsonOpts = new() { WriteIndented = true };
 
+    private static readonly Lazy<PluginSettings> _instance = new(Load);
+
+    /// <summary>Shared instance — loaded once and used by both the dockable VM and the plugin Options page.</summary>
+    public static PluginSettings Instance => _instance.Value;
+
     // ── Connection ────────────────────────────────────────────────────────────
     private string _comPort = "";
     public string ComPort { get => _comPort; set => Set(ref _comPort, value); }
@@ -32,7 +37,7 @@ public class PluginSettings : INotifyPropertyChanged
     public int ProbeSteps { get => _probeSteps; set => Set(ref _probeSteps, value); }
 
     // ── Convergence algorithm ─────────────────────────────────────────────────
-    private double _thresholdArcmin = 0.167;  // 10 arcsec
+    private double _thresholdArcmin = 0.5;   // 30 arcsec — practical precision limit of TPPA
     /// <summary>Per-axis error below which a correction is considered complete.</summary>
     public double ThresholdArcmin { get => _thresholdArcmin; set => Set(ref _thresholdArcmin, value); }
 
@@ -88,12 +93,25 @@ public class PluginSettings : INotifyPropertyChanged
     private int    _simDelay           = 500;
     public  int    SimPlateSolveDelayMs     { get => _simDelay;                  set => Set(ref _simDelay,                  value); }
 
-    // ── Learned coefficients (persisted across sessions) ─────────────────────
-    private double? _learnedCoeffAz;
-    public double? LearnedCoeffAz  { get => _learnedCoeffAz;  set => Set(ref _learnedCoeffAz,  value); }
+    // ── Correction factor ─────────────────────────────────────────────────────
+    private int _correctionPercent = 70;
+    /// <summary>
+    /// Fraction of the computed step count actually sent (1–100 %).
+    /// A value below 100 undershoots deliberately so successive corrections
+    /// converge gradually instead of oscillating around zero.
+    /// </summary>
+    public int CorrectionPercent { get => _correctionPercent; set => Set(ref _correctionPercent, Math.Clamp(value, 1, 100)); }
 
-    private double? _learnedCoeffAlt;
-    public double? LearnedCoeffAlt { get => _learnedCoeffAlt; set => Set(ref _learnedCoeffAlt, value); }
+    // ── Step cap ──────────────────────────────────────────────────────────────
+    private long _maxSteps = 100_000L;
+    /// <summary>Hard cap on the number of steps sent per correction (both axes).</summary>
+    public long MaxSteps { get => _maxSteps; set => Set(ref _maxSteps, value); }
+
+    // ── Calibration buffers (persisted across sessions, 20 items each) ───────
+    // Modified in bulk by AlignmentLoop — no INotifyPropertyChanged wrapper.
+    public List<double> CoeffSamplesAz     { get; set; } = new();
+    public List<double> CoeffSamplesAlt    { get; set; } = new();
+    public List<double> BacklashSamplesAlt { get; set; } = new();
 
     // ── Persistence ───────────────────────────────────────────────────────────
     public static PluginSettings Load()
@@ -128,5 +146,6 @@ public class PluginSettings : INotifyPropertyChanged
         if (Equals(field, value)) return;
         field = value;
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+        Save();
     }
 }
