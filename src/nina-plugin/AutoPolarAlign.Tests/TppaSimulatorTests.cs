@@ -84,41 +84,41 @@ public class TppaSimulatorTests
     // ── ALT sign convention ───────────────────────────────────────────────────
 
     [Fact]
-    public async Task AltMoveUp_WhenPositiveAltError_ReducesError()
+    public async Task AltMoveDown_WhenPositiveAltError_ReducesError()
     {
-        // Positive altError → AltDirection = "UP".
-        // MOVE ALT UP N → FakeApaSerial: AltPos += N → dAlt = +N → _altError decreases.
+        // Positive altError → AltDirection = "DOWN" (real TPPA convention).
+        // MOVE ALT DOWN N → FakeApaSerial: AltPos -= N → dAlt = -N → _altError decreases.
         var serial = new FakeApaSerial();
         var sim    = MakeSim(serial, initAlt: 2.0);
         await sim.ConnectAsync();
 
         var before = await MeasureAsync(sim);
-        Assert.Equal("UP", before.AltDirection);
+        Assert.Equal("DOWN", before.AltDirection);
 
-        await serial.MoveAltAsync("UP", (long)(1.0 * TrueAlt), CancellationToken.None);
+        await serial.MoveAltAsync("DOWN", (long)(1.0 * TrueAlt), CancellationToken.None);
         var after = await MeasureAsync(sim);
 
         Assert.True(after.AltitudeError < before.AltitudeError,
-            $"Expected ALT error to decrease after UP move: {before.AltitudeError:F3} → {after.AltitudeError:F3}");
+            $"Expected ALT error to decrease after DOWN move: {before.AltitudeError:F3} → {after.AltitudeError:F3}");
     }
 
     [Fact]
-    public async Task AltMoveDown_WhenNegativeAltError_ReducesError()
+    public async Task AltMoveUp_WhenNegativeAltError_ReducesError()
     {
         var serial = new FakeApaSerial();
         var sim    = MakeSim(serial, initAlt: 1.0);
         await sim.ConnectAsync();
 
-        // Overshoot UP → altError becomes negative → needs DOWN
-        await serial.MoveAltAsync("UP", (long)(2.0 * TrueAlt), CancellationToken.None);
+        // Overshoot DOWN → altError becomes negative → needs UP
+        await serial.MoveAltAsync("DOWN", (long)(2.0 * TrueAlt), CancellationToken.None);
         var before = await MeasureAsync(sim);
-        Assert.Equal("DOWN", before.AltDirection);
+        Assert.Equal("UP", before.AltDirection);
 
-        await serial.MoveAltAsync("DOWN", (long)(before.AltitudeError * TrueAlt), CancellationToken.None);
+        await serial.MoveAltAsync("UP", (long)(before.AltitudeError * TrueAlt), CancellationToken.None);
         var after = await MeasureAsync(sim);
 
         Assert.True(after.AltitudeError < before.AltitudeError,
-            $"Expected ALT error to decrease after DOWN move: {before.AltitudeError:F3} → {after.AltitudeError:F3}");
+            $"Expected ALT error to decrease after UP move: {before.AltitudeError:F3} → {after.AltitudeError:F3}");
     }
 
     // ── Proportionality ───────────────────────────────────────────────────────
@@ -178,7 +178,7 @@ public class TppaSimulatorTests
     }
 
     [Fact]
-    public async Task Direction_PositiveAltError_ReportsUp()
+    public async Task Direction_PositiveAltError_ReportsDown()
     {
         var serial = new FakeApaSerial();
         var sim    = MakeSim(serial, initAz: 0.0, initAlt: 1.0);
@@ -186,6 +186,6 @@ public class TppaSimulatorTests
 
         var result = await MeasureAsync(sim);
 
-        Assert.Equal("UP", result.AltDirection);
+        Assert.Equal("DOWN", result.AltDirection);
     }
 }

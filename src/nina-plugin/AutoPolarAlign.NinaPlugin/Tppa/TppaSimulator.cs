@@ -95,13 +95,14 @@ public sealed class TppaSimulator : ITppaClient
             long dAz  = az  - _lastAz;
             long dAlt = alt - _lastAlt;
 
-            // Sign convention:
-            //   positive dAz  = L move → reduces positive (L) azimuth error
-            //   positive dAlt = UP move → reduces positive (UP) altitude error
+            // Sign convention (matches TppaResult.From / real TPPA API):
+            //   positive dAz  = L move  → reduces positive (L) azimuth error
+            //   positive dAlt = UP move → increases positive (DOWN) altitude error
+            //     i.e. positive altError needs a DOWN correction (negative dAlt)
             // Motor correction applied to true state — noise only at output so it doesn't
             // accumulate between consecutive measurements of the same position.
             _azError  -= dAz  / TrueStepsPerArcminAz;
-            _altError -= dAlt / TrueStepsPerArcminAlt;
+            _altError += dAlt / TrueStepsPerArcminAlt;
 
             // Keep a tiny noise floor so magnitudes are never exactly zero.
             if (Math.Abs(_azError)  < 0.001) _azError  = 0.001 * Math.Sign(_azError  == 0 ? 1 : _azError);
@@ -149,6 +150,9 @@ public sealed class TppaSimulator : ITppaClient
         SetStatus(TppaStatus.Stopped);
         return Task.CompletedTask;
     }
+
+    public void DrainMessages() { }  // no buffering in simulator
+    public bool SuppressLog { get; set; }  // no-op — simulator never logs plate-solve failures
 
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 
