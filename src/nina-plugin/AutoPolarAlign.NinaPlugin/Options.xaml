@@ -1,0 +1,179 @@
+<ResourceDictionary x:Class="AutoPolarAlign.NinaPlugin.Options"
+                    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <!-- Styled to match the Operate dockable panel (Dockable/AutoPolarAlignView.xaml) -->
+    <Style x:Key="OptH" TargetType="TextBlock">
+        <Setter Property="FontWeight" Value="Bold"/>
+        <Setter Property="FontSize" Value="12"/>
+        <Setter Property="Foreground" Value="{DynamicResource PrimaryBrush}"/>
+        <Setter Property="Margin" Value="0,16,0,4"/>
+    </Style>
+    <Style x:Key="OptLbl" TargetType="TextBlock">
+        <Setter Property="Foreground" Value="#AAAAAA"/>
+        <Setter Property="VerticalAlignment" Value="Center"/>
+        <Setter Property="Margin" Value="0,0,8,0"/>
+    </Style>
+
+    <!-- NINA discovers this by naming convention: "<Plugin.Name>_Options", and sets
+         the template's DataContext to the IPluginManifest instance (Plugin.cs), whose
+         Settings/Presets properties expose the same singletons the Operate dockable uses. -->
+    <DataTemplate x:Key="AutoPolarAlign_Options">
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+            <StackPanel Margin="10" MaxWidth="540" HorizontalAlignment="Left">
+
+                <!-- ── Presets (full management) ── -->
+                <TextBlock Text="Presets" Style="{StaticResource OptH}" Margin="0,0,0,4"/>
+                <TextBlock Text="Named snapshots of all settings below. (Default) = current settings.json."
+                           Foreground="#888888" FontSize="11" Margin="0,0,0,6" TextWrapping="Wrap"/>
+                <Grid Margin="0,0,0,4">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="200"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <ComboBox Grid.Column="0" Margin="0,0,4,0"
+                              ItemsSource="{Binding Presets.Names}"
+                              SelectedItem="{Binding Presets.SelectedPreset}"/>
+                    <Button Grid.Column="1" Content="Load"   Width="50" Margin="0,0,4,0"
+                            Command="{Binding Presets.LoadCommand}"
+                            ToolTip="Apply selected preset to all settings"/>
+                    <Button Grid.Column="2" Content="Delete" Width="50" Margin="0,0,4,0"
+                            Command="{Binding Presets.DeleteCommand}"
+                            ToolTip="Delete selected preset file"/>
+                    <Button Grid.Column="3" Content="↻" Width="28"
+                            Command="{Binding Presets.RefreshCommand}"
+                            ToolTip="Rescan presets folder"/>
+                </Grid>
+                <Grid Margin="0,0,0,4">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="200"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBox Grid.Column="0" Margin="0,0,4,0"
+                             Text="{Binding Presets.PresetName, UpdateSourceTrigger=PropertyChanged}"
+                             FontFamily="Consolas"
+                             ToolTip="Name for the preset to save"/>
+                    <Button Grid.Column="1" Content="Save" Width="50"
+                            Command="{Binding Presets.SaveCommand}"
+                            ToolTip="Save all current settings as a named preset"/>
+                </Grid>
+
+                <!-- ── Advanced API / TPAA Imaging ── -->
+                <TextBlock Text="Advanced API / TPAA Imaging" Style="{StaticResource OptH}"/>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="140"/>
+                        <ColumnDefinition Width="200"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="28"/><RowDefinition Height="28"/>
+                        <RowDefinition Height="28"/><RowDefinition Height="28"/>
+                        <RowDefinition Height="28"/><RowDefinition Height="28"/>
+                        <RowDefinition Height="28"/>
+                    </Grid.RowDefinitions>
+                    <TextBlock Grid.Row="0" Grid.Column="0" Text="WebSocket URL:" Style="{StaticResource OptLbl}"/>
+                    <TextBox   Grid.Row="0" Grid.Column="1" Grid.ColumnSpan="2"
+                               Text="{Binding Settings.AdvancedApiUrl, UpdateSourceTrigger=LostFocus}"/>
+                    <TextBlock Grid.Row="1" Grid.Column="0" Text="Exposure:" Style="{StaticResource OptLbl}"/>
+                    <TextBox   Grid.Row="1" Grid.Column="1" Width="80" HorizontalAlignment="Left" Text="{Binding Settings.ExposureSeconds}"/>
+                    <TextBlock Grid.Row="1" Grid.Column="2" Text="seconds" Style="{StaticResource OptLbl}" Margin="4,0,0,0"/>
+                    <TextBlock Grid.Row="2" Grid.Column="0" Text="Gain:" Style="{StaticResource OptLbl}"/>
+                    <TextBox   Grid.Row="2" Grid.Column="1" Width="80" HorizontalAlignment="Left" Text="{Binding Settings.Gain}"/>
+                    <TextBlock Grid.Row="3" Grid.Column="0" Text="Binning:" Style="{StaticResource OptLbl}"/>
+                    <TextBox   Grid.Row="3" Grid.Column="1" Width="80" HorizontalAlignment="Left" Text="{Binding Settings.Binning}"/>
+                    <TextBlock Grid.Row="4" Grid.Column="0" Text="Filter:" Style="{StaticResource OptLbl}"
+                               ToolTip="Filter to use for TPPA imaging. 'Current' keeps the active filter."/>
+                    <ComboBox  Grid.Row="4" Grid.Column="1" Grid.ColumnSpan="2" Width="160" HorizontalAlignment="Left"
+                               IsEditable="True"
+                               Text="{Binding Settings.TpaaFilterName, UpdateSourceTrigger=PropertyChanged}">
+                        <ComboBoxItem Content="Current"/>
+                    </ComboBox>
+                    <TextBlock Grid.Row="5" Grid.Column="0" Text="Slew azimuth:" Style="{StaticResource OptLbl}"/>
+                    <TextBox   Grid.Row="5" Grid.Column="1" Width="80" HorizontalAlignment="Left" Text="{Binding Settings.TpaaAzimuthDeg}"/>
+                    <TextBlock Grid.Row="5" Grid.Column="2" Text="°" Style="{StaticResource OptLbl}" Margin="4,0,0,0"/>
+                    <TextBlock Grid.Row="6" Grid.Column="0" Text="Slew altitude:" Style="{StaticResource OptLbl}"/>
+                    <TextBox   Grid.Row="6" Grid.Column="1" Width="80" HorizontalAlignment="Left" Text="{Binding Settings.TpaaAltitudeDeg}"/>
+                    <TextBlock Grid.Row="6" Grid.Column="2" Text="°" Style="{StaticResource OptLbl}" Margin="4,0,0,0"/>
+                </Grid>
+
+                <!-- ── Alignment Loop ── -->
+                <TextBlock Text="Alignment Loop" Style="{StaticResource OptH}"/>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="140"/>
+                        <ColumnDefinition Width="80"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="28"/><RowDefinition Height="28"/>
+                        <RowDefinition Height="28"/><RowDefinition Height="28"/>
+                        <RowDefinition Height="28"/><RowDefinition Height="28"/>
+                    </Grid.RowDefinitions>
+                    <TextBlock Grid.Row="0" Grid.Column="0" Text="Tolerance:" Style="{StaticResource OptLbl}"/>
+                    <TextBox   Grid.Row="0" Grid.Column="1" Text="{Binding Settings.ToleranceArcsec}"/>
+                    <TextBlock Grid.Row="0" Grid.Column="2" Text="arcsec" Style="{StaticResource OptLbl}" Margin="4,0,0,0"/>
+                    <TextBlock Grid.Row="1" Grid.Column="0" Text="Max iterations:" Style="{StaticResource OptLbl}"/>
+                    <TextBox   Grid.Row="1" Grid.Column="1" Text="{Binding Settings.MaxIterations}"/>
+                    <TextBlock Grid.Row="2" Grid.Column="0" Text="Probe steps:" Style="{StaticResource OptLbl}"/>
+                    <TextBox   Grid.Row="2" Grid.Column="1" Text="{Binding Settings.ProbeSteps}"/>
+                    <TextBlock Grid.Row="3" Grid.Column="0" Text="Convergence N:" Style="{StaticResource OptLbl}"
+                               ToolTip="Convergence qualifies only when run-start error (per axis) ≤ N × threshold"/>
+                    <TextBox   Grid.Row="3" Grid.Column="1" Text="{Binding Settings.ConvergenceN}"/>
+                    <TextBlock Grid.Row="3" Grid.Column="2" Text="× threshold" Style="{StaticResource OptLbl}" Margin="4,0,0,0"/>
+                    <TextBlock Grid.Row="4" Grid.Column="0" Text="Correction:" Style="{StaticResource OptLbl}"
+                               ToolTip="Fraction of computed steps actually sent. Lower values approach gradually and reduce overshoot."/>
+                    <TextBox   Grid.Row="4" Grid.Column="1" Text="{Binding Settings.CorrectionPercent}"/>
+                    <TextBlock Grid.Row="4" Grid.Column="2" Text="% of computed steps (1–100)" Style="{StaticResource OptLbl}" Margin="4,0,0,0"/>
+                    <TextBlock Grid.Row="5" Grid.Column="0" Text="Max steps:" Style="{StaticResource OptLbl}"
+                               ToolTip="Hard cap on steps sent per correction (both axes)."/>
+                    <TextBox   Grid.Row="5" Grid.Column="1" Text="{Binding Settings.MaxSteps}"/>
+                </Grid>
+
+                <!-- ── TPAA Simulation ── -->
+                <TextBlock Text="TPAA Simulation" Style="{StaticResource OptH}"/>
+                <CheckBox Content="Enable simulation (Arduino stays real — only TPAA responses are simulated)"
+                          IsChecked="{Binding Settings.SimulationMode}" Margin="0,0,0,6"/>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="140"/>
+                        <ColumnDefinition Width="80"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="28"/><RowDefinition Height="28"/>
+                        <RowDefinition Height="28"/><RowDefinition Height="28"/>
+                        <RowDefinition Height="28"/><RowDefinition Height="28"/>
+                    </Grid.RowDefinitions>
+
+                    <TextBlock Grid.Row="0" Grid.Column="0" Text="Initial AZ error:" Style="{StaticResource OptLbl}"/>
+                    <TextBox   Grid.Row="0" Grid.Column="1" Text="{Binding Settings.SimInitialAzError}"/>
+                    <TextBlock Grid.Row="0" Grid.Column="2" Text="arcmin" Style="{StaticResource OptLbl}" Margin="4,0,0,0"/>
+
+                    <TextBlock Grid.Row="1" Grid.Column="0" Text="Initial ALT error:" Style="{StaticResource OptLbl}"/>
+                    <TextBox   Grid.Row="1" Grid.Column="1" Text="{Binding Settings.SimInitialAltError}"/>
+                    <TextBlock Grid.Row="1" Grid.Column="2" Text="arcmin" Style="{StaticResource OptLbl}" Margin="4,0,0,0"/>
+
+                    <TextBlock Grid.Row="2" Grid.Column="0" Text="True steps/' AZ:" Style="{StaticResource OptLbl}"/>
+                    <TextBox   Grid.Row="2" Grid.Column="1" Text="{Binding Settings.SimTrueStepsPerArcminAz}"/>
+                    <TextBlock Grid.Row="2" Grid.Column="2" Foreground="#888888" FontSize="11" VerticalAlignment="Center" Margin="4,0,0,0"
+                               Text="(algorithm must discover this)"/>
+
+                    <TextBlock Grid.Row="3" Grid.Column="0" Text="True steps/' ALT:" Style="{StaticResource OptLbl}"/>
+                    <TextBox   Grid.Row="3" Grid.Column="1" Text="{Binding Settings.SimTrueStepsPerArcminAlt}"/>
+
+                    <TextBlock Grid.Row="4" Grid.Column="0" Text="Noise:" Style="{StaticResource OptLbl}"/>
+                    <TextBox   Grid.Row="4" Grid.Column="1" Text="{Binding Settings.SimNoiseArcmin}"/>
+                    <TextBlock Grid.Row="4" Grid.Column="2" Text="arcmin ±" Style="{StaticResource OptLbl}" Margin="4,0,0,0"/>
+
+                    <TextBlock Grid.Row="5" Grid.Column="0" Text="Plate-solve delay:" Style="{StaticResource OptLbl}"/>
+                    <TextBox   Grid.Row="5" Grid.Column="1" Text="{Binding Settings.SimPlateSolveDelayMs}"/>
+                    <TextBlock Grid.Row="5" Grid.Column="2" Text="ms" Style="{StaticResource OptLbl}" Margin="4,0,0,0"/>
+                </Grid>
+
+            </StackPanel>
+        </ScrollViewer>
+    </DataTemplate>
+</ResourceDictionary>

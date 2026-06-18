@@ -16,6 +16,8 @@ public class AlignPreset
     public double ConvergenceN               { get; set; } = 12;
     public int    MaxCorrectionsPerIteration { get; set; } = 5;
     public int    MaxProbeRetries            { get; set; } = 3;
+    public int    CorrectionPercent          { get; set; } = 70;
+    public long   MaxSteps                   { get; set; } = 100_000;
 
     // ── TPAA imaging ──────────────────────────────────────────────────────────
     public double ExposureSeconds   { get; set; } = 3;
@@ -24,6 +26,7 @@ public class AlignPreset
     public int    TpaaAzimuthDeg    { get; set; } = 300;
     public int    TpaaAltitudeDeg   { get; set; } = 45;
     public int    TpaaTimeoutSeconds { get; set; } = 120;
+    public string TpaaFilterName    { get; set; } = "Current";
 
     // Retained for JSON backward-compat (old preset files may have these fields) but
     // never applied — learned coefficients are hardware calibration, not session settings.
@@ -40,12 +43,15 @@ public class AlignPreset
         ConvergenceN              = s.ConvergenceN,
         MaxCorrectionsPerIteration = s.MaxCorrectionsPerIteration,
         MaxProbeRetries           = s.MaxProbeRetries,
+        CorrectionPercent         = s.CorrectionPercent,
+        MaxSteps                  = s.MaxSteps,
         ExposureSeconds           = s.ExposureSeconds,
         Gain                      = s.Gain,
         Binning                   = s.Binning,
         TpaaAzimuthDeg            = s.TpaaAzimuthDeg,
         TpaaAltitudeDeg           = s.TpaaAltitudeDeg,
         TpaaTimeoutSeconds        = s.TpaaTimeoutSeconds,
+        TpaaFilterName            = s.TpaaFilterName,
     };
 
     public void ApplyTo(PluginSettings s)
@@ -57,12 +63,15 @@ public class AlignPreset
         s.ConvergenceN              = ConvergenceN;
         s.MaxCorrectionsPerIteration = MaxCorrectionsPerIteration;
         s.MaxProbeRetries           = MaxProbeRetries;
+        s.CorrectionPercent         = CorrectionPercent;
+        s.MaxSteps                  = MaxSteps;
         s.ExposureSeconds           = ExposureSeconds;
         s.Gain                      = Gain;
         s.Binning                   = Binning;
         s.TpaaAzimuthDeg            = TpaaAzimuthDeg;
         s.TpaaAltitudeDeg           = TpaaAltitudeDeg;
         s.TpaaTimeoutSeconds        = TpaaTimeoutSeconds;
+        s.TpaaFilterName            = TpaaFilterName;
         // LearnedCoeffAz/Alt intentionally NOT applied — coefficients are mount-specific
         // hardware calibration and must not be overwritten by a session preset.
     }

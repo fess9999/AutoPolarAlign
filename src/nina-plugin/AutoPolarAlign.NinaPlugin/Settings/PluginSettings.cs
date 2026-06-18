@@ -77,6 +77,10 @@ public class PluginSettings : INotifyPropertyChanged
     private int _tpaaTimeoutSeconds = 120;
     public int TpaaTimeoutSeconds { get => _tpaaTimeoutSeconds; set => Set(ref _tpaaTimeoutSeconds, value); }
 
+    private string _tpaaFilterName = "Current";
+    /// <summary>"Current" means keep the active filter; any other value switches to that filter before imaging.</summary>
+    public string TpaaFilterName { get => _tpaaFilterName; set => Set(ref _tpaaFilterName, value); }
+
     // ── TPAA Simulation ───────────────────────────────────────────────────────
     private bool   _simulationMode;
     public  bool   SimulationMode           { get => _simulationMode;            set => Set(ref _simulationMode,            value); }

@@ -29,6 +29,8 @@ public sealed class TppaWsClient : ITppaClient
     public event Action<TppaProgressResponse>? ProgressReceived;
     public event Action<string>?               LogMessage;
 
+    public bool SuppressLog { get; set; }
+
     private void SetStatus(TppaStatus status)
     {
         if (_status == status) return;
@@ -110,7 +112,10 @@ public sealed class TppaWsClient : ITppaClient
                         Error      = error,
                     };
                     SetStatus(progress.Progress >= 1.0 ? TppaStatus.Measuring : TppaStatus.InProgress);
-                    LogMessage?.Invoke($"[TPPA WS] Progress: {progress.Progress:P0} — {progress.Status}");
+                    if (!SuppressLog
+                        && (!success || statusCode != 200 || !string.IsNullOrEmpty(error)
+                            || progress.Status.Contains("fail", StringComparison.OrdinalIgnoreCase)))
+                        LogMessage?.Invoke($"[TPPA WS] Error (status {statusCode}): {progress.Status}  raw={raw}");
                     ProgressReceived?.Invoke(progress);
                     writer.TryWrite(progress);
                     continue;
@@ -119,12 +124,18 @@ public sealed class TppaWsClient : ITppaClient
                 // ── Alignment result ──────────────────────────────────────────
                 if (response["AzimuthError"] is not null)
                 {
-                    var az  = response["AzimuthError"]!.GetValue<double>();
-                    var alt = response["AltitudeError"]!.GetValue<double>();
-                    var tot = response["TotalError"]!.GetValue<double>();
+                    // Raw API values are in degrees — convert to arcminutes here so the
+                    // rest of the pipeline (TppaResult, AlignmentLoop, Dms.Format) works
+                    // in arcminutes throughout.
+                    var azDeg  = response["AzimuthError"]!.GetValue<double>();
+                    var altDeg = response["AltitudeError"]!.GetValue<double>();
+                    var totDeg = response["TotalError"]!.GetValue<double>();
+                    var az  = azDeg  * 60.0;
+                    var alt = altDeg * 60.0;
+                    var tot = totDeg * 60.0;
                     LogMessage?.Invoke(
                         $"[TPPA WS] Result (status {statusCode}): " +
-                        $"AZ {az:+0.000;-0.000}'  ALT {alt:+0.000;-0.000}'  Total {tot:F3}'");
+                        $"AZ {az:+0.00;-0.00}'  ALT {alt:+0.00;-0.00}'  Total {tot:F2}'  raw={raw}");
                     writer.TryWrite(new TppaAlignmentResponse
                     {
                         AzimuthError  = az,
@@ -154,13 +165,15 @@ public sealed class TppaWsClient : ITppaClient
         if (Status != TppaStatus.Stopped)
             await StopAlignmentAsync(ct);
 
+        var filterName = _settings.TpaaFilterName;
         var request = new TppaStartRequest
         {
             ExposureTime = _settings.ExposureSeconds,
             Gain         = _settings.Gain,
             Binning      = _settings.Binning,
             AzDegrees    = _settings.TpaaAzimuthDeg,
-            AltDegrees   = _settings.TpaaAltitudeDeg
+            AltDegrees   = _settings.TpaaAltitudeDeg,
+            FilterName   = string.IsNullOrEmpty(filterName) || filterName == "Current" ? null : filterName,
         };
         await SendAsync(JsonSerializer.Serialize(request), ct);
 
@@ -180,6 +193,14 @@ public sealed class TppaWsClient : ITppaClient
         }
     }
 
+    // ── Drain ─────────────────────────────────────────────────────────────────
+
+    public void DrainMessages()
+    {
+        if (_channel is null) return;
+        while (_channel.Reader.TryRead(out _)) { }
+    }
+
     // ── Stop ─────────────────────────────────────────────────────────────────
 
     public async Task StopAsync(CancellationToken ct = default)
@@ -192,22 +213,36 @@ public sealed class TppaWsClient : ITppaClient
     {
         await SendAsync(JsonSerializer.Serialize(new TppaStopRequest()), ct);
 
+        // Phase 1: wait for the "stopped procedure" ack.
+        // Phase 2: after the ack, wait for a progress message (confirms TPPA finished any
+        // in-progress camera capture and released the camera) with a timeout.
+        // If no progress arrives within ExposureSeconds+2s, TPPA stopped cleanly.
         bool gotAck = false;
-        await foreach (var msg in Messages.WithCancellation(ct))
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        try
         {
-            if (!gotAck)
+            await foreach (var msg in Messages.WithCancellation(cts.Token))
             {
-                if (msg is TppaAcknowledgeResponse) gotAck = true;
-                continue;
+                if (!gotAck)
+                {
+                    if (msg is TppaAcknowledgeResponse)
+                    {
+                        gotAck = true;
+                        cts.CancelAfter(TimeSpan.FromSeconds(_settings.ExposureSeconds + 2.0));
+                    }
+                    continue;
+                }
+                if (msg is TppaProgressResponse)
+                    break;  // TPPA signalled state change — camera released
             }
-            if (msg is TppaProgressResponse)
-            {
-                SetStatus(TppaStatus.Stopped);
-                return;
-            }
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            // Timeout after ack — TPPA stopped cleanly with no further messages
         }
 
         SetStatus(TppaStatus.Stopped);
+        DrainMessages();
     }
 
     // ── WebSocket helpers ─────────────────────────────────────────────────────

@@ -38,6 +38,13 @@ public sealed class TppaStartRequest
 
     [JsonPropertyName("AltSeconds")]
     public double AltSeconds { get; init; } = 0;
+
+    /// <summary>
+    /// Filter name to switch to before imaging. Null means "use current filter" (field omitted from JSON).
+    /// </summary>
+    [JsonPropertyName("FilterName")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? FilterName { get; init; }
 }
 
 public sealed class TppaStopRequest
@@ -85,7 +92,9 @@ public abstract class TppaWsResponse
 
 /// <summary>
 /// Alignment measurement — sent once per plate-solve cycle.
-/// AzimuthError and AltitudeError are signed: positive = L / UP, negative = R / DOWN.
+/// AzimuthError and AltitudeError are signed: positive = L / DOWN, negative = R / UP.
+/// Values are in arcminutes (TppaWsClient converts from the raw degree values the API returns).
+/// TppaSimulator produces arcminutes directly.
 /// </summary>
 public sealed class TppaAlignmentResponse : TppaWsResponse
 {
@@ -147,6 +156,6 @@ public sealed class TppaResult
         AltitudeError = Math.Abs(r.AltitudeError),
         TotalError    = r.TotalError,
         AzDirection   = r.AzimuthError  >= 0 ? "L" : "R",
-        AltDirection  = r.AltitudeError >= 0 ? "UP" : "DOWN",
+        AltDirection  = r.AltitudeError >= 0 ? "DOWN" : "UP",
     };
 }
