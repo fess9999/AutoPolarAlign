@@ -1,15 +1,48 @@
 using System.ComponentModel.Composition;
 using System.Windows;
 using System.Windows.Media;
+using AutoPolarAlign.NinaPlugin.Settings;
 using NINA.Plugin.Interfaces;
 using NINA.Plugin.ManifestDefinition;
+using NINA.Profile.Interfaces;
 
 namespace AutoPolarAlign.NinaPlugin;
 
 [Export(typeof(IPluginManifest))]
 public class Plugin : IPluginManifest
 {
+    private readonly IProfileService _profileService;
+
+    [ImportingConstructor]
+    public Plugin(IProfileService profileService)
+    {
+        _profileService = profileService;
+    }
+
     public string Name           => "AutoPolarAlign";
+
+    // Bound by the "AutoPolarAlign_Options" DataTemplate (Options.xaml) — NINA sets that
+    // template's DataContext to this manifest instance, so the Options page binds through
+    // these to the same shared settings/presets the Operate dockable panel uses.
+    public PluginSettings    Settings => PluginSettings.Instance;
+    public PresetsController Presets  => PresetsController.Instance;
+
+    /// <summary>
+    /// Filter names from the active profile's filter wheel configuration.
+    /// "Current" is always first — means keep the active filter.
+    /// </summary>
+    public IEnumerable<string> FilterNames
+    {
+        get
+        {
+            yield return "Current";
+            var filters = _profileService.ActiveProfile?.FilterWheelSettings?.FilterWheelFilters;
+            if (filters is null) yield break;
+            foreach (var f in filters)
+                yield return f.Name;
+        }
+    }
+
     public string Identifier     => "com.fess9999.AutoPolarAlign";
     public string Author         => "fess9999";
     public string Homepage       => "";
@@ -23,7 +56,22 @@ public class Plugin : IPluginManifest
 
     public string[] Tags         => new[] { "polar alignment", "automation" };
     public IPluginInstallerDetails Installer    => null!;
-    public IPluginDescription      Descriptions => null!;
+
+    public IPluginDescription Descriptions => new PluginDescription
+    {
+        ShortDescription = "Closed-loop motorized polar alignment using TPPA plate-solving.",
+        LongDescription =
+            "AutoPolarAlign drives a motorized polar-alignment rig — twin azimuth lead-screw motors " +
+            "plus an altitude motor on a Arduino-based controller — through a fully automated, " +
+            "closed-loop alignment routine.\n\n" +
+            "Working alongside the Three Point Polar Alignment plugin and the Advanced API, it " +
+            "repeatedly plate-solves, measures azimuth and altitude error, and applies corrective " +
+            "moves — learning each axis's steps-per-arcminute as it goes — until the mount converges " +
+            "within tolerance, all without anyone touching the rig by hand.\n\n" +
+            "Use the Operate dockable to connect, run, and monitor an alignment session, and the " +
+            "options below to tune connection, imaging, alignment-loop and simulation behaviour, " +
+            "and to save and load named presets of these settings.",
+    };
 
     // Resource key referenced by ExportMetadata("Icon") on the sequence item.
     public const string IconKey = "AutoPolarAlignIconGeometry";

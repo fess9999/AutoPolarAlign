@@ -88,9 +88,8 @@
                                ToolTip="Filter to use for TPPA imaging. 'Current' keeps the active filter."/>
                     <ComboBox  Grid.Row="4" Grid.Column="1" Grid.ColumnSpan="2" Width="160" HorizontalAlignment="Left"
                                IsEditable="True"
-                               Text="{Binding Settings.TpaaFilterName, UpdateSourceTrigger=PropertyChanged}">
-                        <ComboBoxItem Content="Current"/>
-                    </ComboBox>
+                               ItemsSource="{Binding FilterNames}"
+                               Text="{Binding Settings.TpaaFilterName, UpdateSourceTrigger=PropertyChanged}"/>
                     <TextBlock Grid.Row="5" Grid.Column="0" Text="Slew azimuth:" Style="{StaticResource OptLbl}"/>
                     <TextBox   Grid.Row="5" Grid.Column="1" Width="80" HorizontalAlignment="Left" Text="{Binding Settings.TpaaAzimuthDeg}"/>
                     <TextBlock Grid.Row="5" Grid.Column="2" Text="°" Style="{StaticResource OptLbl}" Margin="4,0,0,0"/>
