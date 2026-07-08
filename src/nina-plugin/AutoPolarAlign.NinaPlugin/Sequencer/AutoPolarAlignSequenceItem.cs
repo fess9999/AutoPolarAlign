@@ -97,14 +97,16 @@ public sealed class AutoPolarAlignSequenceItem : SequenceItem, IValidatable
             ?? throw new InvalidOperationException(
                 "APA device not connected. Open the Auto Polar Align panel and connect first.");
 
-        var settings = PluginSettings.Load();
+        var settings = PluginSettings.Instance;
 
         var effectivePreset = PresetName == PresetsController.DefaultPresetName ? null : PresetName;
         if (effectivePreset != null)
         {
             progress.Report(new ApplicationStatus { Status = $"Loading preset '{effectivePreset}'â€¦" });
-            var preset = PresetManager.Load(effectivePreset);
-            if (preset != null) preset.ApplyTo(settings);
+            var preset = PresetManager.Load(effectivePreset)
+                ?? throw new InvalidOperationException(
+                    $"Preset '{effectivePreset}' not found on disk. Check the Auto Polar Align panel's preset list.");
+            preset.ApplyTo(settings);
         }
 
         await using var tppa = new TppaWsClient(settings);
