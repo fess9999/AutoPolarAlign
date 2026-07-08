@@ -286,7 +286,7 @@ static void handleSeek() {
 
 static void handleHomeAz() {
     // HOME AZ — drive both X and Y toward rod contact simultaneously.
-    // Uses max_approach_steps as travel limit (same guardrail as MOVE AZ).
+    // Uses max_approach_steps as travel limit (same as MOVE AZ).
     // Each axis stops as soon as its touch pin fires.
     // Axes already in contact at start are treated as immediately homed.
     if (motionIsActive()) { replyErr(F("BUSY")); return; }
@@ -311,7 +311,7 @@ static void handleMoveAzDirected() {
     // MOVE AZ L|R <steps>
     // L = TPAA "left": Y (right screw) pushes rod, X (left screw) retracts.
     // R = TPAA "right": X (left screw) pushes rod, Y (right screw) retracts.
-    // Firmware handles approach-to-contact, guardrail, and push in one command.
+    // Firmware handles approach-to-contact and push in one command.
     if (tokenCount < 4) { replyErr(F("ARGS")); return; }
     if (motionIsActive()) { replyErr(F("BUSY")); return; }
 
@@ -320,7 +320,7 @@ static void handleMoveAzDirected() {
     if (steps <= 0) { replyErr(F("ARGS")); return; }
 
     uint8_t pushAxis, retractAxis;
-    uint8_t contactPin, guardrailPin;
+    uint8_t contactPin, retractPin;
     int8_t  pushSign, retractSign;
 
     if (isLeft) {
@@ -331,7 +331,7 @@ static void handleMoveAzDirected() {
         pushAxis     = AXIS_Y;
         retractAxis  = AXIS_X;
         contactPin   = PIN_TOUCH_R;
-        guardrailPin = PIN_TOUCH_L;
+        retractPin   = PIN_TOUCH_L;
         pushSign     = (int8_t)(-gConfig.az_map_y);
         retractSign  = (int8_t)(-gConfig.az_map_x);
     } else {
@@ -341,7 +341,7 @@ static void handleMoveAzDirected() {
         pushAxis     = AXIS_X;
         retractAxis  = AXIS_Y;
         contactPin   = PIN_TOUCH_L;
-        guardrailPin = PIN_TOUCH_R;
+        retractPin   = PIN_TOUCH_R;
         pushSign     = gConfig.az_map_x;
         retractSign  = gConfig.az_map_y;
     }
@@ -355,18 +355,13 @@ static void handleMoveAzDirected() {
 
     if (hasAlt && altSteps <= 0) { replyErr(F("ARGS")); return; }
 
-    long maxApproach    = gConfig.max_approach_steps;
-    long startPosPush   = motorsGetPos(pushAxis);
-    long approachTarget = startPosPush + maxApproach * (long)pushSign;
-
     motorsEnable();
-    motorsMove(pushAxis,    maxApproach * (long)pushSign);
-    motorsMove(retractAxis, maxApproach * (long)retractSign);
 
-    // Start AZ directed state machine (X/Y axes)
-    motionStartAzDir(pushAxis, retractAxis, contactPin, guardrailPin,
+    // Start AZ directed state machine (X/Y axes) — it issues the push/retract
+    // approach moves itself based on current touch state.
+    motionStartAzDir(pushAxis, retractAxis, contactPin, retractPin,
                      pushSign, retractSign, steps,
-                     isLeft ? 'L' : 'R', approachTarget);
+                     isLeft ? 'L' : 'R', gConfig.max_approach_steps);
 
     // Optionally start ALT move simultaneously (Z axis — independent of X/Y)
     if (hasAlt) {

@@ -112,7 +112,7 @@
                         <RowDefinition Height="28"/><RowDefinition Height="28"/>
                     </Grid.RowDefinitions>
                     <TextBlock Grid.Row="0" Grid.Column="0" Text="Tolerance:" Style="{StaticResource OptLbl}"/>
-                    <TextBox   Grid.Row="0" Grid.Column="1" Text="{Binding Settings.ToleranceArcsec}"/>
+                    <TextBox   Grid.Row="0" Grid.Column="1" Text="{Binding Settings.ThresholdArcsec}"/>
                     <TextBlock Grid.Row="0" Grid.Column="2" Text="arcsec" Style="{StaticResource OptLbl}" Margin="4,0,0,0"/>
                     <TextBlock Grid.Row="1" Grid.Column="0" Text="Max iterations:" Style="{StaticResource OptLbl}"/>
                     <TextBox   Grid.Row="1" Grid.Column="1" Text="{Binding Settings.MaxIterations}"/>

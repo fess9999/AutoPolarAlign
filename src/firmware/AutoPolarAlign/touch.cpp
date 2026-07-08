@@ -50,6 +50,10 @@ void touchInit() {
 bool touchIsLeft()  { return sL.confirmed; }
 bool touchIsRight() { return sR.confirmed; }
 
+bool touchIsPin(uint8_t pin) {
+    return pin == PIN_TOUCH_L ? sL.confirmed : sR.confirmed;
+}
+
 void touchUpdate() {
     debounce(sL, digitalRead(PIN_TOUCH_L) == LOW, F("L"));
     debounce(sR, digitalRead(PIN_TOUCH_R) == LOW, F("R"));

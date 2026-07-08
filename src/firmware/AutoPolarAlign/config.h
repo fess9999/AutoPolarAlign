@@ -23,8 +23,10 @@
 
 // ── Touch feedback inputs (contact detection) ────────────────────────────────
 // Pulled HIGH internally; rod contact pulls pin to GND → LOW = touching
-#define PIN_TOUCH_L  A0   // AZ-left  screw (X motor) contact
-#define PIN_TOUCH_R  A1   // AZ-right screw (Y motor) contact
+// NOTE: TOUCH_R (D10) reuses PIN_TMC_RX — if TMC2208 UART is ever re-enabled,
+// PIN_TMC_RX must be reassigned to a free pin first.
+#define PIN_TOUCH_L  11   // AZ-left  screw (X motor) contact
+#define PIN_TOUCH_R  10   // AZ-right screw (Y motor) contact
 
 // ── Serial ───────────────────────────────────────────────────────────────────
 #define SERIAL_BAUD      115200
@@ -39,7 +41,7 @@
 #define EEPROM_BASE_ADDR  0
 
 // ── Motion defaults ──────────────────────────────────────────────────────────
-#define DEFAULT_SPEED   1600.0f   // steps/sec (full step DRV8825)
+#define DEFAULT_SPEED   1500.0f   // steps/sec (full step DRV8825)
 #define DEFAULT_ACCEL   2000.0f   // steps/sec²
 #define DEFAULT_BACKLASH 0        // steps (0 = disabled)
 #define DEFAULT_MICROSTEP_CFG  1  // full step — DRV8825 MS1=MS2=MS3=LOW

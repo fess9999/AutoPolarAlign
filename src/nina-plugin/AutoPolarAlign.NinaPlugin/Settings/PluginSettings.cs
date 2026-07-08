@@ -14,6 +14,12 @@ public class PluginSettings : INotifyPropertyChanged
 
     private static readonly JsonSerializerOptions JsonOpts = new() { WriteIndented = true };
 
+    // Guards SettingsPath against concurrent Load/Save — Save() is called both from the
+    // UI thread (every settings field edit) and from AlignmentLoop's background task
+    // (after every learned correction), and unsynchronized File.WriteAllText calls can
+    // interleave and corrupt the file.
+    private static readonly object _fileLock = new();
+
     private static readonly Lazy<PluginSettings> _instance = new(Load);
 
     /// <summary>Shared instance — loaded once and used by both the dockable VM and the plugin Options page.</summary>
@@ -27,9 +33,6 @@ public class PluginSettings : INotifyPropertyChanged
     public string AdvancedApiUrl { get => _advancedApiUrl; set => Set(ref _advancedApiUrl, value); }
 
     // ── Alignment loop ────────────────────────────────────────────────────────
-    private double _toleranceArcsec = 60.0;   // legacy — kept for backward compat
-    public double ToleranceArcsec { get => _toleranceArcsec; set => Set(ref _toleranceArcsec, value); }
-
     private int _maxIterations = 10;
     public int MaxIterations { get => _maxIterations; set => Set(ref _maxIterations, value); }
 
@@ -39,7 +42,26 @@ public class PluginSettings : INotifyPropertyChanged
     // ── Convergence algorithm ─────────────────────────────────────────────────
     private double _thresholdArcmin = 0.5;   // 30 arcsec — practical precision limit of TPPA
     /// <summary>Per-axis error below which a correction is considered complete.</summary>
-    public double ThresholdArcmin { get => _thresholdArcmin; set => Set(ref _thresholdArcmin, value); }
+    public double ThresholdArcmin
+    {
+        get => _thresholdArcmin;
+        set
+        {
+            if (_thresholdArcmin == value) return;
+            _thresholdArcmin = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ThresholdArcmin)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ThresholdArcsec)));
+            Save();
+        }
+    }
+
+    /// <summary>UI-facing "Tolerance" field (arcsec) — editable form of <see cref="ThresholdArcmin"/>.</summary>
+    [JsonIgnore]
+    public double ThresholdArcsec
+    {
+        get => ThresholdArcmin * 60.0;
+        set => ThresholdArcmin = value / 60.0;
+    }
 
     private double _convergenceN = 12.0;
     /// <summary>
@@ -53,10 +75,6 @@ public class PluginSettings : INotifyPropertyChanged
     private int _maxCorrectionsPerIteration = 5;
     /// <summary>Cap on inner-loop TPAA cycles per outer iteration.</summary>
     public int MaxCorrectionsPerIteration { get => _maxCorrectionsPerIteration; set => Set(ref _maxCorrectionsPerIteration, value); }
-
-    private int _maxProbeRetries = 3;
-    /// <summary>How many times to double ProbeSteps if the cold-start probe is too small.</summary>
-    public int MaxProbeRetries { get => _maxProbeRetries; set => Set(ref _maxProbeRetries, value); }
 
     // ── TPAA imaging ──────────────────────────────────────────────────────────
     private double _exposureSeconds = 3.0;
@@ -120,26 +138,37 @@ public class PluginSettings : INotifyPropertyChanged
     // ── Persistence ───────────────────────────────────────────────────────────
     public static PluginSettings Load()
     {
-        try
+        lock (_fileLock)
         {
-            if (File.Exists(SettingsPath))
+            try
             {
-                var json = File.ReadAllText(SettingsPath);
-                return JsonSerializer.Deserialize<PluginSettings>(json) ?? new PluginSettings();
+                if (File.Exists(SettingsPath))
+                {
+                    var json = File.ReadAllText(SettingsPath);
+                    return JsonSerializer.Deserialize<PluginSettings>(json) ?? new PluginSettings();
+                }
             }
+            catch { }
+            return new PluginSettings();
         }
-        catch { }
-        return new PluginSettings();
     }
 
     public void Save()
     {
-        try
+        lock (_fileLock)
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(SettingsPath)!);
-            File.WriteAllText(SettingsPath, JsonSerializer.Serialize(this, JsonOpts));
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(SettingsPath)!);
+                // Write to a temp file then rename over the real one — an interleaved
+                // concurrent write or a mid-write crash can only corrupt the temp file,
+                // never the live settings.json that Load() reads on next startup.
+                var tmpPath = SettingsPath + ".tmp";
+                File.WriteAllText(tmpPath, JsonSerializer.Serialize(this, JsonOpts));
+                File.Move(tmpPath, SettingsPath, overwrite: true);
+            }
+            catch { }
         }
-        catch { }
     }
 
     // ── INotifyPropertyChanged ────────────────────────────────────────────────

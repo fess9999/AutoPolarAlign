@@ -9,13 +9,11 @@ public class AlignPreset
     public string Name { get; set; } = "";
 
     // ── Alignment loop ────────────────────────────────────────────────────────
-    public double ToleranceArcsec            { get; set; } = 60;
     public int    MaxIterations              { get; set; } = 10;
     public int    ProbeSteps                 { get; set; } = 5000;
     public double ThresholdArcmin            { get; set; } = 0.167;
     public double ConvergenceN               { get; set; } = 12;
     public int    MaxCorrectionsPerIteration { get; set; } = 5;
-    public int    MaxProbeRetries            { get; set; } = 3;
     public int    CorrectionPercent          { get; set; } = 70;
     public long   MaxSteps                   { get; set; } = 100_000;
 
@@ -36,13 +34,11 @@ public class AlignPreset
     public static AlignPreset From(string name, PluginSettings s) => new()
     {
         Name                      = name,
-        ToleranceArcsec           = s.ToleranceArcsec,
         MaxIterations             = s.MaxIterations,
         ProbeSteps                = s.ProbeSteps,
         ThresholdArcmin           = s.ThresholdArcmin,
         ConvergenceN              = s.ConvergenceN,
         MaxCorrectionsPerIteration = s.MaxCorrectionsPerIteration,
-        MaxProbeRetries           = s.MaxProbeRetries,
         CorrectionPercent         = s.CorrectionPercent,
         MaxSteps                  = s.MaxSteps,
         ExposureSeconds           = s.ExposureSeconds,
@@ -56,13 +52,11 @@ public class AlignPreset
 
     public void ApplyTo(PluginSettings s)
     {
-        s.ToleranceArcsec           = ToleranceArcsec;
         s.MaxIterations             = MaxIterations;
         s.ProbeSteps                = ProbeSteps;
         s.ThresholdArcmin           = ThresholdArcmin;
         s.ConvergenceN              = ConvergenceN;
         s.MaxCorrectionsPerIteration = MaxCorrectionsPerIteration;
-        s.MaxProbeRetries           = MaxProbeRetries;
         s.CorrectionPercent         = CorrectionPercent;
         s.MaxSteps                  = MaxSteps;
         s.ExposureSeconds           = ExposureSeconds;

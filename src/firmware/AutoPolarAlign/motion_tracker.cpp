@@ -3,6 +3,7 @@
 #include "eeprom_config.h"
 #include "motors.h"
 #include "led_fsm.h"
+#include "touch.h"
 #include <Arduino.h>
 #include <string.h>
 
@@ -77,19 +78,16 @@ struct AzDirectedMove {
     uint8_t    pushAxis;          // motor that extends/pushes the rod
     uint8_t    retractAxis;       // motor that retracts throughout
     uint8_t    contactPin;        // touch pin that signals push-motor contact
-    uint8_t    guardrailPin;      // touch pin on retract side (safety)
+    uint8_t    retractPin;        // touch pin on the retract side
 
     int8_t     pushSign;          // +1 or -1 — push direction
     int8_t     retractSign;       // +1 or -1 — retract direction
 
     long       logicalStepsTarget; // steps to push after contact
     long       pushStartPos;       // push-axis position at moment of contact
-    long       approachTarget;     // absolute target for push motor in approach phase
 
-    bool       guardrailActive;   // true while push motor is paused for guardrail
-    bool       guardrailArmed;    // becomes true once guardrailPin has been seen HIGH
-    long       pausedRemaining;   // logical steps left when guardrail fired
-    bool       contactAtStart;    // true when contact pin was already LOW at command start
+    bool       retractReady;      // true once retract axis has cleared contact (or never touched)
+    bool       pushWaiting;       // true while push axis is paused at contact, waiting on retract
 
     char       dirLabel;          // 'L' or 'R' for DONE response
 };
@@ -113,112 +111,132 @@ void motionStartHomeAz(bool xTouched, bool yTouched) {
 }
 
 void motionStartAzDir(uint8_t pushAxis,    uint8_t retractAxis,
-                      uint8_t contactPin,  uint8_t guardrailPin,
+                      uint8_t contactPin,  uint8_t retractPin,
                       int8_t  pushSign,    int8_t  retractSign,
                       long    logicalSteps, char    dirLabel,
-                      long    approachTarget)
+                      long    maxApproachSteps)
 {
     gAzDir.active             = true;
     gAzDir.phase              = AZ_DIR_APPROACH;
     gAzDir.pushAxis           = pushAxis;
     gAzDir.retractAxis        = retractAxis;
     gAzDir.contactPin         = contactPin;
-    gAzDir.guardrailPin       = guardrailPin;
+    gAzDir.retractPin         = retractPin;
     gAzDir.pushSign           = pushSign;
     gAzDir.retractSign        = retractSign;
     gAzDir.logicalStepsTarget = logicalSteps;
     gAzDir.pushStartPos       = 0;
-    gAzDir.approachTarget     = approachTarget;
-    gAzDir.guardrailActive    = false;
-    gAzDir.contactAtStart     = (digitalRead(contactPin) == LOW);
-    // When contactAtStart, force guardrailArmed=false so pre-command pin bounce cannot
-    // prematurely fire the PUSH transition. guardrailArmed becomes true only after the
-    // retract motor actually pulls away and guardrailPin goes HIGH for the first time.
-    gAzDir.guardrailArmed     = !gAzDir.contactAtStart && (digitalRead(guardrailPin) == HIGH);
-    gAzDir.pausedRemaining    = 0;
+    gAzDir.pushWaiting        = false;
     gAzDir.dirLabel           = dirLabel;
-    Serial.print(F("DBG:AZ:START:cas="));   Serial.print(gAzDir.contactAtStart);
-    Serial.print(F(",arm="));               Serial.print(gAzDir.guardrailArmed);
-    Serial.print(F(",cpin="));              Serial.print(digitalRead(contactPin));
-    Serial.print(F(",gpin="));              Serial.println(digitalRead(guardrailPin));
+
+    // Debounced reads (touchIsPin) — the contact sensors bounce for a few ms
+    // right at the transition point, which is exactly where this state machine
+    // makes irreversible decisions (stop the retract motor, transition to PUSH).
+    // A raw digitalRead here could act on a transient bounce instead of genuine
+    // contact/clearance.
+    bool retractTouching = touchIsPin(retractPin);
+    gAzDir.retractReady  = !retractTouching;
+
+    // Push always drives toward contact.
+    motorsMove(pushAxis, maxApproachSteps * (long)pushSign);
+
+    // Retract only needs to move if it starts out touching the rod — otherwise
+    // it stays put (self-locked) until the PUSH phase redirects it.
+    if (retractTouching)
+        motorsMove(retractAxis, maxApproachSteps * (long)retractSign);
+
+    Serial.print(F("DBG:AZ:START:pushTouch="));
+    Serial.print(touchIsPin(contactPin));
+    Serial.print(F(",retractTouch="));
+    Serial.println(retractTouching);
 }
 
 // ── AzDir state machine ───────────────────────────────────────────────────────
 
+// Aborts the AZ directed move with an error. If a concurrent ALT move is
+// running, kill it too — we won't send its DONE so the plugin must not wait
+// for it (it throws on the AZ error). Otherwise stop whichever axis is still
+// running (the other one is already stopped, since that's what triggered the abort).
+static void azDirAbort(const __FlashStringHelper* msg, uint8_t axisToStop) {
+    Serial.println(msg);
+    if (gMove.active) {
+        motorsStopAll();
+        gMove.active = false;   // suppress orphaned DONE:ALT
+    } else {
+        motorsStopAxis(axisToStop);
+    }
+    gAzDir.active = false;
+    motorsRelease();
+    ledSetState(LED_IDLE);
+}
+
+// Both motors get a fresh relative target of exactly logicalStepsTarget steps,
+// same direction as during APPROACH (pushSign/retractSign unchanged) — this
+// replaces whatever distance was left of the APPROACH-phase move with a
+// precise count measured from the contact point, not a direction change.
+// Both run at normal configured speed. Retract clearance was already
+// established during APPROACH (or wasn't needed); equal speeds hold that
+// clearance constant for the rest of the push.
+// Called either as a smooth continuation (push never stopped — retract was
+// already clear when push touched) or as a resume after push paused waiting
+// on retract.
+static void azDirTransitionToPush() {
+    gAzDir.pushStartPos = motorsGetPos(gAzDir.pushAxis);
+    gAzDir.phase        = AZ_DIR_PUSH;
+    Serial.print(F("DBG:AZ:PUSH:startPos="));  Serial.println(gAzDir.pushStartPos);
+
+    motorsMove(gAzDir.pushAxis,
+               (long)gAzDir.logicalStepsTarget * gAzDir.pushSign);
+    motorsMove(gAzDir.retractAxis,
+               (long)gAzDir.logicalStepsTarget * gAzDir.retractSign);
+}
+
 static void motionUpdateAzDir() {
     if (!gAzDir.active) return;
 
-    bool contact   = (digitalRead(gAzDir.contactPin)   == LOW);
-    bool guardrail = (digitalRead(gAzDir.guardrailPin) == LOW);
-
-    // Arm guardrail once the retract pin has gone HIGH at least once.
-    // This prevents the initial contact state (both screws at rod after homing)
-    // from falsely triggering the guardrail before the retract motor backs off.
-    if (!gAzDir.guardrailArmed && !guardrail) {
-        gAzDir.guardrailArmed = true;
-    }
+    // Debounced reads — see note in motionStartAzDir.
+    bool contact      = touchIsPin(gAzDir.contactPin);
+    bool retractTouch = touchIsPin(gAzDir.retractPin);
 
     // ── APPROACH phase ────────────────────────────────────────────────────────
     if (gAzDir.phase == AZ_DIR_APPROACH) {
 
-        // Guardrail: retract-side screw is unexpectedly at contact — pause push motor
-        if (gAzDir.guardrailArmed) {
-            if (guardrail && !gAzDir.guardrailActive) {
-                motorsStopAxis(gAzDir.pushAxis);
-                gAzDir.guardrailActive = true;
-            } else if (!guardrail && gAzDir.guardrailActive) {
-                // Guardrail cleared: resume push motor toward approach target
-                long remaining = gAzDir.approachTarget - motorsGetPos(gAzDir.pushAxis);
-                if (remaining != 0)
-                    motorsMove(gAzDir.pushAxis, remaining);
-                gAzDir.guardrailActive = false;
+        // Retract clearing completion: stop it the instant it releases contact —
+        // PUSH phase will give it a fresh, precise target regardless of where it ends up.
+        if (!gAzDir.retractReady && !retractTouch) {
+            gAzDir.retractReady = true;
+            motorsStopAxis(gAzDir.retractAxis);
+
+            // Push was already touching and paused waiting on this — go now.
+            if (gAzDir.pushWaiting) {
+                azDirTransitionToPush();
+                return;
             }
         }
 
-        // Contact detection: only when not paused for guardrail.
-        // When contactAtStart is true the push screw is already at the rod; delay the PUSH
-        // transition until guardrailArmed (retract side has cleared) so the rod isn't jammed
-        // between a retracting X and a pushing Y before X has backed off.
-        if (!gAzDir.guardrailActive && contact &&
-            (!gAzDir.contactAtStart || gAzDir.guardrailArmed)) {
-            // Push motor has reached the rod — transition to PUSH phase.
-            // Do NOT stop the motor; record position and redirect it to push
-            // exactly logicalStepsTarget more steps from this contact point.
-            gAzDir.pushStartPos    = motorsGetPos(gAzDir.pushAxis);
-            gAzDir.phase           = AZ_DIR_PUSH;
-            gAzDir.guardrailActive = false;
-            gAzDir.guardrailArmed  = true; // always armed for push phase
-            Serial.print(F("DBG:AZ:PUSH:startPos="));  Serial.println(gAzDir.pushStartPos);
-
-            // Slow the push motor by 50 steps/sec so the retract screw outruns the rod
-            // and clears contact naturally during the push stroke.
-            motorsSetSpeed(gAzDir.pushAxis, gConfig.speed[gAzDir.pushAxis] - 50.0f);
-
-            // Push motor: exactly logicalStepsTarget steps from contact point
-            motorsMove(gAzDir.pushAxis,
-                       (long)gAzDir.logicalStepsTarget * gAzDir.pushSign);
-
-            // Retract motor: redirect to retract logicalStepsTarget more steps
-            // (the approach move is cancelled; retract continues through push phase)
-            motorsMove(gAzDir.retractAxis,
-                       (long)gAzDir.logicalStepsTarget * gAzDir.retractSign);
+        // Retract stuck: ran out of approach travel while still touching.
+        if (!gAzDir.retractReady && !motorsIsRunning(gAzDir.retractAxis)) {
+            azDirAbort(F("ERROR:AZ:RETRACT_STUCK"), gAzDir.pushAxis);
             return;
         }
 
-        // Approach timeout: push motor exhausted approach steps without transitioning to PUSH.
-        // If a concurrent ALT move is running, kill it too — we won't send its
-        // DONE so the plugin must not wait for it (it throws on ERROR:AZ:NOTOUCHED).
-        if (!gAzDir.guardrailActive && !motorsIsRunning(gAzDir.pushAxis)) {
-            Serial.println(F("ERROR:AZ:NOTOUCHED"));
-            if (gMove.active) {
-                motorsStopAll();        // stops retract axis and Z together
-                gMove.active = false;   // suppress orphaned DONE:ALT
-            } else {
-                motorsStopAxis(gAzDir.retractAxis);
+        // Push contact.
+        if (!gAzDir.pushWaiting && contact) {
+            if (gAzDir.retractReady) {
+                // Retract already clear — continue smoothly into PUSH, no stop.
+                azDirTransitionToPush();
+                return;
             }
-            gAzDir.active = false;
-            motorsRelease();
-            ledSetState(LED_IDLE);
+            // Retract not ready yet — pause push and hold rather than
+            // drilling further into the rod while it clears.
+            motorsStopAxis(gAzDir.pushAxis);
+            gAzDir.pushWaiting = true;
+        }
+
+        // Push approach timeout: exhausted approach steps without ever touching.
+        if (!gAzDir.pushWaiting && !motorsIsRunning(gAzDir.pushAxis)) {
+            azDirAbort(F("ERROR:AZ:NOTOUCHED"), gAzDir.retractAxis);
+            return;
         }
         return;
     }
@@ -226,16 +244,12 @@ static void motionUpdateAzDir() {
     // ── PUSH phase ────────────────────────────────────────────────────────────
     if (gAzDir.phase == AZ_DIR_PUSH) {
 
-        // No guardrail in PUSH phase: the retract-side contact fires continuously
-        // during normal operation because the rod moves in the push direction at the
-        // same rate as the retract screw backs off. Pause-and-resume would stall forever.
         // Both motors run their assigned step counts simultaneously and finish together.
 
         // Completion: both motors stopped
         if (!motorsIsRunning(gAzDir.pushAxis)
             && !motorsIsRunning(gAzDir.retractAxis))
         {
-            motorsApplyConfig(gAzDir.pushAxis); // restore push motor speed
             motorsBacklashCheck(gAzDir.pushAxis);
             motorsBacklashCheck(gAzDir.retractAxis);
 

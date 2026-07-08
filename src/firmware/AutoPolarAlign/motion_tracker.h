@@ -7,13 +7,14 @@ void motionStartWithPos(uint8_t axes_mask, const char* done_label, uint8_t pos_a
 void motionStartSeek(uint8_t axis, uint8_t touch_pin);
 
 // ── Directed AZ move (gAzDir) — MOVE AZ L/R ──────────────────────────────────
-// Both motors start simultaneously; firmware handles approach-to-contact,
-// guardrail protection, and push phase. Emits DONE:AZ:L/R:<az_pos>.
+// Push motor drives to contact; retract motor only moves during approach if it
+// starts out touching the rod (clears then stops). PUSH phase starts once both
+// are ready and drives both motors at normal speed. Emits DONE:AZ:L/R:<az_pos>.
 void motionStartAzDir(uint8_t pushAxis,    uint8_t retractAxis,
-                      uint8_t contactPin,  uint8_t guardrailPin,
+                      uint8_t contactPin,  uint8_t retractPin,
                       int8_t  pushSign,    int8_t  retractSign,
                       long    logicalSteps, char    dirLabel,
-                      long    approachTarget);
+                      long    maxApproachSteps);
 
 // ── AZ home (gHomeAz) — HOME AZ ──────────────────────────────────────────────
 // Drives both X and Y toward rod contact simultaneously.

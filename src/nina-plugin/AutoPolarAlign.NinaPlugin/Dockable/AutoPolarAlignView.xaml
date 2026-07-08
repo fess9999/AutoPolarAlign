@@ -4,6 +4,7 @@
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:conv="clr-namespace:NINA.Core.Utility.Converters;assembly=NINA.Core"
+             xmlns:local="clr-namespace:AutoPolarAlign.NinaPlugin.Dockable"
              mc:Ignorable="d" d:DesignHeight="700" d:DesignWidth="440"
              FontSize="12">
 
@@ -491,6 +492,12 @@
                   </Canvas>
                 </Viewbox>
             </Grid>
+
+            <!-- ── Error Trend Chart ── -->
+            <TextBlock Text="Error Trend" Style="{StaticResource H}" Margin="0,6,0,3"/>
+            <local:ErrorChartControl Height="150" Margin="0,0,0,4"
+                ItemsSource="{Binding ChartPoints}"
+                Threshold="{Binding Settings.ThresholdArcmin}"/>
 
             <!-- ── Advanced (collapsible): motor controls + firmware settings ── -->
             <Expander Margin="0,8,0,0" IsExpanded="False">

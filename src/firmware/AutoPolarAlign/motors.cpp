@@ -89,5 +89,3 @@ bool motorsBacklashCheck(uint8_t axis) {
 long motorsGetPos(uint8_t axis) { return steppers[axis]->currentPosition(); }
 
 bool motorsIsRunning(uint8_t axis) { return steppers[axis]->distanceToGo() != 0; }
-
-void motorsSetSpeed(uint8_t axis, float speed) { steppers[axis]->setMaxSpeed(speed); }

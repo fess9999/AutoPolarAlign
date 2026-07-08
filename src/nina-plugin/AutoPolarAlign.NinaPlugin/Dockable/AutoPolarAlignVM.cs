@@ -182,11 +182,13 @@ public sealed class AutoPolarAlignVM : DockableVM
     private string _moveSteps = "1000";
     public string MoveSteps { get => _moveSteps; set { _moveSteps = value; RaisePropertyChanged(); } }
 
+    private StreamWriter? _runLog;
     private StreamWriter? _sessionLog;
 
     // ── Collections ───────────────────────────────────────────────────────────
 
     public ObservableCollection<string> AvailablePorts { get; } = new();
+    public ObservableCollection<ErrorChartPoint> ChartPoints { get; } = new();
 
     // ── Commands ──────────────────────────────────────────────────────────────
 
@@ -261,6 +263,8 @@ public sealed class AutoPolarAlignVM : DockableVM
         Settings.PropertyChanged     += OnSettingsChanged;
 
         RefreshPorts();
+        OpenRunLog();
+        AppDomain.CurrentDomain.ProcessExit += (_, _) => CloseRunLog();
     }
 
     private void RefreshPorts()
@@ -279,17 +283,57 @@ public sealed class AutoPolarAlignVM : DockableVM
 
     private void OnSerialLogged(string msg) => InvokeOnUI(() => WriteToLog(msg));
 
+    private static string LogDir => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "NINA", "AutoPolarAlign", "logs");
+
+    private void OpenRunLog()
+    {
+        try
+        {
+            Directory.CreateDirectory(LogDir);
+            var path = Path.Combine(LogDir, $"run_{DateTime.Now:yyyy-MM-dd_HH-mm-ss}.log");
+            _runLog = new StreamWriter(path, append: false, System.Text.Encoding.UTF8) { AutoFlush = true };
+            _runLog.WriteLine($"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] NINA run started");
+        }
+        catch { _runLog = null; }
+    }
+
+    private void CloseRunLog()
+    {
+        try
+        {
+            _runLog?.WriteLine($"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] NINA run ended");
+            _runLog?.Dispose();
+        }
+        catch { }
+        _runLog = null;
+    }
+
     private void OpenSessionLog()
     {
         try
         {
-            var dir = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "NINA", "AutoPolarAlign", "logs");
-            Directory.CreateDirectory(dir);
-            var path = Path.Combine(dir, $"session_{DateTime.Now:yyyy-MM-dd_HH-mm-ss}.log");
+            Directory.CreateDirectory(LogDir);
+            var path = Path.Combine(LogDir, $"session_{DateTime.Now:yyyy-MM-dd_HH-mm-ss}.log");
             _sessionLog = new StreamWriter(path, append: false, System.Text.Encoding.UTF8) { AutoFlush = true };
             _sessionLog.WriteLine($"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] Session started");
+            var presetName = Presets.SelectedPreset ?? PresetsController.DefaultPresetName;
+            _sessionLog.WriteLine($"Preset: {presetName}");
+            _sessionLog.WriteLine($"Parameters: {AlignPreset.From(presetName, Settings).ToJson()}");
+
+            // Learned calibration carried in from previous sessions (persisted in settings.json,
+            // independent of preset) — logged up front so a run can be diagnosed without cross-
+            // referencing settings.json separately.
+            var azCoeff = Settings.CoeffSamplesAz.Count == 0
+                ? "learning…" : $"{Settings.CoeffSamplesAz.Average():F1} st/' (n={Settings.CoeffSamplesAz.Count})";
+            var altCoeff = Settings.CoeffSamplesAlt.Count == 0
+                ? "learning…" : $"{Settings.CoeffSamplesAlt.Average():F1} st/' (n={Settings.CoeffSamplesAlt.Count})";
+            var altBacklash = Settings.BacklashSamplesAlt.Count == 0
+                ? "learning…" : $"{Dms.Format(Settings.BacklashSamplesAlt.Average())} (n={Settings.BacklashSamplesAlt.Count})";
+            _sessionLog.WriteLine($"Coeff AZ: {azCoeff}");
+            _sessionLog.WriteLine($"Coeff ALT: {altCoeff}");
+            _sessionLog.WriteLine($"ALT backlash: {altBacklash}");
         }
         catch { _sessionLog = null; }
     }
@@ -307,8 +351,9 @@ public sealed class AutoPolarAlignVM : DockableVM
 
     private void WriteToLog(string msg)
     {
-        try { _sessionLog?.WriteLine($"[{DateTime.Now:HH:mm:ss}] {msg}"); }
-        catch { }
+        var line = $"[{DateTime.Now:HH:mm:ss}] {msg}";
+        try { _runLog?.WriteLine(line); } catch { }
+        try { _sessionLog?.WriteLine(line); } catch { }
     }
 
     // ── Connection management ─────────────────────────────────────────────────
@@ -484,6 +529,7 @@ public sealed class AutoPolarAlignVM : DockableVM
         _loopCts         = new CancellationTokenSource();
         IsRunning        = true;
         CurrentIteration = 0;
+        ChartPoints.Clear();
         CoeffAzText  = Settings.CoeffSamplesAz.Count  == 0 ? "learning…" : $"{Settings.CoeffSamplesAz.Average():F1} st/' (n={Settings.CoeffSamplesAz.Count})";
         CoeffAltText = Settings.CoeffSamplesAlt.Count == 0 ? "learning…" : $"{Settings.CoeffSamplesAlt.Average():F1} st/' (n={Settings.CoeffSamplesAlt.Count})";
 
@@ -722,6 +768,22 @@ public sealed class AutoPolarAlignVM : DockableVM
 
     private void OnIteration(IterationResult r)
     {
+        if (ChartPoints.Count == 0)
+        {
+            ChartPoints.Add(new ErrorChartPoint
+            {
+                AzError = r.AzErrorBefore,
+                AltError = r.AltErrorBefore,
+                TotalError = r.ErrorBefore,
+            });
+        }
+        ChartPoints.Add(new ErrorChartPoint
+        {
+            AzError = r.AzErrorAfter,
+            AltError = r.AltErrorAfter,
+            TotalError = r.ErrorAfter,
+        });
+
         CurrentIteration = r.Iteration;
         AzError      = r.AzErrorAfter;
         AltError     = r.AltErrorAfter;

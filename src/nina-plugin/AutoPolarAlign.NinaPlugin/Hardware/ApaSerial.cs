@@ -156,9 +156,9 @@ public sealed class ApaSerial : IDisposable, IApaSerial
     }
 
     /// <summary>
-    /// MOVE AZ L|R &lt;steps&gt; — firmware approach-to-contact + guardrail-protected push.
+    /// MOVE AZ L|R &lt;steps&gt; — firmware approach-to-contact then push.
     /// Returns the logical AZ position reported at completion.
-    /// Throws InvalidOperationException if contact is never made (ERROR:AZ:NOTOUCHED).
+    /// Throws InvalidOperationException on ERROR:AZ:NOTOUCHED or ERROR:AZ:RETRACT_STUCK.
     /// </summary>
     public async Task<long> MoveAzAsync(string direction, long steps, CancellationToken ct)
     {
