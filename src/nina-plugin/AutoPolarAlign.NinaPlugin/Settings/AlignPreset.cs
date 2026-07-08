@@ -14,7 +14,7 @@ public class AlignPreset
     public double ThresholdArcmin            { get; set; } = 0.167;
     public double ConvergenceN               { get; set; } = 12;
     public int    MaxCorrectionsPerIteration { get; set; } = 5;
-    public int    CorrectionPercent          { get; set; } = 70;
+    public int    ApproachAggressivenessPercent { get; set; } = 50;
     public long   MaxSteps                   { get; set; } = 100_000;
 
     // ── TPAA imaging ──────────────────────────────────────────────────────────
@@ -26,11 +26,6 @@ public class AlignPreset
     public int    TpaaTimeoutSeconds { get; set; } = 120;
     public string TpaaFilterName    { get; set; } = "Current";
 
-    // Retained for JSON backward-compat (old preset files may have these fields) but
-    // never applied — learned coefficients are hardware calibration, not session settings.
-    public double? LearnedCoeffAz  { get; set; }
-    public double? LearnedCoeffAlt { get; set; }
-
     public static AlignPreset From(string name, PluginSettings s) => new()
     {
         Name                      = name,
@@ -39,7 +34,7 @@ public class AlignPreset
         ThresholdArcmin           = s.ThresholdArcmin,
         ConvergenceN              = s.ConvergenceN,
         MaxCorrectionsPerIteration = s.MaxCorrectionsPerIteration,
-        CorrectionPercent         = s.CorrectionPercent,
+        ApproachAggressivenessPercent = s.ApproachAggressivenessPercent,
         MaxSteps                  = s.MaxSteps,
         ExposureSeconds           = s.ExposureSeconds,
         Gain                      = s.Gain,
@@ -57,7 +52,7 @@ public class AlignPreset
         s.ThresholdArcmin           = ThresholdArcmin;
         s.ConvergenceN              = ConvergenceN;
         s.MaxCorrectionsPerIteration = MaxCorrectionsPerIteration;
-        s.CorrectionPercent         = CorrectionPercent;
+        s.ApproachAggressivenessPercent = ApproachAggressivenessPercent;
         s.MaxSteps                  = MaxSteps;
         s.ExposureSeconds           = ExposureSeconds;
         s.Gain                      = Gain;
@@ -66,8 +61,6 @@ public class AlignPreset
         s.TpaaAltitudeDeg           = TpaaAltitudeDeg;
         s.TpaaTimeoutSeconds        = TpaaTimeoutSeconds;
         s.TpaaFilterName            = TpaaFilterName;
-        // LearnedCoeffAz/Alt intentionally NOT applied — coefficients are mount-specific
-        // hardware calibration and must not be overwritten by a session preset.
     }
 
     public string ToJson() => JsonSerializer.Serialize(this, JsonOpts);

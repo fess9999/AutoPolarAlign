@@ -175,7 +175,9 @@ public sealed class TppaWsClient : ITppaClient
             AltDegrees   = _settings.TpaaAltitudeDeg,
             FilterName   = string.IsNullOrEmpty(filterName) || filterName == "Current" ? null : filterName,
         };
-        await SendAsync(JsonSerializer.Serialize(request), ct);
+        var payload = JsonSerializer.Serialize(request);
+        LogMessage?.Invoke($"[TPPA WS] Start request: {payload}");
+        await SendAsync(payload, ct);
 
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromSeconds(_settings.TpaaTimeoutSeconds));

@@ -119,13 +119,13 @@
                     <TextBlock Grid.Row="2" Grid.Column="0" Text="Probe steps:" Style="{StaticResource OptLbl}"/>
                     <TextBox   Grid.Row="2" Grid.Column="1" Text="{Binding Settings.ProbeSteps}"/>
                     <TextBlock Grid.Row="3" Grid.Column="0" Text="Convergence N:" Style="{StaticResource OptLbl}"
-                               ToolTip="Convergence qualifies only when run-start error (per axis) ≤ N × threshold"/>
+                               ToolTip="Convergence qualifies only when run-start error (per axis) ≤ N × threshold. Also gates the per-iteration correction target: Approach aggressiveness while either axis starts the iteration outside this gate, 100% once both are inside it."/>
                     <TextBox   Grid.Row="3" Grid.Column="1" Text="{Binding Settings.ConvergenceN}"/>
                     <TextBlock Grid.Row="3" Grid.Column="2" Text="× threshold" Style="{StaticResource OptLbl}" Margin="4,0,0,0"/>
-                    <TextBlock Grid.Row="4" Grid.Column="0" Text="Correction:" Style="{StaticResource OptLbl}"
-                               ToolTip="Fraction of computed steps actually sent. Lower values approach gradually and reduce overshoot."/>
-                    <TextBox   Grid.Row="4" Grid.Column="1" Text="{Binding Settings.CorrectionPercent}"/>
-                    <TextBlock Grid.Row="4" Grid.Column="2" Text="% of computed steps (1–100)" Style="{StaticResource OptLbl}" Margin="4,0,0,0"/>
+                    <TextBlock Grid.Row="4" Grid.Column="0" Text="Approach aggressiveness:" Style="{StaticResource OptLbl}"
+                               ToolTip="Correction target while an iteration starts outside the convergence gate: what fraction of the current error to close per correction (e.g. 50% leaves roughly half the error remaining before re-measuring fresh). Once an iteration starts within the gate, corrections always target 100% regardless of this setting."/>
+                    <TextBox   Grid.Row="4" Grid.Column="1" Text="{Binding Settings.ApproachAggressivenessPercent}"/>
+                    <TextBlock Grid.Row="4" Grid.Column="2" Text="% of error closed (1–100)" Style="{StaticResource OptLbl}" Margin="4,0,0,0"/>
                     <TextBlock Grid.Row="5" Grid.Column="0" Text="Max steps:" Style="{StaticResource OptLbl}"
                                ToolTip="Hard cap on steps sent per correction (both axes)."/>
                     <TextBox   Grid.Row="5" Grid.Column="1" Text="{Binding Settings.MaxSteps}"/>

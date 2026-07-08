@@ -76,6 +76,15 @@ public class PluginSettings : INotifyPropertyChanged
     /// <summary>Cap on inner-loop TPAA cycles per outer iteration.</summary>
     public int MaxCorrectionsPerIteration { get => _maxCorrectionsPerIteration; set => Set(ref _maxCorrectionsPerIteration, value); }
 
+    private int _approachAggressivenessPercent = 50;
+    /// <summary>
+    /// Correction target (1–100%) used while an iteration starts outside the convergence
+    /// gate: what fraction of the current error to close per correction, e.g. 50% leaves
+    /// roughly half the error remaining. Once an iteration starts within the gate, this is
+    /// ignored — corrections always target 100% (all the way to zero) instead.
+    /// </summary>
+    public int ApproachAggressivenessPercent { get => _approachAggressivenessPercent; set => Set(ref _approachAggressivenessPercent, Math.Clamp(value, 1, 100)); }
+
     // ── TPAA imaging ──────────────────────────────────────────────────────────
     private double _exposureSeconds = 3.0;
     public double ExposureSeconds { get => _exposureSeconds; set => Set(ref _exposureSeconds, value); }
@@ -115,15 +124,6 @@ public class PluginSettings : INotifyPropertyChanged
     private int    _simDelay           = 500;
     public  int    SimPlateSolveDelayMs     { get => _simDelay;                  set => Set(ref _simDelay,                  value); }
 
-    // ── Correction factor ─────────────────────────────────────────────────────
-    private int _correctionPercent = 70;
-    /// <summary>
-    /// Fraction of the computed step count actually sent (1–100 %).
-    /// A value below 100 undershoots deliberately so successive corrections
-    /// converge gradually instead of oscillating around zero.
-    /// </summary>
-    public int CorrectionPercent { get => _correctionPercent; set => Set(ref _correctionPercent, Math.Clamp(value, 1, 100)); }
-
     // ── Step cap ──────────────────────────────────────────────────────────────
     private long _maxSteps = 100_000L;
     /// <summary>Hard cap on the number of steps sent per correction (both axes).</summary>
@@ -140,17 +140,44 @@ public class PluginSettings : INotifyPropertyChanged
     {
         lock (_fileLock)
         {
+            string? json = null;
             try
             {
                 if (File.Exists(SettingsPath))
                 {
-                    var json = File.ReadAllText(SettingsPath);
+                    json = File.ReadAllText(SettingsPath);
                     return JsonSerializer.Deserialize<PluginSettings>(json) ?? new PluginSettings();
                 }
             }
-            catch { }
+            catch (Exception ex)
+            {
+                LogLoadFailure(ex, json);
+            }
             return new PluginSettings();
         }
+    }
+
+    // Load() falling back to defaults silently wipes every setting, including the
+    // learned coefficient buffers, with no on-screen indication — this is the only
+    // record that it happened, so it's written directly to disk rather than routed
+    // through the VM's session log (which doesn't exist yet this early in startup).
+    private static void LogLoadFailure(Exception ex, string? rawJson)
+    {
+        try
+        {
+            var logDir = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "NINA", "AutoPolarAlign", "logs");
+            Directory.CreateDirectory(logDir);
+            var logPath = Path.Combine(logDir, "settings_load_errors.log");
+            var preview = rawJson is null ? "(file unreadable)"
+                : rawJson.Length > 500 ? rawJson[..500] + "…" : rawJson;
+            File.AppendAllText(logPath,
+                $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] Load() failed, falling back to defaults " +
+                $"(all settings incl. learned coefficients reset): {ex.GetType().Name}: {ex.Message}\n" +
+                $"Raw content: {preview}\n\n");
+        }
+        catch { }
     }
 
     public void Save()

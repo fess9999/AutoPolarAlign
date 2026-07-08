@@ -137,18 +137,22 @@ public class AlignmentLoopTests
     [Fact]
     public async Task Probe_AzCrossesZero_UsesZeroCrossingFormula()
     {
-        // AZ direction flips during probe (error crosses zero).
+        // AZ direction flips during the iter-1 probe (error crosses zero).
         // Correct formula: azMoved = before + after (NOT before − after).
         // With before=5.0 L and after=4.0 R: correct coeff = 5000/(5.0+4.0) = 556.
         // Wrong formula (subtraction) would give coeff = 5000/(5.0−4.0) = 5000.
+        // Iter-1 start is outside the gate, so this single probe step is also where the
+        // flip happens; AZ=4.0 is still above threshold → not converged → breaks. Iter-2
+        // (still outside gate) then corrects using the learned coefficients; iter-3
+        // converges.
         var (log, loop, _) = BuildLogged(S(), new[]
         {
-            R(5.0, 2.0),                    // [0] initial
-            R(5.0, 2.0),                    // [1] probe pre  (AZ=L)
-            R(4.0, 1.0, azDir: "R"),        // [2] probe post: azMoved=5.0+4.0=9.0' ✓; altMoved=1.0' ✓
-            R(4.0, 1.0, azDir: "R"),        // [3] re-measure
-            R(0.1, 0.1, azDir: "R"),        // [4] correction → converged; gate fails (AZ iter-start=5.0)
-            R(0.1, 0.1, azDir: "R"),        // [5] iter-2 initial → converge
+            R(5.0, 2.0),                    // [0] iter-1 initial: outside gate
+            R(4.0, 1.0, azDir: "R"),        // [1] iter-1 probe result: AZ flips (L→R) here → coeff_az=5000/(5.0+4.0)=556;
+                                             //     coeff_alt=5000/1.0=5000. Not converged (AZ=4.0 above threshold). Breaks.
+            R(4.0, 1.0, azDir: "R"),        // [2] iter-2 initial (fresh remeasure): still outside gate
+            R(0.2, 0.1, azDir: "R"),        // [3] iter-2 correction: below threshold; gate fails (iter-start AZ=4.0>0.999) → one more pass
+            R(0.2, 0.1, azDir: "R"),        // [4] iter-3 initial → converge
         });
 
         double? coeffAz = null;
@@ -173,14 +177,18 @@ public class AlignmentLoopTests
     [Fact]
     public async Task ConvergenceN_BothAxesExceedGate_RequiresExtraIteration()
     {
-        // Iter-1 start: AZ=4.5 > 0.999, ALT=2.5 > 0.999 → gate fails after correction.
-        // Iter-2 outer gate fires with initial=R(0.2,0.2) → converges immediately.
+        // Iter-1 start (AZ=5.0, ALT=3.0) is outside the gate, so it takes exactly one
+        // halfway probe correction then breaks to a fresh iteration. Iter-2 start
+        // (AZ=4.5, ALT=2.5) is still outside the gate, so its one correction — using the
+        // now-learned coefficients — lands below threshold but gate still fails → one
+        // more pass. Iter-3 start is within threshold and gate → converges immediately.
         var (log, loop, _) = BuildLogged(S(), new[]
         {
-            R(5.0, 3.0),   // [0] initial
-            R(4.5, 2.5),   // [1] probe (step 1): AZ Δ=0.5→coeff=10000, ALT Δ=0.5→coeff=10000
-            R(0.2, 0.2),   // [2] correction (step 2): below threshold; gate fails → one more pass
-            R(0.2, 0.2),   // [3] iter-2 initial → IsConverged+gate passes → converge
+            R(5.0, 3.0),   // [0] iter-1 initial: outside gate
+            R(4.5, 2.5),   // [1] iter-1 probe result: AZ Δ=0.5→coeff=10000, ALT Δ=0.5→coeff=10000; breaks (outside gate)
+            R(4.5, 2.5),   // [2] iter-2 initial (fresh remeasure): still outside gate
+            R(0.2, 0.2),   // [3] iter-2 correction: below threshold; gate fails (iter-start AZ=4.5>0.999) → one more pass
+            R(0.2, 0.2),   // [4] iter-3 initial → IsConverged+gate passes → converge
         });
 
         int corrections = 0;
@@ -189,20 +197,21 @@ public class AlignmentLoopTests
         var result = await RunLoop(loop);
 
         Assert.Equal(LoopStopReason.Converged, result.Reason);
-        Assert.Equal(2, corrections);   // probe step + correction step
+        Assert.Equal(2, corrections);   // iter-1 probe + iter-2 correction
         Assert.True(LogContains(log, "one more pass"));
     }
 
     [Fact]
     public async Task ConvergenceN_OnlyAzExceedsGate_RequiresExtraIteration()
     {
-        // Iter-1 start: AZ=1.5 > 0.999, ALT=0.4 ≤ 0.999 → gate fails (AZ alone is enough).
+        // Iter-1 start: AZ=2.0 > 0.999, ALT=0.5 ≤ 0.999 → gate fails (AZ alone is enough).
         var (log, loop, _) = BuildLogged(S(), new[]
         {
-            R(2.0, 0.5),   // [0] initial
-            R(1.5, 0.4),   // [1] probe: AZ Δ=0.5→coeff=10000, ALT Δ=0.1→coeff=50000
-            R(0.2, 0.2),   // [2] correction: below threshold; AZ iter-start=1.5 > gate → one more pass
-            R(0.2, 0.2),   // [3] iter-2 initial → converge
+            R(2.0, 0.5),    // [0] iter-1 initial: outside gate (AZ alone exceeds it)
+            R(1.5, 0.1),    // [1] iter-1 probe result: AZ Δ=0.5→coeff=10000, ALT Δ=0.4→coeff=12500; not converged; breaks
+            R(1.5, 0.1),    // [2] iter-2 initial (fresh remeasure): AZ still exceeds gate
+            R(0.2, 0.05),   // [3] iter-2 correction (AZ-only; ALT already below threshold): below threshold; AZ iter-start=1.5 > gate → one more pass
+            R(0.2, 0.05),   // [4] iter-3 initial → converge
         });
 
         var result = await RunLoop(loop);
@@ -214,13 +223,14 @@ public class AlignmentLoopTests
     [Fact]
     public async Task ConvergenceN_OnlyAltExceedsGate_RequiresExtraIteration()
     {
-        // Iter-1 start: AZ=0.4 ≤ 0.999, ALT=1.5 > 0.999 → gate fails (ALT alone is enough).
+        // Iter-1 start: AZ=0.5 ≤ 0.999, ALT=2.0 > 0.999 → gate fails (ALT alone is enough).
         var (log, loop, _) = BuildLogged(S(), new[]
         {
-            R(0.5, 2.0),   // [0] initial
-            R(0.4, 1.5),   // [1] probe: AZ Δ=0.1→coeff=50000, ALT Δ=0.5→coeff=10000
-            R(0.2, 0.2),   // [2] correction: below threshold; ALT iter-start=1.5 > gate → one more pass
-            R(0.2, 0.2),   // [3] iter-2 initial → converge
+            R(0.5, 2.0),    // [0] iter-1 initial: outside gate (ALT alone exceeds it)
+            R(0.1, 1.5),    // [1] iter-1 probe result: AZ Δ=0.4→coeff=12500, ALT Δ=0.5→coeff=10000; not converged; breaks
+            R(0.1, 1.5),    // [2] iter-2 initial (fresh remeasure): ALT still exceeds gate
+            R(0.05, 0.2),   // [3] iter-2 correction (ALT-only; AZ already below threshold): below threshold; ALT iter-start=1.5 > gate → one more pass
+            R(0.05, 0.2),   // [4] iter-3 initial → converge
         });
 
         var result = await RunLoop(loop);
@@ -255,14 +265,18 @@ public class AlignmentLoopTests
     [Fact]
     public async Task DirectionFlip_AboveThreshold_StartsNewIteration_ThenConverges()
     {
-        // AZ correction overshoots above threshold → azLocked; ALT also below threshold so
-        // inner loop breaks (both axes zero). Iter-2 converges from outer gate.
+        // Iter-1 start (AZ=3.0) is outside the gate, so its one probe correction is also
+        // where the AZ direction flip happens (L→R) — it lands above threshold, so the
+        // iteration breaks via the "outside gate" path, not premature convergence.
+        // Iter-2 start is within gate but AZ is still above threshold, so it takes one
+        // more (AZ-only, since ALT is already below threshold) correction to converge.
         var (log, loop, _) = BuildLogged(S(), new[]
         {
-            R(3.0, 2.0),                    // [0] initial
-            R(1.5, 0.8),                    // [1] probe (step 1): azMoved=1.5' ✓ → coeff_az=3333; altMoved=1.2' ✓ → coeff_alt=4167
-            R(0.5, 0.1, azDir: "R"),        // [2] step 2: AZ direction flip, ALT=0.1<threshold → both lock/zero → break
-            R(0.1, 0.1, azDir: "R"),        // [3] iter-2 initial → outer gate converges
+            R(3.0, 2.0),                    // [0] iter-1 initial: outside gate
+            R(0.5, 0.1, azDir: "R"),        // [1] iter-1 probe result: AZ flips (L→R) here; coeff_az/coeff_alt learned;
+                                             //     AZ=0.5 still above threshold → not converged; breaks (outside gate)
+            R(0.5, 0.1, azDir: "R"),        // [2] iter-2 initial (fresh remeasure): within gate, AZ still above threshold
+            R(0.1, 0.1, azDir: "R"),        // [3] iter-2 correction (AZ-only) → converges (within threshold and gate)
         });
 
         int corrections = 0;
@@ -271,7 +285,7 @@ public class AlignmentLoopTests
         var result = await RunLoop(loop);
 
         Assert.Equal(LoopStopReason.Converged, result.Reason);
-        Assert.Equal(2, corrections);   // probe + flip correction
+        Assert.Equal(2, corrections);   // iter-1 flip probe + iter-2 correction
         Assert.True(LogContains(log, "direction flip"));
         Assert.False(LogContains(log, "one more pass"));
     }
@@ -279,16 +293,17 @@ public class AlignmentLoopTests
     [Fact]
     public async Task DirectionFlip_BelowThreshold_LargeIterStart_RequiresExtraIteration()
     {
-        // THE KEY SCENARIO: correction overshoots and lands BELOW threshold, but
-        // iter-start was large (AZ=4.5 > gate). ConvergenceN must reject here and
-        // fire another iteration. The outer gate of iter-2 then converges cleanly.
+        // THE KEY SCENARIO: iter-1 start (AZ=5.0, ALT=3.0) is outside the gate. Its single
+        // probe correction both flips direction on each axis AND lands below threshold —
+        // ConvergenceN must still reject here (iter-start was large) and fire another
+        // iteration, rather than accepting this as real convergence. Iter-2 start is
+        // within threshold and gate → converges immediately.
         var (log, loop, _) = BuildLogged(S(), new[]
         {
-            R(5.0, 3.0),                               // [0] initial
-            R(4.5, 2.5),                               // [1] probe: coeff=10000 each
-            R(0.1, 0.1, azDir: "R", altDir: "DOWN"),   // [2] step 2: both flip, below threshold
-                                                        //  gate: AZ=4.5 > 0.999 → FAIL → one more pass
-            R(0.1, 0.1, azDir: "R", altDir: "DOWN"),   // [3] iter-2 initial → outer gate converges
+            R(5.0, 3.0),                               // [0] iter-1 initial: outside gate
+            R(0.1, 0.1, azDir: "R", altDir: "DOWN"),   // [1] iter-1 probe result: both axes flip AND land below
+                                                        //     threshold; iter-start was large → gate fails → one more pass
+            R(0.1, 0.1, azDir: "R", altDir: "DOWN"),   // [2] iter-2 initial → within threshold and gate → converge
         });
 
         int corrections = 0;
@@ -297,7 +312,7 @@ public class AlignmentLoopTests
         var result = await RunLoop(loop);
 
         Assert.Equal(LoopStopReason.Converged, result.Reason);
-        Assert.Equal(2, corrections);   // probe + correction with flips
+        Assert.Equal(1, corrections);   // single probe correction (flip + below threshold happen together)
         Assert.True(LogContains(log, "direction flip"));
         Assert.True(LogContains(log, "one more pass"));
     }
@@ -371,14 +386,14 @@ public class AlignmentLoopTests
     [Fact]
     public async Task BelowThreshold_LargeIterStart_RequiresExtraOuterIteration()
     {
-        // Correction brings both below threshold but iter-start is large (> gate).
-        // Gate fails → one more pass. Outer gate of iter-2 converges.
+        // Iter-1 start (AZ=2.0, ALT=1.5) is outside the gate. Its single probe correction
+        // lands both axes below threshold directly, but iter-start was large → gate fails
+        // → one more pass. Iter-2 start is within threshold and gate → converges.
         var (log, loop, _) = BuildLogged(S(), new[]
         {
-            R(2.0, 1.5),   // [0] initial
-            R(1.5, 1.0),   // [1] probe: coeff=10000 each
-            R(0.04, 0.04), // [2] correction → below threshold; gate fails → one more pass
-            R(0.04, 0.04), // [3] iter-2 initial → outer gate converges
+            R(2.0, 1.5),   // [0] iter-1 initial: outside gate
+            R(0.04, 0.04), // [1] iter-1 probe result: lands below threshold directly; iter-start large → gate fails → one more pass
+            R(0.04, 0.04), // [2] iter-2 initial → within threshold and gate → converge
         });
 
         var result = await RunLoop(loop);
@@ -428,15 +443,17 @@ public class AlignmentLoopTests
     [Fact]
     public async Task OnlyAzNeedsCorrection_AltBelowNoiseFloor_UsesMoveAzOnly()
     {
-        // Step 1 (probe): coeff null → ProbeSteps for both axes → MoveBothAsync.
-        // After probe, both coefficients are learned (movements ≥ 1').
-        // Step 2: ALT=0.20 < threshold → altSteps=0 → MoveAzAsync only.
+        // Iter-1 (outside gate): probe → coeff null → ProbeSteps for both axes → MoveBothAsync.
+        // After probe, both coefficients are learned; not converged (AZ still above threshold)
+        // → breaks to iter-2. Iter-2 (still outside gate): ALT=0.3 already below threshold
+        // → altSteps=0 → MoveAzAsync only.
         var (loop, serial) = Build(S(), new[]
         {
-            R(3.0, 1.5),   // [0] initial
-            R(1.5, 0.3),   // [1] probe: azMoved=1.5' ✓ → coeff_az=3333; altMoved=1.2' ✓ → coeff_alt=4167. BothMoves=1.
-            R(0.1, 0.25),  // [2] AZ-only correction: below threshold; gate fails (AZ=3.0>0.999) → one more pass
-            R(0.1, 0.25),  // [3] iter-2 initial → outer gate converges
+            R(3.0, 1.5),   // [0] iter-1 initial: outside gate
+            R(1.5, 0.3),   // [1] iter-1 probe result: azMoved=1.5'→coeff_az=3333; altMoved=1.2'→coeff_alt=4167. BothMoves=1. Breaks (outside gate).
+            R(1.5, 0.3),   // [2] iter-2 initial (fresh remeasure): still outside gate
+            R(0.1, 0.25),  // [3] iter-2 correction (AZ-only, ALT already <threshold): below threshold; gate fails (iter-start AZ=1.5>0.999) → one more pass
+            R(0.1, 0.25),  // [4] iter-3 initial → outer gate converges
         });
 
         await RunLoop(loop);
@@ -449,15 +466,17 @@ public class AlignmentLoopTests
     [Fact]
     public async Task OnlyAltNeedsCorrection_AzBelowNoiseFloor_UsesMoveAltOnly()
     {
-        // Step 1 (probe): coeff null → ProbeSteps for both axes → MoveBothAsync.
-        // After probe, both coefficients are learned (movements ≥ 1').
-        // Step 2: AZ=0.20 < threshold → azSteps=0 → MoveAltAsync only.
+        // Iter-1 (outside gate): probe → coeff null → ProbeSteps for both axes → MoveBothAsync.
+        // After probe, both coefficients are learned; not converged (ALT still above threshold)
+        // → breaks to iter-2. Iter-2 (still outside gate): AZ=0.2 already below threshold
+        // → azSteps=0 → MoveAltAsync only.
         var (loop, serial) = Build(S(), new[]
         {
-            R(1.5, 3.0),   // [0] initial
-            R(0.2, 1.5),   // [1] probe: azMoved=1.3' ✓ → coeff_az=3846; altMoved=1.5' ✓ → coeff_alt=3333. BothMoves=1.
-            R(0.15, 0.1),  // [2] ALT-only correction: below threshold; gate fails (ALT=3.0>0.999) → one more pass
-            R(0.15, 0.1),  // [3] iter-2 initial → outer gate converges
+            R(1.5, 3.0),   // [0] iter-1 initial: outside gate
+            R(0.2, 1.5),   // [1] iter-1 probe result: azMoved=1.3'→coeff_az=3846; altMoved=1.5'→coeff_alt=3333. BothMoves=1. Breaks (outside gate).
+            R(0.2, 1.5),   // [2] iter-2 initial (fresh remeasure): still outside gate
+            R(0.15, 0.1),  // [3] iter-2 correction (ALT-only, AZ already <threshold): below threshold; gate fails (iter-start ALT=1.5>0.999) → one more pass
+            R(0.15, 0.1),  // [4] iter-3 initial → outer gate converges
         });
 
         await RunLoop(loop);
@@ -475,16 +494,22 @@ public class AlignmentLoopTests
     public async Task BothAxes_MovedSimultaneously_WhenBothNeedCorrection()
     {
         // When both axes need correction, MoveBothAsync must be used for each step.
+        // Iter-1 start is outside the gate; its probe moves both axes but the resulting
+        // deltas stay below the coefficient-learning floor, so coefficients stay null and
+        // it's not converged → breaks to iter-2. Iter-2 start is within gate; its first
+        // step still uses ProbeSteps (coefficients still null) → both axes move again,
+        // then converges.
         var (loop, serial) = Build(S(), new[]
         {
-            R(1.0, 0.5),   // [0] initial
-            R(0.8, 0.4),   // [1] probe: both axes get steps → MoveBothAsync
-            R(0.1, 0.1),   // [2] correction: both axes → MoveBothAsync → converge
+            R(1.0, 0.5),   // [0] iter-1 initial: outside gate (1.0>0.999) → probe both axes
+            R(0.9, 0.4),   // [1] iter-1 probe result: deltas <threshold on both → coeffs stay null; not converged; breaks
+            R(0.9, 0.4),   // [2] iter-2 initial (fresh remeasure): within gate (0.9≤0.999)
+            R(0.1, 0.1),   // [3] iter-2 correction: coeffs still null → probe both axes again → converges
         });
 
         await RunLoop(loop);
 
-        Assert.Equal(2, serial.BothMoves);   // probe + correction
+        Assert.Equal(2, serial.BothMoves);   // iter-1 probe + iter-2 probe
         Assert.Equal(0, serial.AzOnlyMoves);
         Assert.Equal(0, serial.AltOnlyMoves);
     }
@@ -618,24 +643,29 @@ public class AlignmentLoopTests
         // Each reversal is detected when the first inner step of a new outer iteration
         // uses a different altDir than _lastAltDir (which persists across iterations).
         //
+        // Every iteration here starts outside the convergence gate (error > 0.999'), so
+        // each one takes exactly one halfway correction and then breaks to a fresh outer
+        // iteration (see AlignmentLoop's "corrected halfway, starting a fresh iteration"
+        // path) — there is no second inner step within any of these iterations.
+        //
         // Probe must give ≥ 1' movement so coefficients are learned.
         // Backlash samples require actual movement ≥ threshold and deficit > threshold.
         //
-        // Iter-1: altDir=UP → ends with one more pass. _lastAltDir=UP.
-        // Iter-2: altDir=DOWN → step 1 prevAltDir=UP≠DOWN → SAMPLE 1. Ends one more pass.
-        // Iter-3: altDir=UP  → step 1 prevAltDir=DOWN≠UP → SAMPLE 2 → SET BACKLASH Z. Converges.
+        // Iter-1: probe, coeff_az=coeff_alt=2500. altDir=UP. _lastAltDir=UP. Breaks (outside gate).
+        // Iter-2: altDir=DOWN → prevAltDir=UP≠DOWN → reversal. Steps=2500, expected=0.667',
+        //   actual=0.5' → deficit=+0.167' → SAMPLE 1 → SET BACKLASH Z. _lastAltDir=DOWN. Breaks.
+        // Iter-3: altDir=UP → prevAltDir=DOWN≠UP → reversal. Steps=3750, expected=0.818',
+        //   actual=0.6' → deficit=+0.218' → SAMPLE 2 → SET BACKLASH Z. _lastAltDir=UP. Breaks.
+        // Iter-4: initial already within threshold and gate → converges.
         var (loop, serial) = Build(S(), new[]
         {
-            R(5.0, 3.0),                       // [0] iter-1 initial [L,UP]
-            R(3.5, 1.5),                       // [1] probe: azMoved=1.5' ✓, altMoved=1.5' ✓ → coeff_az=coeff_alt=3333
-            R(0.2, 0.2),                       // [2] correction → one more pass; _lastAltDir=UP
-            R(3.0, 3.0, altDir: "DOWN"),       // [3] iter-2 initial [L,DOWN]: not converged
-            R(0.5, 1.2, altDir: "DOWN"),       // [4] step 1: direction reversal; actual=|3.0-1.2|=1.8' ✓ → SAMPLE 1
-            R(0.1, 0.2, altDir: "DOWN"),       // [5] step 2 → one more pass; _lastAltDir=DOWN
-            R(3.0, 3.0),                       // [6] iter-3 initial [L,UP]: not converged
-            R(0.5, 1.2),                       // [7] step 1: direction reversal; actual=|3.0-1.2|=1.8' ✓ → SAMPLE 2 → SET BACKLASH Z
-            R(0.1, 0.1),                       // [8] step 2 → one more pass; _lastAltDir=UP
-            R(0.1, 0.1),                       // [9] iter-4 initial → outer gate converges
+            R(4.0, 4.0),                       // [0] iter-1 initial [L,UP]: outside gate
+            R(2.0, 2.0),                       // [1] iter-1 probe result: azMoved=2.0'✓, altMoved=2.0'✓ → coeff_az=coeff_alt=2500; not converged; breaks
+            R(2.0, 2.0, altDir: "DOWN"),       // [2] iter-2 initial [L,DOWN]: outside gate
+            R(1.0, 1.5, altDir: "DOWN"),       // [3] iter-2 correction: reversal → SAMPLE 1 (deficit +0.167') → SET BACKLASH Z
+            R(2.0, 2.0),                       // [4] iter-3 initial [L,UP]: outside gate
+            R(1.0, 1.4),                       // [5] iter-3 correction: reversal → SAMPLE 2 (deficit +0.218') → SET BACKLASH Z
+            R(0.1, 0.1),                       // [6] iter-4 initial → within threshold and gate → converges
         });
 
         await RunLoop(loop);
@@ -685,14 +715,14 @@ public class AlignmentLoopTests
         // Probe: before=R(3.0,2.0), after=R(1.5,0.8), probeSteps=5000
         //   azMoved=1.5' → coeff_az = 5000/1.5 = 3333
         //   altMoved=1.2' → coeff_alt = 5000/1.2 = 4167
-        // A second inner step applies an average update; both coefficients stay in a predictable range.
+        // Iter-1 start is outside the gate, so it takes exactly one probe step (this
+        // single before/after pair) then breaks to a fresh iteration — the coefficients
+        // learned from that one probe are what's asserted below.
         var (loop, _) = Build(S(), new[]
         {
-            R(3.0, 2.0),   // [0] initial
-            R(3.0, 2.0),   // [1] step 1 post — no change (probe too small → 0' < 1')
-            R(1.5, 0.8),   // [2] step 2 post — azMoved=1.5' ✓, altMoved=1.2' ✓ → coefficients learned
-            R(0.1, 0.1),   // [3] step 3 post — correction; gate fails (AZ=3.0>0.999) → one more pass
-            R(0.1, 0.1),   // [4] iter-2 initial → converge
+            R(3.0, 2.0),   // [0] iter-1 initial: outside gate
+            R(1.5, 0.8),   // [1] iter-1 probe result: azMoved=1.5' → coeff_az=3333; altMoved=1.2' → coeff_alt=4167; breaks (outside gate)
+            R(0.1, 0.1),   // [2] iter-2 initial → within threshold and gate → converge
         });
 
         double? coeffAz = null, coeffAlt = null;
@@ -705,9 +735,9 @@ public class AlignmentLoopTests
         await RunLoop(loop);
 
         Assert.NotNull(coeffAz);
-        Assert.InRange(coeffAz!.Value,  2_000, 6_000);   // probe→3333, avg of [3333, …]
+        Assert.InRange(coeffAz!.Value,  2_500, 4_000);   // probe → 3333
 
         Assert.NotNull(coeffAlt);
-        Assert.InRange(coeffAlt!.Value, 3_000, 7_000);   // probe→4167
+        Assert.InRange(coeffAlt!.Value, 3_500, 5_000);   // probe → 4167
     }
 }

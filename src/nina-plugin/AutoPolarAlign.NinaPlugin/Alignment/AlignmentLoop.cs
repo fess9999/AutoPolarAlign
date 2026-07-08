@@ -129,6 +129,14 @@ public sealed class AlignmentLoop
             string azDir  = initial.AzDirection;   // "L" or "R" — direct from TPAA
             string altDir = initial.AltDirection;  // "UP" or "DOWN"
 
+            // Iteration-start error is often noisy or stale (fresh TPPA restart, see
+            // ConvergenceQualifies below). While it's still outside the convergence gate,
+            // only close half the gap per correction rather than aiming straight for zero —
+            // avoids committing fully to a target iteration-start measurement, then reading
+            // an already-different (sometimes opposite-sign) error next time. Once the
+            // iteration starts within the gate, it's safe to correct all the way to zero.
+            double correctionPercent = ConvergenceQualifies(initial) ? 100.0 : _settings.ApproachAggressivenessPercent;
+
             var  current    = initial;
             int  innerCount = 0;
             bool azLocked   = false;   // true after AZ overshoots; skip AZ for remainder of iteration
@@ -140,8 +148,8 @@ public sealed class AlignmentLoop
                 ct.ThrowIfCancellationRequested();
                 innerCount++;
 
-                long azSteps  = azLocked  ? 0 : ComputeSteps(current.AzimuthError,  _stepsPerArcminAz,  _settings.MaxSteps);
-                long altSteps = altLocked ? 0 : ComputeSteps(current.AltitudeError, _stepsPerArcminAlt, _settings.MaxSteps);
+                long azSteps  = azLocked  ? 0 : ComputeSteps(current.AzimuthError,  _stepsPerArcminAz,  _settings.MaxSteps, correctionPercent);
+                long altSteps = altLocked ? 0 : ComputeSteps(current.AltitudeError, _stepsPerArcminAlt, _settings.MaxSteps, correctionPercent);
 
                 if (azSteps == 0 && altSteps == 0) break;
 
@@ -259,6 +267,17 @@ public sealed class AlignmentLoop
                         $"> {_settings.ConvergenceN:F1}× threshold — one more pass.");
                     break;
                 }
+
+                // Iteration started outside the convergence gate — take exactly one halfway
+                // correction, then re-measure fresh next iteration instead of continuing to
+                // correct within this same (possibly stale/noisy) TPPA session.
+                if (correctionPercent < 100.0)
+                {
+                    StatusChanged?.Invoke(
+                        $"Iteration {iteration}.{innerCount}: iter-start error outside gate — corrected halfway " +
+                        $"(AZ {Dms.Format(current.AzimuthError)} ALT {Dms.Format(current.AltitudeError)}), starting a fresh iteration.");
+                    break;
+                }
             }
 
             if (innerCount >= _settings.MaxCorrectionsPerIteration)
@@ -296,13 +315,13 @@ public sealed class AlignmentLoop
 
     // ── Step computation ──────────────────────────────────────────────────────
 
-    private long ComputeSteps(double errorArcmin, double? coeff, long maxSteps)
+    private long ComputeSteps(double errorArcmin, double? coeff, long maxSteps, double correctionPercent)
     {
         if (coeff is null) return _settings.ProbeSteps;
         if (errorArcmin < _settings.ThresholdArcmin) return 0;
-        var raw = (long)(errorArcmin * coeff.Value * _settings.CorrectionPercent / 100.0);
+        var raw = (long)(errorArcmin * coeff.Value * correctionPercent / 100.0);
         if (raw > maxSteps)
-            StatusChanged?.Invoke($"Step cap: {raw:N0} → {maxSteps:N0}  (coeff={coeff.Value:F0}, error={errorArcmin:F2}', corr={_settings.CorrectionPercent}%)");
+            StatusChanged?.Invoke($"Step cap: {raw:N0} → {maxSteps:N0}  (coeff={coeff.Value:F0}, error={errorArcmin:F2}', corr={correctionPercent}%)");
         return Math.Clamp(raw, 1L, maxSteps);
     }
 
