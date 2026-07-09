@@ -2,7 +2,7 @@ namespace AutoPolarAlign.NinaPlugin.Hardware;
 
 /// <summary>
 /// Abstraction over the Arduino serial protocol.
-/// Enables unit testing of AlignmentLoop and TpaaSimulator without a real serial port.
+/// Enables unit testing of AlignmentLoop without a real serial port.
 /// </summary>
 public interface IApaSerial
 {

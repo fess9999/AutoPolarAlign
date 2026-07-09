@@ -10,22 +10,29 @@ public class AlignmentLoopTests
 {
     // ── Shared settings ───────────────────────────────────────────────────────
     //
-    //  threshold    = 0.333'  (20 arcsec)
-    //  convergenceN = 3.0     gate = 3 × 0.333 = 0.999'
+    //  floor        = 0.333'  (20 arcsec)
+    //  ceiling      = 0.999'  (same numeric gate the old convergenceN=3.0 derived,
+    //                          now set directly instead of as a Floor multiple)
     //  probeSteps   = 5000
+    //  damperPercent = 100    (disabled — isolates Aggressiveness/Ceiling behavior;
+    //                          see DamperPercent_* tests for the damper itself)
 
     private static PluginSettings S(
         int    maxIterations         = 10,
         int    maxCorrectionsPerIter = 5,
         int    probeSteps            = 5000,
-        double thresholdArcmin       = 0.333,
-        double convergenceN          = 3.0) => new()
+        double floorArcmin           = 0.333,
+        double ceilingArcmin         = 0.999,
+        int    aggressivenessPercent = 50,
+        int    damperPercent         = 100) => new()
     {
         MaxIterations              = maxIterations,
         MaxCorrectionsPerIteration = maxCorrectionsPerIter,
         ProbeSteps                 = probeSteps,
-        ThresholdArcmin            = thresholdArcmin,
-        ConvergenceN               = convergenceN,
+        FloorArcmin                = floorArcmin,
+        CeilingArcmin              = ceilingArcmin,
+        AggressivenessPercent      = aggressivenessPercent,
+        DamperPercent              = damperPercent,
     };
 
     // Shorthand for building a TppaResult.
@@ -168,14 +175,14 @@ public class AlignmentLoopTests
     }
 
     // ══════════════════════════════════════════════════════════════════════════
-    // 3. CONVERGENCE-N GATE — no direction flip
+    // 3. CEILING GATE — no direction flip
     // ══════════════════════════════════════════════════════════════════════════
     //
-    //  gate = convergenceN × threshold = 3 × 0.333 = 0.999'
-    //  The gate fails when ANY iter-start axis error > 0.999'.
+    //  ceiling = 0.999'  (set directly here, matching the old convergenceN=3.0 × 0.333)
+    //  The gate fails when ANY iter-start axis error > ceiling.
 
     [Fact]
-    public async Task ConvergenceN_BothAxesExceedGate_RequiresExtraIteration()
+    public async Task Ceiling_BothAxesExceedCeiling_RequiresExtraIteration()
     {
         // Iter-1 start (AZ=5.0, ALT=3.0) is outside the gate, so it takes exactly one
         // halfway probe correction then breaks to a fresh iteration. Iter-2 start
@@ -202,7 +209,7 @@ public class AlignmentLoopTests
     }
 
     [Fact]
-    public async Task ConvergenceN_OnlyAzExceedsGate_RequiresExtraIteration()
+    public async Task Ceiling_OnlyAzExceedsCeiling_RequiresExtraIteration()
     {
         // Iter-1 start: AZ=2.0 > 0.999, ALT=0.5 ≤ 0.999 → gate fails (AZ alone is enough).
         var (log, loop, _) = BuildLogged(S(), new[]
@@ -221,7 +228,7 @@ public class AlignmentLoopTests
     }
 
     [Fact]
-    public async Task ConvergenceN_OnlyAltExceedsGate_RequiresExtraIteration()
+    public async Task Ceiling_OnlyAltExceedsCeiling_RequiresExtraIteration()
     {
         // Iter-1 start: AZ=0.5 ≤ 0.999, ALT=2.0 > 0.999 → gate fails (ALT alone is enough).
         var (log, loop, _) = BuildLogged(S(), new[]
@@ -240,7 +247,7 @@ public class AlignmentLoopTests
     }
 
     [Fact]
-    public async Task ConvergenceN_BothWithinGate_ConvergesImmediately()
+    public async Task Ceiling_BothWithinCeiling_ConvergesImmediately()
     {
         // Iter-1 start within gate on both axes → gate passes → converge in inner loop.
         var (log, loop, _) = BuildLogged(S(), new[]
@@ -295,7 +302,7 @@ public class AlignmentLoopTests
     {
         // THE KEY SCENARIO: iter-1 start (AZ=5.0, ALT=3.0) is outside the gate. Its single
         // probe correction both flips direction on each axis AND lands below threshold —
-        // ConvergenceN must still reject here (iter-start was large) and fire another
+        // The ceiling gate must still reject here (iter-start was large) and fire another
         // iteration, rather than accepting this as real convergence. Iter-2 start is
         // within threshold and gate → converges immediately.
         var (log, loop, _) = BuildLogged(S(), new[]
@@ -360,7 +367,7 @@ public class AlignmentLoopTests
     // 5. BELOW-THRESHOLD CORRECTION (one or more inner steps land in tolerance)
     // ══════════════════════════════════════════════════════════════════════════
     //
-    // These tests verify the IsConverged+ConvergenceN gate in the inner loop.
+    // These tests verify the IsConverged+Ceiling gate in the inner loop.
 
     [Fact]
     public async Task BelowThreshold_SmallIterStart_ConvergesInSingleInnerStep()
@@ -739,5 +746,120 @@ public class AlignmentLoopTests
 
         Assert.NotNull(coeffAlt);
         Assert.InRange(coeffAlt!.Value, 3_500, 5_000);   // probe → 4167
+    }
+
+    // ══════════════════════════════════════════════════════════════════════════
+    // 12. FLOOR/CEILING REFACTOR — per-axis branch selection + Damper
+    // ══════════════════════════════════════════════════════════════════════════
+    //
+    // These seed CoeffSamplesAz/Alt directly (constructor reads them) instead of running
+    // a probe, so the resulting step counts are deterministic and can be asserted exactly.
+
+    [Fact]
+    public async Task MixedAxis_CeilingSelectsPerAxisBranch_AggressiveAxisGetsScaledTarget()
+    {
+        // AZ starts above Ceiling (2.0 > 0.999) → aggressive branch: target% = Aggressiveness(50) × Damper(60) / 100 = 30%.
+        //   steps = 2.0' × coeff(1000) × 30% = 600
+        // ALT starts at/below Ceiling (0.5 ≤ 0.999) → precise branch: target% = 100 × Damper(60) / 100 = 60%.
+        //   steps = 0.5' × coeff(1000) × 60% = 300
+        // Because AZ is aggressive, the whole iteration takes exactly this one correction
+        // (for both axes, even the precise one) then tears down for a fresh iteration —
+        // iter-2's initial reading is already converged, ending the run.
+        var settings = S(ceilingArcmin: 0.999, aggressivenessPercent: 50, damperPercent: 60);
+        settings.CoeffSamplesAz.Add(1000);
+        settings.CoeffSamplesAlt.Add(1000);
+
+        var (loop, serial) = Build(settings, new[]
+        {
+            R(2.0, 0.5),   // [0] iter-1 initial: AZ aggressive, ALT precise (mixed)
+            R(1.0, 0.2),   // [1] iter-1 single correction result: not converged → breaks to fresh iteration
+            R(0.1, 0.1),   // [2] iter-2 initial → within floor and ceiling → converge
+        });
+
+        var result = await RunLoop(loop);
+
+        Assert.Equal(LoopStopReason.Converged, result.Reason);
+        Assert.Equal(1, serial.BothMoves);
+        Assert.Equal(600, serial.AzPos);    // AZ "L" → +steps
+        // R(...) altDir defaults to "UP", but SequentialTppaClient round-trips it through a
+        // signed raw value and TppaResult.From() re-derives AltDirection using the real
+        // (inverted) TPPA convention — so this comes back as "DOWN" and moves AltPos negative.
+        Assert.Equal(-300, serial.AltPos);
+    }
+
+    [Fact]
+    public async Task DamperPercent_ScalesStepsInPreciseBranch()
+    {
+        // Both axes start at/below Ceiling (0.6 ≤ 0.999) → precise branch, target% = 100.
+        // Damper=50 still scales the resulting steps: 0.6' × coeff(1000) × 50% = 300 per axis.
+        var settings = S(ceilingArcmin: 0.999, damperPercent: 50);
+        settings.CoeffSamplesAz.Add(1000);
+        settings.CoeffSamplesAlt.Add(1000);
+
+        var (loop, serial) = Build(settings, new[]
+        {
+            R(0.6, 0.6),   // [0] initial: both within ceiling → precise branch
+            R(0.1, 0.1),   // [1] correction result → converges (within floor and ceiling)
+        });
+
+        var result = await RunLoop(loop);
+
+        Assert.Equal(LoopStopReason.Converged, result.Reason);
+        Assert.Equal(1, serial.BothMoves);
+        Assert.Equal(300, serial.AzPos);
+        // R(...) altDir defaults to "UP", but SequentialTppaClient round-trips it through a
+        // signed raw value and TppaResult.From() re-derives AltDirection using the real
+        // (inverted) TPPA convention — so this comes back as "DOWN" and moves AltPos negative.
+        Assert.Equal(-300, serial.AltPos);
+    }
+
+    // ══════════════════════════════════════════════════════════════════════════
+    // 13. CANCELLATION & MOTOR ERROR
+    // ══════════════════════════════════════════════════════════════════════════
+
+    [Fact]
+    public async Task Cancelled_DuringInnerLoop_PropagatesAndDoesNotHome()
+    {
+        // Simulates a user clicking Stop mid-correction: the token is cancelled the instant
+        // the probe move fires, so the very next MeasureAsync (SequentialTppaClient's
+        // ct.ThrowIfCancellationRequested() before dequeuing the next item) throws.
+        // AlignmentLoop's catch clauses explicitly exclude OperationCanceledException, so it
+        // propagates all the way out of RunAsync uninterrupted — no LoopCompleted event fires,
+        // and neither HomeScrewsAsync call site is ever reached.
+        using var cts = new CancellationTokenSource();
+        var serial = new FakeApaSerial { CancelOnMove = cts };
+        var tppa = new SequentialTppaClient(new[]
+        {
+            R(5.0, 3.0),   // [0] iter-1 initial: outside ceiling → probe correction
+            R(4.5, 2.5),   // [1] never reached — cancellation fires before this is dequeued
+        });
+        var loop = new AlignmentLoop(serial, tppa, S());
+
+        LoopCompletedArgs? completed = null;
+        loop.LoopCompleted += a => completed = a;
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => loop.RunAsync(cts.Token));
+
+        Assert.Null(completed);
+        Assert.Equal(0, serial.HomeAzCalls);
+    }
+
+    [Fact]
+    public async Task MotorError_DuringInnerCorrection_ReturnsErrorAndDoesNotHome()
+    {
+        // Arduino throws (e.g. driver fault, serial disconnect) on the probe move itself —
+        // caught by AlignmentLoop's move try/catch → Error exit, HOME AZ must NOT be called.
+        var serial = new FakeApaSerial { ThrowOnMove = new InvalidOperationException("driver fault") };
+        var tppa   = new SequentialTppaClient(new[]
+        {
+            R(5.0, 3.0),   // [0] iter-1 initial: outside ceiling → attempts probe correction, throws on move
+        });
+        var loop = new AlignmentLoop(serial, tppa, S());
+
+        var result = await RunLoop(loop);
+
+        Assert.Equal(LoopStopReason.Error, result.Reason);
+        Assert.Contains("Motor error", result.ErrorMessage);
+        Assert.Equal(0, serial.HomeAzCalls);
     }
 }

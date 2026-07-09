@@ -135,6 +135,20 @@
                         <TextBlock Grid.Row="2" Grid.Column="0" Text="Total error:" Style="{StaticResource Lbl}"/>
                         <TextBlock Grid.Row="2" Grid.Column="1" FontWeight="SemiBold" FontSize="13" VerticalAlignment="Center" Text="{Binding TotalErrorText}"/>
                     </Grid>
+                    <TextBlock Text="Iteration Start" Style="{StaticResource H}" Margin="0,4,0,3"
+                               ToolTip="The reading taken at the top of the current iteration, before any correction this iteration — stays fixed while the rows above update per correction."/>
+                    <Grid>
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="90"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="18"/><RowDefinition Height="18"/><RowDefinition Height="20"/>
+                        </Grid.RowDefinitions>
+                        <TextBlock Grid.Row="0" Grid.Column="0" Text="AZ error:"    Style="{StaticResource Lbl}"/>
+                        <TextBlock Grid.Row="0" Grid.Column="1" FontSize="12" VerticalAlignment="Center" Foreground="#999999" Text="{Binding InitialAzErrorText}"/>
+                        <TextBlock Grid.Row="1" Grid.Column="0" Text="ALT error:"   Style="{StaticResource Lbl}"/>
+                        <TextBlock Grid.Row="1" Grid.Column="1" FontSize="12" VerticalAlignment="Center" Foreground="#999999" Text="{Binding InitialAltErrorText}"/>
+                        <TextBlock Grid.Row="2" Grid.Column="0" Text="Total error:" Style="{StaticResource Lbl}"/>
+                        <TextBlock Grid.Row="2" Grid.Column="1" FontWeight="SemiBold" FontSize="13" VerticalAlignment="Center" Foreground="#999999" Text="{Binding InitialTotalErrorText}"/>
+                    </Grid>
 
                     <!-- Coefficients -->
                     <TextBlock Text="Derived Coefficients" Style="{StaticResource H}" Margin="0,4,0,3"/>
@@ -151,8 +165,47 @@
                             ToolTip="Clear learned AZ/ALT coefficients — next run will use probe step"/>
                 </StackPanel>
 
-                <!-- ── Right column: motor visualisation ── -->
-                <Viewbox Grid.Column="1" Stretch="Uniform" HorizontalAlignment="Left" VerticalAlignment="Top" MaxHeight="360">
+                <!-- ── Right column: chart (60%) then motor visualisation (40%) ── -->
+                <Grid Grid.Column="1" Height="560">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="6*"/>
+                        <RowDefinition Height="4*"/>
+                    </Grid.RowDefinitions>
+
+                    <!-- Error Trend Chart -->
+                    <Grid Grid.Row="0" Margin="0,0,0,6">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                        </Grid.RowDefinitions>
+                        <Grid Grid.Row="0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0" Text="Error Trend" Style="{StaticResource H}" Margin="0,4,0,3"/>
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,4,0,3">
+                                <TextBlock Text="{Binding ChartZoom, StringFormat={}{0:0.0}x}" Foreground="#888888" FontSize="10" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                                <Button Content="−" Width="20" Height="18" Padding="0" FontSize="10"
+                                        Command="{Binding ChartZoomOutCommand}" ToolTip="Zoom out (show more range)"/>
+                                <Button Content="+" Width="20" Height="18" Padding="0" FontSize="10" Margin="2,0,0,0"
+                                        Command="{Binding ChartZoomInCommand}" ToolTip="Zoom in (show more detail)"/>
+                                <Button Content="Auto" Width="34" Height="18" Padding="0" FontSize="9" Margin="2,0,0,0"
+                                        Command="{Binding ChartZoomResetCommand}" ToolTip="Reset zoom to 1.0x"/>
+                            </StackPanel>
+                        </Grid>
+                        <local:ErrorChartControl Grid.Row="1"
+                            ItemsSource="{Binding ChartPoints}"
+                            Floor="{Binding Settings.FloorArcmin}"
+                            Ceiling="{Binding Settings.CeilingArcmin}"
+                            ZoomFactor="{Binding ChartZoom, Mode=TwoWay}"
+                            ToolTip="Mouse wheel to zoom"/>
+                    </Grid>
+
+                    <!-- Motor visualisation — Stretch alignment (default) is required here:
+                         Center alignment would leave the Viewbox at its unscaled natural size
+                         instead of filling row 1, making it render tiny. -->
+                    <Viewbox Grid.Row="1" Stretch="Uniform">
                   <Canvas Width="320" Height="172" Background="Transparent">
 
                     <!-- AZ TOP VIEW label -->
@@ -490,14 +543,9 @@
                     <TextBlock Canvas.Left="0" Canvas.Top="159" Width="320" TextAlignment="Center"
                                Text="{Binding VizPhaseLabel}" FontFamily="Consolas" FontSize="8" Foreground="#667788"/>
                   </Canvas>
-                </Viewbox>
+                    </Viewbox>
+                </Grid>
             </Grid>
-
-            <!-- ── Error Trend Chart ── -->
-            <TextBlock Text="Error Trend" Style="{StaticResource H}" Margin="0,6,0,3"/>
-            <local:ErrorChartControl Height="150" Margin="0,0,0,4"
-                ItemsSource="{Binding ChartPoints}"
-                Threshold="{Binding Settings.ThresholdArcmin}"/>
 
             <!-- ── Advanced (collapsible): motor controls + firmware settings ── -->
             <Expander Margin="0,8,0,0" IsExpanded="False">

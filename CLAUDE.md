@@ -50,10 +50,8 @@ AutoPolarAlign\
         │   ├── Tppa\
         │   │   ├── ITppaClient.cs         Interface: RunOneAlignmentAsync
         │   │   ├── TppaModels.cs          TppaResult, TppaStartRequest
-        │   │   ├── TppaWsClient.cs        Real client: ninaAPI WebSocket v2
-        │   │   │                          ws://localhost:1888/v2/tppa
-        │   │   └── TppaSimulator.cs       Sim client: uses real motor positions +
-        │   │                              simulated plate-solve (for testing without sky)
+        │   │   └── TppaWsClient.cs        Real client: ninaAPI WebSocket v2
+        │   │                              ws://localhost:1888/v2/tppa
         │   │
         │   ├── Settings\
         │   │   └── PluginSettings.cs      All tunable params: threshold, noiseFloor,
@@ -74,8 +72,7 @@ AutoPolarAlign\
         │
         └── AutoPolarAlign.Tests\          xUnit test project (.NET 8)
             ├── AutoPolarAlign.Tests.csproj
-            ├── AlignmentLoopTests.cs      35 tests covering AlignmentLoop (all passing)
-            ├── TppaSimulatorTests.cs      Tests for TppaSimulator
+            ├── AlignmentLoopTests.cs      29 tests covering AlignmentLoop (all passing)
             └── Fakes\
                 ├── FakeApaSerial.cs       In-memory IApaSerial; tracks move counts,
                 │                          HomeAzCalls, SentCommands

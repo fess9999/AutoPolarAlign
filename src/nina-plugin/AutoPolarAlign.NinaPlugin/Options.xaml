@@ -110,66 +110,31 @@
                         <RowDefinition Height="28"/><RowDefinition Height="28"/>
                         <RowDefinition Height="28"/><RowDefinition Height="28"/>
                         <RowDefinition Height="28"/><RowDefinition Height="28"/>
+                        <RowDefinition Height="28"/>
                     </Grid.RowDefinitions>
-                    <TextBlock Grid.Row="0" Grid.Column="0" Text="Tolerance:" Style="{StaticResource OptLbl}"/>
-                    <TextBox   Grid.Row="0" Grid.Column="1" Text="{Binding Settings.ThresholdArcsec}"/>
+                    <TextBlock Grid.Row="0" Grid.Column="0" Text="Floor:" Style="{StaticResource OptLbl}"
+                               ToolTip="Per-axis error below which a correction is considered complete."/>
+                    <TextBox   Grid.Row="0" Grid.Column="1" Text="{Binding Settings.FloorArcsec}"/>
                     <TextBlock Grid.Row="0" Grid.Column="2" Text="arcsec" Style="{StaticResource OptLbl}" Margin="4,0,0,0"/>
                     <TextBlock Grid.Row="1" Grid.Column="0" Text="Max iterations:" Style="{StaticResource OptLbl}"/>
                     <TextBox   Grid.Row="1" Grid.Column="1" Text="{Binding Settings.MaxIterations}"/>
                     <TextBlock Grid.Row="2" Grid.Column="0" Text="Probe steps:" Style="{StaticResource OptLbl}"/>
                     <TextBox   Grid.Row="2" Grid.Column="1" Text="{Binding Settings.ProbeSteps}"/>
-                    <TextBlock Grid.Row="3" Grid.Column="0" Text="Convergence N:" Style="{StaticResource OptLbl}"
-                               ToolTip="Convergence qualifies only when run-start error (per axis) ≤ N × threshold. Also gates the per-iteration correction target: Approach aggressiveness while either axis starts the iteration outside this gate, 100% once both are inside it."/>
-                    <TextBox   Grid.Row="3" Grid.Column="1" Text="{Binding Settings.ConvergenceN}"/>
-                    <TextBlock Grid.Row="3" Grid.Column="2" Text="× threshold" Style="{StaticResource OptLbl}" Margin="4,0,0,0"/>
-                    <TextBlock Grid.Row="4" Grid.Column="0" Text="Approach aggressiveness:" Style="{StaticResource OptLbl}"
-                               ToolTip="Correction target while an iteration starts outside the convergence gate: what fraction of the current error to close per correction (e.g. 50% leaves roughly half the error remaining before re-measuring fresh). Once an iteration starts within the gate, corrections always target 100% regardless of this setting."/>
-                    <TextBox   Grid.Row="4" Grid.Column="1" Text="{Binding Settings.ApproachAggressivenessPercent}"/>
+                    <TextBlock Grid.Row="3" Grid.Column="0" Text="Ceiling:" Style="{StaticResource OptLbl}"
+                               ToolTip="Per-axis error above which that axis is corrected aggressively (see Aggressiveness) rather than precisely this iteration, and above which a starting reading disqualifies an otherwise-converged result (one more iteration is fired to confirm). Independent of Floor."/>
+                    <TextBox   Grid.Row="3" Grid.Column="1" Text="{Binding Settings.CeilingArcmin}"/>
+                    <TextBlock Grid.Row="3" Grid.Column="2" Text="arcmin" Style="{StaticResource OptLbl}" Margin="4,0,0,0"/>
+                    <TextBlock Grid.Row="4" Grid.Column="0" Text="Aggressiveness:" Style="{StaticResource OptLbl}"
+                               ToolTip="Correction target for an axis whose iteration-start error is above Ceiling: what fraction of the current error to close per correction (e.g. 50% leaves roughly half the error remaining before the iteration is torn down and re-measured fresh). An axis at or below Ceiling always targets 100% regardless of this setting."/>
+                    <TextBox   Grid.Row="4" Grid.Column="1" Text="{Binding Settings.AggressivenessPercent}"/>
                     <TextBlock Grid.Row="4" Grid.Column="2" Text="% of error closed (1–100)" Style="{StaticResource OptLbl}" Margin="4,0,0,0"/>
-                    <TextBlock Grid.Row="5" Grid.Column="0" Text="Max steps:" Style="{StaticResource OptLbl}"
+                    <TextBlock Grid.Row="5" Grid.Column="0" Text="Damper:" Style="{StaticResource OptLbl}"
+                               ToolTip="Multiplier applied to every computed step count, on top of Aggressiveness, to guard against overshoot from coefficient/plate-solve noise."/>
+                    <TextBox   Grid.Row="5" Grid.Column="1" Text="{Binding Settings.DamperPercent}"/>
+                    <TextBlock Grid.Row="5" Grid.Column="2" Text="% of steps sent (1–100)" Style="{StaticResource OptLbl}" Margin="4,0,0,0"/>
+                    <TextBlock Grid.Row="6" Grid.Column="0" Text="Max steps:" Style="{StaticResource OptLbl}"
                                ToolTip="Hard cap on steps sent per correction (both axes)."/>
-                    <TextBox   Grid.Row="5" Grid.Column="1" Text="{Binding Settings.MaxSteps}"/>
-                </Grid>
-
-                <!-- ── TPAA Simulation ── -->
-                <TextBlock Text="TPAA Simulation" Style="{StaticResource OptH}"/>
-                <CheckBox Content="Enable simulation (Arduino stays real — only TPAA responses are simulated)"
-                          IsChecked="{Binding Settings.SimulationMode}" Margin="0,0,0,6"/>
-                <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="140"/>
-                        <ColumnDefinition Width="80"/>
-                        <ColumnDefinition Width="*"/>
-                    </Grid.ColumnDefinitions>
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="28"/><RowDefinition Height="28"/>
-                        <RowDefinition Height="28"/><RowDefinition Height="28"/>
-                        <RowDefinition Height="28"/><RowDefinition Height="28"/>
-                    </Grid.RowDefinitions>
-
-                    <TextBlock Grid.Row="0" Grid.Column="0" Text="Initial AZ error:" Style="{StaticResource OptLbl}"/>
-                    <TextBox   Grid.Row="0" Grid.Column="1" Text="{Binding Settings.SimInitialAzError}"/>
-                    <TextBlock Grid.Row="0" Grid.Column="2" Text="arcmin" Style="{StaticResource OptLbl}" Margin="4,0,0,0"/>
-
-                    <TextBlock Grid.Row="1" Grid.Column="0" Text="Initial ALT error:" Style="{StaticResource OptLbl}"/>
-                    <TextBox   Grid.Row="1" Grid.Column="1" Text="{Binding Settings.SimInitialAltError}"/>
-                    <TextBlock Grid.Row="1" Grid.Column="2" Text="arcmin" Style="{StaticResource OptLbl}" Margin="4,0,0,0"/>
-
-                    <TextBlock Grid.Row="2" Grid.Column="0" Text="True steps/' AZ:" Style="{StaticResource OptLbl}"/>
-                    <TextBox   Grid.Row="2" Grid.Column="1" Text="{Binding Settings.SimTrueStepsPerArcminAz}"/>
-                    <TextBlock Grid.Row="2" Grid.Column="2" Foreground="#888888" FontSize="11" VerticalAlignment="Center" Margin="4,0,0,0"
-                               Text="(algorithm must discover this)"/>
-
-                    <TextBlock Grid.Row="3" Grid.Column="0" Text="True steps/' ALT:" Style="{StaticResource OptLbl}"/>
-                    <TextBox   Grid.Row="3" Grid.Column="1" Text="{Binding Settings.SimTrueStepsPerArcminAlt}"/>
-
-                    <TextBlock Grid.Row="4" Grid.Column="0" Text="Noise:" Style="{StaticResource OptLbl}"/>
-                    <TextBox   Grid.Row="4" Grid.Column="1" Text="{Binding Settings.SimNoiseArcmin}"/>
-                    <TextBlock Grid.Row="4" Grid.Column="2" Text="arcmin ±" Style="{StaticResource OptLbl}" Margin="4,0,0,0"/>
-
-                    <TextBlock Grid.Row="5" Grid.Column="0" Text="Plate-solve delay:" Style="{StaticResource OptLbl}"/>
-                    <TextBox   Grid.Row="5" Grid.Column="1" Text="{Binding Settings.SimPlateSolveDelayMs}"/>
-                    <TextBlock Grid.Row="5" Grid.Column="2" Text="ms" Style="{StaticResource OptLbl}" Margin="4,0,0,0"/>
+                    <TextBox   Grid.Row="6" Grid.Column="1" Text="{Binding Settings.MaxSteps}"/>
                 </Grid>
 
             </StackPanel>

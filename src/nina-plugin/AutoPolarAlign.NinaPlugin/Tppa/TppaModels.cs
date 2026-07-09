@@ -94,7 +94,6 @@ public abstract class TppaWsResponse
 /// Alignment measurement — sent once per plate-solve cycle.
 /// AzimuthError and AltitudeError are signed: positive = L / DOWN, negative = R / UP.
 /// Values are in arcminutes (TppaWsClient converts from the raw degree values the API returns).
-/// TppaSimulator produces arcminutes directly.
 /// </summary>
 public sealed class TppaAlignmentResponse : TppaWsResponse
 {

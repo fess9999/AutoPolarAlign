@@ -20,6 +20,12 @@ public sealed class IterationResult
     public string AltDirection       { get; init; } = "";
     public long   AzSteps            { get; init; }
     public long   AltSteps           { get; init; }
+    // The reading taken at the top of this outer iteration, before any correction —
+    // distinct from AzErrorBefore/AltErrorBefore, which are the previous *inner* step's
+    // result and only match this on the iteration's first inner correction.
+    public double InitialAzError     { get; init; }
+    public double InitialAltError    { get; init; }
+    public double InitialTotalError  { get; init; }
 }
 
 public enum LoopStopReason { Converged, MaxIterations, Cancelled, Error }
@@ -114,7 +120,7 @@ public sealed class AlignmentLoop
             }
 
             // ── Convergence gate ──────────────────────────────────────────────
-            if (IsConverged(initial) && ConvergenceQualifies(initial))
+            if (IsConverged(initial) && WithinCeiling(initial))
             {
                 LoopCompleted?.Invoke(new LoopCompletedArgs
                 {
@@ -129,13 +135,19 @@ public sealed class AlignmentLoop
             string azDir  = initial.AzDirection;   // "L" or "R" — direct from TPAA
             string altDir = initial.AltDirection;  // "UP" or "DOWN"
 
-            // Iteration-start error is often noisy or stale (fresh TPPA restart, see
-            // ConvergenceQualifies below). While it's still outside the convergence gate,
-            // only close half the gap per correction rather than aiming straight for zero —
-            // avoids committing fully to a target iteration-start measurement, then reading
-            // an already-different (sometimes opposite-sign) error next time. Once the
-            // iteration starts within the gate, it's safe to correct all the way to zero.
-            double correctionPercent = ConvergenceQualifies(initial) ? 100.0 : _settings.ApproachAggressivenessPercent;
+            // Per-axis branch selection, fixed for this iteration from the iteration-start
+            // reading. An axis above Ceiling is corrected aggressively (Aggressiveness% of
+            // its error, then this whole iteration is torn down and re-measured fresh —
+            // avoids committing fully to a possibly noisy/stale iteration-start measurement).
+            // An axis at or below Ceiling is corrected precisely (100%, all the way to zero)
+            // and may keep looping within this iteration. Either way Damper then scales the
+            // resulting step count, to guard against overshoot from coefficient/plate-solve noise.
+            bool azAggressive  = initial.AzimuthError  > _settings.CeilingArcmin;
+            bool altAggressive = initial.AltitudeError > _settings.CeilingArcmin;
+            bool anyAggressive = azAggressive || altAggressive;
+
+            double azTargetPercent  = (azAggressive  ? _settings.AggressivenessPercent : 100.0) * _settings.DamperPercent / 100.0;
+            double altTargetPercent = (altAggressive ? _settings.AggressivenessPercent : 100.0) * _settings.DamperPercent / 100.0;
 
             var  current    = initial;
             int  innerCount = 0;
@@ -148,8 +160,8 @@ public sealed class AlignmentLoop
                 ct.ThrowIfCancellationRequested();
                 innerCount++;
 
-                long azSteps  = azLocked  ? 0 : ComputeSteps(current.AzimuthError,  _stepsPerArcminAz,  _settings.MaxSteps, correctionPercent);
-                long altSteps = altLocked ? 0 : ComputeSteps(current.AltitudeError, _stepsPerArcminAlt, _settings.MaxSteps, correctionPercent);
+                long azSteps  = azLocked  ? 0 : ComputeSteps(current.AzimuthError,  _stepsPerArcminAz,  _settings.MaxSteps, azTargetPercent);
+                long altSteps = altLocked ? 0 : ComputeSteps(current.AltitudeError, _stepsPerArcminAlt, _settings.MaxSteps, altTargetPercent);
 
                 if (azSteps == 0 && altSteps == 0) break;
 
@@ -245,11 +257,14 @@ public sealed class AlignmentLoop
                     AltDirection      = altDir,
                     AzSteps           = azSteps,
                     AltSteps          = altSteps,
+                    InitialAzError    = initial.AzimuthError,
+                    InitialAltError   = initial.AltitudeError,
+                    InitialTotalError = initial.TotalError,
                 });
 
                 if (IsConverged(current))
                 {
-                    if (ConvergenceQualifies(initial))
+                    if (WithinCeiling(initial))
                     {
                         LoopCompleted?.Invoke(new LoopCompletedArgs
                         {
@@ -262,19 +277,19 @@ public sealed class AlignmentLoop
                     }
                     StatusChanged?.Invoke(
                         $"Iteration {iteration}.{innerCount}: " +
-                        $"AZ {Dms.Format(current.AzimuthError)} ALT {Dms.Format(current.AltitudeError)} below threshold " +
+                        $"AZ {Dms.Format(current.AzimuthError)} ALT {Dms.Format(current.AltitudeError)} below floor " +
                         $"but iter-start AZ {Dms.Format(initial.AzimuthError)} ALT {Dms.Format(initial.AltitudeError)} " +
-                        $"> {_settings.ConvergenceN:F1}× threshold — one more pass.");
+                        $"above ceiling ({_settings.CeilingArcmin:F2}') — one more pass.");
                     break;
                 }
 
-                // Iteration started outside the convergence gate — take exactly one halfway
+                // At least one axis started this iteration above Ceiling — take exactly one
                 // correction, then re-measure fresh next iteration instead of continuing to
                 // correct within this same (possibly stale/noisy) TPPA session.
-                if (correctionPercent < 100.0)
+                if (anyAggressive)
                 {
                     StatusChanged?.Invoke(
-                        $"Iteration {iteration}.{innerCount}: iter-start error outside gate — corrected halfway " +
+                        $"Iteration {iteration}.{innerCount}: iter-start error above ceiling — corrected " +
                         $"(AZ {Dms.Format(current.AzimuthError)} ALT {Dms.Format(current.AltitudeError)}), starting a fresh iteration.");
                     break;
                 }
@@ -301,27 +316,24 @@ public sealed class AlignmentLoop
     // ── Convergence helpers ───────────────────────────────────────────────────
 
     private bool IsConverged(TppaResult r)
-        => r.AzimuthError < _settings.ThresholdArcmin
-        && r.AltitudeError < _settings.ThresholdArcmin;
+        => r.AzimuthError < _settings.FloorArcmin
+        && r.AltitudeError < _settings.FloorArcmin;
 
-    // Returns true when the iteration's starting error was already within N×threshold,
-    // meaning the current correction is a fine-tune rather than a first big swing.
-    private bool ConvergenceQualifies(TppaResult iterStart)
-    {
-        double gate = _settings.ConvergenceN * _settings.ThresholdArcmin;
-        return iterStart.AzimuthError  <= gate
-            && iterStart.AltitudeError <= gate;
-    }
+    // Returns true when the iteration's starting error was already within Ceiling on both
+    // axes, meaning the current correction is a fine-tune rather than a first big swing.
+    private bool WithinCeiling(TppaResult iterStart)
+        => iterStart.AzimuthError  <= _settings.CeilingArcmin
+        && iterStart.AltitudeError <= _settings.CeilingArcmin;
 
     // ── Step computation ──────────────────────────────────────────────────────
 
     private long ComputeSteps(double errorArcmin, double? coeff, long maxSteps, double correctionPercent)
     {
         if (coeff is null) return _settings.ProbeSteps;
-        if (errorArcmin < _settings.ThresholdArcmin) return 0;
+        if (errorArcmin < _settings.FloorArcmin) return 0;
         var raw = (long)(errorArcmin * coeff.Value * correctionPercent / 100.0);
         if (raw > maxSteps)
-            StatusChanged?.Invoke($"Step cap: {raw:N0} → {maxSteps:N0}  (coeff={coeff.Value:F0}, error={errorArcmin:F2}', corr={correctionPercent}%)");
+            StatusChanged?.Invoke($"Step cap: {raw:N0} → {maxSteps:N0}  (coeff={coeff.Value:F0}, error={errorArcmin:F2}', corr={correctionPercent:F0}%)");
         return Math.Clamp(raw, 1L, maxSteps);
     }
 
@@ -346,9 +358,9 @@ public sealed class AlignmentLoop
 
         if (azSteps > 0)
         {
-            if (Math.Abs(azMoved) < _settings.ThresholdArcmin)
+            if (Math.Abs(azMoved) < _settings.FloorArcmin)
                 StatusChanged?.Invoke(
-                    $"Coeff AZ: moved {azMoved:F2}' < {_settings.ThresholdArcmin:F2}' threshold — update skipped");
+                    $"Coeff AZ: moved {azMoved:F2}' < {_settings.FloorArcmin:F2}' floor — update skipped");
             else
             {
                 double c = azSteps / Math.Abs(azMoved);
@@ -361,9 +373,9 @@ public sealed class AlignmentLoop
 
         if (altSteps > 0)
         {
-            if (Math.Abs(altMoved) < _settings.ThresholdArcmin)
+            if (Math.Abs(altMoved) < _settings.FloorArcmin)
                 StatusChanged?.Invoke(
-                    $"Coeff ALT: moved {altMoved:F2}' < {_settings.ThresholdArcmin:F2}' threshold — update skipped");
+                    $"Coeff ALT: moved {altMoved:F2}' < {_settings.FloorArcmin:F2}' floor — update skipped");
             else
             {
                 double c = altSteps / Math.Abs(altMoved);

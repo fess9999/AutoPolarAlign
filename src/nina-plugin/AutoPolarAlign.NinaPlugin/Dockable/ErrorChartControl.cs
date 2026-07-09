@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.Globalization;
 using System.Windows;
+using System.Windows.Input;
 using System.Windows.Media;
 
 namespace AutoPolarAlign.NinaPlugin.Dockable;
@@ -20,10 +21,26 @@ public sealed class ErrorChartControl : FrameworkElement
             typeof(ErrorChartControl),
             new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender, OnItemsSourceChanged));
 
-    public static readonly DependencyProperty ThresholdProperty =
-        DependencyProperty.Register(nameof(Threshold), typeof(double),
+    public static readonly DependencyProperty FloorProperty =
+        DependencyProperty.Register(nameof(Floor), typeof(double),
             typeof(ErrorChartControl),
             new FrameworkPropertyMetadata(0.5, FrameworkPropertyMetadataOptions.AffectsRender));
+
+    public static readonly DependencyProperty CeilingProperty =
+        DependencyProperty.Register(nameof(Ceiling), typeof(double),
+            typeof(ErrorChartControl),
+            new FrameworkPropertyMetadata(1.0, FrameworkPropertyMetadataOptions.AffectsRender));
+
+    // >1 zooms in (shrinks the Y range, more detail on small errors); <1 zooms out.
+    // Two-way so mouse-wheel zoom on the chart itself pushes the new value back to the VM.
+    public static readonly DependencyProperty ZoomFactorProperty =
+        DependencyProperty.Register(nameof(ZoomFactor), typeof(double),
+            typeof(ErrorChartControl),
+            new FrameworkPropertyMetadata(1.0,
+                FrameworkPropertyMetadataOptions.AffectsRender | FrameworkPropertyMetadataOptions.BindsTwoWayByDefault));
+
+    public const double MinZoom = 0.25;
+    public const double MaxZoom = 8.0;
 
     public ObservableCollection<ErrorChartPoint>? ItemsSource
     {
@@ -31,10 +48,30 @@ public sealed class ErrorChartControl : FrameworkElement
         set => SetValue(ItemsSourceProperty, value);
     }
 
-    public double Threshold
+    public double Floor
     {
-        get => (double)GetValue(ThresholdProperty);
-        set => SetValue(ThresholdProperty, value);
+        get => (double)GetValue(FloorProperty);
+        set => SetValue(FloorProperty, value);
+    }
+
+    public double Ceiling
+    {
+        get => (double)GetValue(CeilingProperty);
+        set => SetValue(CeilingProperty, value);
+    }
+
+    public double ZoomFactor
+    {
+        get => (double)GetValue(ZoomFactorProperty);
+        set => SetValue(ZoomFactorProperty, Math.Clamp(value, MinZoom, MaxZoom));
+    }
+
+    // Mouse-wheel zoom directly on the chart — one notch ≈ ±25%.
+    protected override void OnMouseWheel(MouseWheelEventArgs e)
+    {
+        base.OnMouseWheel(e);
+        ZoomFactor *= e.Delta > 0 ? 1.25 : 0.8;
+        e.Handled = true;
     }
 
     private static void OnItemsSourceChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
@@ -49,18 +86,19 @@ public sealed class ErrorChartControl : FrameworkElement
     private void OnCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
         => InvalidateVisual();
 
-    private static readonly Pen AzPen, AltPen, TotalPen, ThresholdPen, GridPen, AxisPen, BorderPen;
-    private static readonly Brush BgBrush, LabelBrush, AzBrush, AltBrush, TotalBrush, ThresholdBrush;
+    private static readonly Pen AzPen, AltPen, TotalPen, FloorPen, CeilingPen, GridPen, AxisPen, BorderPen;
+    private static readonly Brush BgBrush, LabelBrush, AzBrush, AltBrush, TotalBrush, FloorBrush, CeilingBrush;
     private static readonly Typeface Font = new("Consolas");
 
     static ErrorChartControl()
     {
-        AzBrush        = Freeze(new SolidColorBrush(Color.FromRgb(0x55, 0xAA, 0xDD)));
-        AltBrush       = Freeze(new SolidColorBrush(Color.FromRgb(0xBB, 0x77, 0xEE)));
-        TotalBrush     = Freeze(new SolidColorBrush(Color.FromRgb(0xEE, 0xEE, 0xEE)));
-        ThresholdBrush = Freeze(new SolidColorBrush(Color.FromRgb(0xCC, 0x66, 0x44)));
-        BgBrush        = Freeze(new SolidColorBrush(Color.FromRgb(0x1A, 0x1A, 0x1A)));
-        LabelBrush     = Freeze(new SolidColorBrush(Color.FromRgb(0x77, 0x77, 0x77)));
+        AzBrush      = Freeze(new SolidColorBrush(Color.FromRgb(0x55, 0xAA, 0xDD)));
+        AltBrush     = Freeze(new SolidColorBrush(Color.FromRgb(0xBB, 0x77, 0xEE)));
+        TotalBrush   = Freeze(new SolidColorBrush(Color.FromRgb(0xEE, 0xEE, 0xEE)));
+        FloorBrush   = Freeze(new SolidColorBrush(Color.FromRgb(0xCC, 0x66, 0x44)));
+        CeilingBrush = Freeze(new SolidColorBrush(Color.FromRgb(0xDD, 0x33, 0x33)));
+        BgBrush      = Freeze(new SolidColorBrush(Color.FromRgb(0x1A, 0x1A, 0x1A)));
+        LabelBrush   = Freeze(new SolidColorBrush(Color.FromRgb(0x77, 0x77, 0x77)));
 
         AzPen    = Freeze(new Pen(AzBrush, 1.5)   { LineJoin = PenLineJoin.Round });
         AltPen   = Freeze(new Pen(AltBrush, 1.5)  { LineJoin = PenLineJoin.Round });
@@ -71,7 +109,8 @@ public sealed class ErrorChartControl : FrameworkElement
 
         var dash = new DashStyle([4, 3], 0);
         dash.Freeze();
-        ThresholdPen = Freeze(new Pen(ThresholdBrush, 1) { DashStyle = dash });
+        FloorPen   = Freeze(new Pen(FloorBrush, 1)   { DashStyle = dash });
+        CeilingPen = Freeze(new Pen(CeilingBrush, 1) { DashStyle = dash });
     }
 
     private static T Freeze<T>(T f) where T : Freezable { f.Freeze(); return f; }
@@ -97,8 +136,12 @@ public sealed class ErrorChartControl : FrameworkElement
             if (p.AzError > maxY) maxY = p.AzError;
             if (p.AltError > maxY) maxY = p.AltError;
         }
-        maxY = Math.Max(maxY * 1.15, Threshold * 1.5);
+        maxY = Math.Max(maxY * 1.15, Math.Max(Floor, Ceiling) * 1.3);
         maxY = NiceMax(maxY);
+        // Applied after NiceMax so zoom is a smooth multiplier on top of the auto-scaled
+        // range, rather than snapping between NiceMax's coarse steps. Floor'd so a deep
+        // zoom-in never collapses the plot area to zero height.
+        maxY = Math.Max(maxY / ZoomFactor, 0.05);
 
         double YPos(double v) => mT + pH * (1.0 - v / maxY);
         double XPos(int i) => pts.Count == 1 ? mL + pW / 2 : mL + pW * i / (pts.Count - 1);
@@ -116,13 +159,22 @@ public sealed class ErrorChartControl : FrameworkElement
 
         dc.DrawLine(AxisPen, new Point(mL, YPos(0)), new Point(w - mR, YPos(0)));
 
-        // Threshold
-        if (Threshold > 0 && Threshold < maxY)
+        // Floor
+        if (Floor > 0 && Floor < maxY)
         {
-            double ty = YPos(Threshold);
-            dc.DrawLine(ThresholdPen, new Point(mL, ty), new Point(w - mR, ty));
-            var ft = MakeText($"{Threshold:F1}' threshold", 7, ThresholdBrush, dpi);
-            dc.DrawText(ft, new Point(w - mR - ft.Width, ty - ft.Height - 1));
+            double fy = YPos(Floor);
+            dc.DrawLine(FloorPen, new Point(mL, fy), new Point(w - mR, fy));
+            var ft = MakeText($"{Floor:F1}' floor", 7, FloorBrush, dpi);
+            dc.DrawText(ft, new Point(w - mR - ft.Width, fy - ft.Height - 1));
+        }
+
+        // Ceiling
+        if (Ceiling > 0 && Ceiling < maxY)
+        {
+            double cy = YPos(Ceiling);
+            dc.DrawLine(CeilingPen, new Point(mL, cy), new Point(w - mR, cy));
+            var ft = MakeText($"{Ceiling:F1}' ceiling", 7, CeilingBrush, dpi);
+            dc.DrawText(ft, new Point(w - mR - ft.Width, cy - ft.Height - 1));
         }
 
         // Polylines

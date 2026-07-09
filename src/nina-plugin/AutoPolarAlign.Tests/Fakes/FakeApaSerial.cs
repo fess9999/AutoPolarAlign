@@ -20,6 +20,12 @@ public sealed class FakeApaSerial : IApaSerial
 
     public List<string> SentCommands { get; } = new();
 
+    /// <summary>Test hook: if set, every motor move throws this instead of moving — simulates a hardware/driver fault mid-correction.</summary>
+    public Exception? ThrowOnMove { get; set; }
+
+    /// <summary>Test hook: if set, every motor move cancels this source before moving — simulates a user clicking Stop mid-correction.</summary>
+    public CancellationTokenSource? CancelOnMove { get; set; }
+
     // ── IApaSerial ────────────────────────────────────────────────────────────
 
     public Task<(long Az, long Alt)> ReadPositionsAsync(CancellationToken ct = default)
@@ -27,6 +33,7 @@ public sealed class FakeApaSerial : IApaSerial
 
     public Task<long> MoveAzAsync(string direction, long steps, CancellationToken ct)
     {
+        BeforeMove();
         AzPos += direction == "L" ? +steps : -steps;
         AzOnlyMoves++;
         TotalMoves++;
@@ -35,6 +42,7 @@ public sealed class FakeApaSerial : IApaSerial
 
     public Task<long> MoveAltAsync(string direction, long steps, CancellationToken ct)
     {
+        BeforeMove();
         AltPos += direction == "UP" ? +steps : -steps;
         AltOnlyMoves++;
         TotalMoves++;
@@ -44,11 +52,18 @@ public sealed class FakeApaSerial : IApaSerial
     public Task<(long azPos, long altPos)> MoveBothAsync(
         string azDir, long azSteps, string altDir, long altSteps, CancellationToken ct)
     {
+        BeforeMove();
         AzPos  += azDir  == "L"  ? +azSteps  : -azSteps;
         AltPos += altDir == "UP" ? +altSteps : -altSteps;
         BothMoves++;
         TotalMoves++;
         return Task.FromResult((AzPos, AltPos));
+    }
+
+    private void BeforeMove()
+    {
+        CancelOnMove?.Cancel();
+        if (ThrowOnMove is not null) throw ThrowOnMove;
     }
 
     public Task<(long x, long y)> HomeAzAsync(CancellationToken ct)

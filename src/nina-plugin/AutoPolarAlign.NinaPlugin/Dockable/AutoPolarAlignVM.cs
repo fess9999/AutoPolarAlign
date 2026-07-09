@@ -62,6 +62,15 @@ public sealed class AutoPolarAlignVM : DockableVM
     public string AltErrorText   { get => _altErrorText;   set { _altErrorText   = value; RaisePropertyChanged(); } }
     public string TotalErrorText { get => _totalErrorText; set { _totalErrorText = value; RaisePropertyChanged(); } }
 
+    // The reading taken at the top of the current outer iteration, before any correction —
+    // stays fixed across all of that iteration's inner corrections, unlike AzErrorText/etc.
+    private string _initialAzErrorText    = "—";
+    private string _initialAltErrorText   = "—";
+    private string _initialTotalErrorText = "—";
+    public string InitialAzErrorText    { get => _initialAzErrorText;    set { _initialAzErrorText    = value; RaisePropertyChanged(); } }
+    public string InitialAltErrorText   { get => _initialAltErrorText;   set { _initialAltErrorText   = value; RaisePropertyChanged(); } }
+    public string InitialTotalErrorText { get => _initialTotalErrorText; set { _initialTotalErrorText = value; RaisePropertyChanged(); } }
+
     private string _coeffAzText  = "learning…";
     private string _coeffAltText = "learning…";
     public string CoeffAzText  { get => _coeffAzText;  set { _coeffAzText  = value; RaisePropertyChanged(); } }
@@ -190,6 +199,13 @@ public sealed class AutoPolarAlignVM : DockableVM
     public ObservableCollection<string> AvailablePorts { get; } = new();
     public ObservableCollection<ErrorChartPoint> ChartPoints { get; } = new();
 
+    // ── Error Trend chart zoom ───────────────────────────────────────────────
+    // >1 zooms in (shrinks the Y range), <1 zooms out. Persists across runs — it's a
+    // viewing preference, not tied to a run's data — same clamp as ErrorChartControl's
+    // own mouse-wheel zoom so the buttons and the wheel can't disagree on the range.
+    private double _chartZoom = 1.0;
+    public double ChartZoom { get => _chartZoom; set { _chartZoom = value; RaisePropertyChanged(); } }
+
     // ── Commands ──────────────────────────────────────────────────────────────
 
     public ICommand ConnectCommand            { get; }
@@ -208,6 +224,9 @@ public sealed class AutoPolarAlignVM : DockableVM
     public ICommand MoveAltUpCommand          { get; }
     public ICommand MoveAltDownCommand        { get; }
     public ICommand HomeAzCommand             { get; }
+    public ICommand ChartZoomInCommand        { get; }
+    public ICommand ChartZoomOutCommand       { get; }
+    public ICommand ChartZoomResetCommand     { get; }
 
     // Jog: 2 directions × 3 axes = 6 commands; step count from MoveSteps field
     public ICommand JogX_Fwd { get; }
@@ -244,6 +263,9 @@ public sealed class AutoPolarAlignVM : DockableVM
         MoveAltUpCommand        = new AsyncRelayCommand(() => MoveAltManualAsync("UP"),  () => IsConnected && !IsMoving);
         MoveAltDownCommand      = new AsyncRelayCommand(() => MoveAltManualAsync("DOWN"), () => IsConnected && !IsMoving);
         HomeAzCommand           = new AsyncRelayCommand(HomeAzManualAsync,               () => IsConnected && !IsMoving);
+        ChartZoomInCommand      = new RelayCommand(() => ChartZoom = Math.Clamp(ChartZoom * 1.25, ErrorChartControl.MinZoom, ErrorChartControl.MaxZoom));
+        ChartZoomOutCommand     = new RelayCommand(() => ChartZoom = Math.Clamp(ChartZoom * 0.8,  ErrorChartControl.MinZoom, ErrorChartControl.MaxZoom));
+        ChartZoomResetCommand   = new RelayCommand(() => ChartZoom = 1.0);
 
         // All jog commands share the IsMoving gate — prevents ERROR:BUSY from concurrent moves
         Func<bool> canJog = () => IsConnected && !IsMoving;
@@ -484,46 +506,29 @@ public sealed class AutoPolarAlignVM : DockableVM
     // ── Alignment loop ────────────────────────────────────────────────────────
 
     /// <summary>
-    /// Creates (or recreates) _tppa and _loop to match the current SimulationMode setting.
-    /// Safe to call at connect time and at every Start — ensures the right client is always used.
+    /// Creates (or recreates) _tppa and _loop. Safe to call at connect time and at every
+    /// Start — ensures a fresh client/loop pair with the current Settings each run.
     /// </summary>
     private void RebuildTpaaAndLoop()
     {
         _ = _tppa?.DisposeAsync();
 
-        if (Settings.SimulationMode)
-        {
-            _tppa = new TppaSimulator(_serial)
-            {
-                InitialAzErrorArcmin  = Settings.SimInitialAzError,
-                InitialAltErrorArcmin = Settings.SimInitialAltError,
-                TrueStepsPerArcminAz  = Settings.SimTrueStepsPerArcminAz,
-                TrueStepsPerArcminAlt = Settings.SimTrueStepsPerArcminAlt,
-                NoiseArcmin           = Settings.SimNoiseArcmin,
-                PlateSolveDelayMs     = Settings.SimPlateSolveDelayMs,
-            };
-            WriteToLog("[SIM] TPAA simulation mode active");
-        }
-        else
-        {
-            _tppa = new TppaWsClient(Settings);
-        }
+        var ws = new TppaWsClient(Settings);
+        ws.LogMessage += s => InvokeOnUI(() => WriteToLog(s));
+        _tppa = ws;
 
         _loop = new AlignmentLoop(_serial, _tppa, Settings);
         _loop.IterationCompleted += r    => InvokeOnUI(() => OnIteration(r));
         _loop.LoopCompleted      += a    => InvokeOnUI(() => OnLoopCompleted(a));
         _loop.StatusChanged      += s    => InvokeOnUI(() => { StatusText = s; WriteToLog(s); });
         _loop.PhaseChanged       += info => InvokeOnUI(() => SetVizPhase(info));
-        if (_tppa is TppaWsClient ws)
-            ws.LogMessage += s => InvokeOnUI(() => WriteToLog(s));
     }
 
     private async Task StartLoopAsync()
     {
         if (!IsConnected) return;
 
-        // Rebuild client + loop so SimulationMode is always respected,
-        // even if it was toggled after the last connect.
+        // Rebuild client + loop with the current Settings each run.
         RebuildTpaaAndLoop();
 
         _loopCts         = new CancellationTokenSource();
@@ -791,6 +796,9 @@ public sealed class AutoPolarAlignVM : DockableVM
         AzErrorText    = Dms.Format(r.AzErrorAfter);
         AltErrorText   = Dms.Format(r.AltErrorAfter);
         TotalErrorText = Dms.Format(r.ErrorAfter);
+        InitialAzErrorText    = Dms.Format(r.InitialAzError);
+        InitialAltErrorText   = Dms.Format(r.InitialAltError);
+        InitialTotalErrorText = Dms.Format(r.InitialTotalError);
         CoeffAzText  = r.CoeffAz  is null ? "learning…" : $"{r.CoeffAz.Value:F1} st/'";
         CoeffAltText = r.CoeffAlt is null ? "learning…" : $"{r.CoeffAlt.Value:F1} st/'";
 

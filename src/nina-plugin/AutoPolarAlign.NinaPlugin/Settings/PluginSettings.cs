@@ -40,50 +40,60 @@ public class PluginSettings : INotifyPropertyChanged
     public int ProbeSteps { get => _probeSteps; set => Set(ref _probeSteps, value); }
 
     // ── Convergence algorithm ─────────────────────────────────────────────────
-    private double _thresholdArcmin = 0.5;   // 30 arcsec — practical precision limit of TPPA
+    private double _floorArcmin = 0.5;   // 30 arcsec — practical precision limit of TPPA
     /// <summary>Per-axis error below which a correction is considered complete.</summary>
-    public double ThresholdArcmin
+    public double FloorArcmin
     {
-        get => _thresholdArcmin;
+        get => _floorArcmin;
         set
         {
-            if (_thresholdArcmin == value) return;
-            _thresholdArcmin = value;
-            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ThresholdArcmin)));
-            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ThresholdArcsec)));
+            if (_floorArcmin == value) return;
+            _floorArcmin = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(FloorArcmin)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(FloorArcsec)));
             Save();
         }
     }
 
-    /// <summary>UI-facing "Tolerance" field (arcsec) — editable form of <see cref="ThresholdArcmin"/>.</summary>
+    /// <summary>UI-facing "Tolerance" field (arcsec) — editable form of <see cref="FloorArcmin"/>.</summary>
     [JsonIgnore]
-    public double ThresholdArcsec
+    public double FloorArcsec
     {
-        get => ThresholdArcmin * 60.0;
-        set => ThresholdArcmin = value / 60.0;
+        get => FloorArcmin * 60.0;
+        set => FloorArcmin = value / 60.0;
     }
 
-    private double _convergenceN = 12.0;
+    private double _ceilingArcmin = 1.0;
     /// <summary>
-    /// N multiplier for the convergence quality gate. After both axes reach
-    /// Threshold, convergence is declared only if this outer iteration started
-    /// with both per-axis errors ≤ N × ThresholdArcmin. If either axis started
-    /// larger than that, one more outer iteration is fired to confirm.
+    /// Per-axis error above which an axis is corrected aggressively rather than precisely
+    /// this iteration (see <see cref="AggressivenessPercent"/>), and above which a starting
+    /// iteration reading disqualifies an otherwise-below-Floor result from being declared
+    /// converged (one more outer iteration is fired to confirm instead). Independent of
+    /// Floor — no longer derived as a multiple of it.
     /// </summary>
-    public double ConvergenceN { get => _convergenceN; set => Set(ref _convergenceN, value); }
+    public double CeilingArcmin { get => _ceilingArcmin; set => Set(ref _ceilingArcmin, value); }
 
     private int _maxCorrectionsPerIteration = 5;
     /// <summary>Cap on inner-loop TPAA cycles per outer iteration.</summary>
     public int MaxCorrectionsPerIteration { get => _maxCorrectionsPerIteration; set => Set(ref _maxCorrectionsPerIteration, value); }
 
-    private int _approachAggressivenessPercent = 50;
+    private int _aggressivenessPercent = 50;
     /// <summary>
-    /// Correction target (1–100%) used while an iteration starts outside the convergence
-    /// gate: what fraction of the current error to close per correction, e.g. 50% leaves
-    /// roughly half the error remaining. Once an iteration starts within the gate, this is
-    /// ignored — corrections always target 100% (all the way to zero) instead.
+    /// Correction target (1–100%) used for an axis whose iteration-start error is above
+    /// Ceiling: what fraction of the current error to close per correction, e.g. 50% leaves
+    /// roughly half the error remaining before the iteration is torn down and re-measured
+    /// fresh. An axis whose iteration-start error is at or below Ceiling always targets 100%
+    /// (all the way to zero) regardless of this setting.
     /// </summary>
-    public int ApproachAggressivenessPercent { get => _approachAggressivenessPercent; set => Set(ref _approachAggressivenessPercent, Math.Clamp(value, 1, 100)); }
+    public int AggressivenessPercent { get => _aggressivenessPercent; set => Set(ref _aggressivenessPercent, Math.Clamp(value, 1, 100)); }
+
+    private int _damperPercent = 70;
+    /// <summary>
+    /// Multiplier (1–100%) applied to every computed step count, on top of whatever
+    /// correction target Aggressiveness selected, to guard against overshoot from
+    /// coefficient/plate-solve noise.
+    /// </summary>
+    public int DamperPercent { get => _damperPercent; set => Set(ref _damperPercent, Math.Clamp(value, 1, 100)); }
 
     // ── TPAA imaging ──────────────────────────────────────────────────────────
     private double _exposureSeconds = 3.0;
@@ -107,22 +117,6 @@ public class PluginSettings : INotifyPropertyChanged
     private string _tpaaFilterName = "Current";
     /// <summary>"Current" means keep the active filter; any other value switches to that filter before imaging.</summary>
     public string TpaaFilterName { get => _tpaaFilterName; set => Set(ref _tpaaFilterName, value); }
-
-    // ── TPAA Simulation ───────────────────────────────────────────────────────
-    private bool   _simulationMode;
-    public  bool   SimulationMode           { get => _simulationMode;            set => Set(ref _simulationMode,            value); }
-    private double _simInitialAzError  = 5.0;
-    public  double SimInitialAzError        { get => _simInitialAzError;         set => Set(ref _simInitialAzError,         value); }
-    private double _simInitialAltError = 2.0;
-    public  double SimInitialAltError       { get => _simInitialAltError;        set => Set(ref _simInitialAltError,        value); }
-    private double _simTrueStepsAz     = 230.0;
-    public  double SimTrueStepsPerArcminAz  { get => _simTrueStepsAz;           set => Set(ref _simTrueStepsAz,            value); }
-    private double _simTrueStepsAlt    = 180.0;
-    public  double SimTrueStepsPerArcminAlt { get => _simTrueStepsAlt;          set => Set(ref _simTrueStepsAlt,           value); }
-    private double _simNoise           = 0.08;
-    public  double SimNoiseArcmin           { get => _simNoise;                  set => Set(ref _simNoise,                  value); }
-    private int    _simDelay           = 500;
-    public  int    SimPlateSolveDelayMs     { get => _simDelay;                  set => Set(ref _simDelay,                  value); }
 
     // ── Step cap ──────────────────────────────────────────────────────────────
     private long _maxSteps = 100_000L;
