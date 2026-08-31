@@ -1,4 +1,4 @@
-using System.ComponentModel;
+﻿using System.ComponentModel;
 using System.IO;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
@@ -19,6 +19,15 @@ public class PluginSettings : INotifyPropertyChanged
     // (after every learned correction), and unsynchronized File.WriteAllText calls can
     // interleave and corrupt the file.
     private static readonly object _fileLock = new();
+
+    // Set<T> calls Save() on every property assignment — including the assignments
+    // System.Text.Json makes while Load() is deserializing below. The calibration
+    // buffers are declared (and so assigned) last, so those nested Saves wrote the
+    // half-built object — correct scalars, still-empty buffers — straight over the
+    // good file. That silently wiped the learned coefficients at every NINA start
+    // (diagnosed 2026-08-31 from IMAGINGPC's settings.json). Suppressed for the
+    // duration of the deserialize instead.
+    [ThreadStatic] private static bool _suppressSave;
 
     private static readonly Lazy<PluginSettings> _instance = new(Load);
 
@@ -134,28 +143,74 @@ public class PluginSettings : INotifyPropertyChanged
     {
         lock (_fileLock)
         {
+            var tmpPath = SettingsPath + ".tmp";
+
+            // A leftover .tmp newer than the committed file means a previous Save()'s
+            // write succeeded but its atomic rename over SettingsPath failed silently
+            // (see Save() below — this used to be a bare `catch {}`, so it never
+            // showed up anywhere and the committed file just fell further and further
+            // behind the true learned state). Recover from it instead of loading stale
+            // — or, in the worst case seen 2026-07-10, completely blank — data.
+            if (File.Exists(tmpPath) &&
+                (!File.Exists(SettingsPath) || IsNewer(tmpPath, SettingsPath)))
+            {
+                try
+                {
+                    var recovered = DeserializeQuiet(File.ReadAllText(tmpPath));
+                    if (recovered is not null)
+                    {
+                        LogPersistence($"Load() recovered from {tmpPath} " +
+                            "(a previous Save()'s atomic rename had failed silently, leaving newer state stuck in .tmp)");
+                        // Try to commit the recovered state properly so future loads
+                        // don't need this recovery path again. If the rename still
+                        // fails, we've at least returned the correct state for this run.
+                        try { File.Move(tmpPath, SettingsPath, overwrite: true); } catch { }
+                        return recovered;
+                    }
+                }
+                catch { /* .tmp is corrupt — fall through and try the committed file instead */ }
+            }
+
             string? json = null;
             try
             {
                 if (File.Exists(SettingsPath))
                 {
                     json = File.ReadAllText(SettingsPath);
-                    return JsonSerializer.Deserialize<PluginSettings>(json) ?? new PluginSettings();
+                    return DeserializeQuiet(json) ?? new PluginSettings();
                 }
             }
             catch (Exception ex)
             {
-                LogLoadFailure(ex, json);
+                LogPersistence(
+                    $"Load() failed, falling back to defaults (all settings incl. learned coefficients reset): " +
+                    $"{ex.GetType().Name}: {ex.Message}\n" +
+                    $"Raw content: {(json is null ? "(file unreadable)" : json.Length > 500 ? json[..500] + "…" : json)}");
             }
             return new PluginSettings();
         }
     }
 
-    // Load() falling back to defaults silently wipes every setting, including the
-    // learned coefficient buffers, with no on-screen indication — this is the only
-    // record that it happened, so it's written directly to disk rather than routed
-    // through the VM's session log (which doesn't exist yet this early in startup).
-    private static void LogLoadFailure(Exception ex, string? rawJson)
+    /// <summary>
+    /// Deserialize without letting <see cref="Set{T}"/>'s per-property <see cref="Save"/>
+    /// fire for the half-built object — see <c>_suppressSave</c>.
+    /// </summary>
+    private static PluginSettings? DeserializeQuiet(string json)
+    {
+        _suppressSave = true;
+        try     { return JsonSerializer.Deserialize<PluginSettings>(json); }
+        finally { _suppressSave = false; }
+    }
+
+    private static bool IsNewer(string a, string b) => File.GetLastWriteTimeUtc(a) > File.GetLastWriteTimeUtc(b);
+
+    // Both Load() falling back to defaults and Save() failing to commit are otherwise
+    // invisible — no exception reaches the caller and the on-screen coefficient banner
+    // still reads from the (correct) in-memory Settings object regardless. This is the
+    // only record either happened, so it's written directly to disk rather than routed
+    // through the VM's session log (which doesn't exist yet this early in startup, and
+    // which Save() failures — called from deep inside AlignmentLoop — have no access to).
+    private static void LogPersistence(string message)
     {
         try
         {
@@ -164,20 +219,34 @@ public class PluginSettings : INotifyPropertyChanged
                 "NINA", "AutoPolarAlign", "logs");
             Directory.CreateDirectory(logDir);
             var logPath = Path.Combine(logDir, "settings_load_errors.log");
-            var preview = rawJson is null ? "(file unreadable)"
-                : rawJson.Length > 500 ? rawJson[..500] + "…" : rawJson;
-            File.AppendAllText(logPath,
-                $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] Load() failed, falling back to defaults " +
-                $"(all settings incl. learned coefficients reset): {ex.GetType().Name}: {ex.Message}\n" +
-                $"Raw content: {preview}\n\n");
+            File.AppendAllText(logPath, $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] {message}\n\n");
         }
         catch { }
     }
 
-    public void Save()
+    public void Save() => Save(allowClearCalibration: false);
+
+    /// <param name="allowClearCalibration">
+    /// True only for an explicit "Reset Learning" (<see cref="Alignment.AlignmentLoop.ResetAll"/>).
+    /// Any other caller trying to replace on-disk calibration samples with empty buffers is
+    /// refused and logged — that only ever happens through a bug, and it cost three sessions'
+    /// worth of learned coefficients before the mid-deserialize Save was found (2026-08-31).
+    /// </param>
+    public void Save(bool allowClearCalibration)
     {
         lock (_fileLock)
         {
+            if (_suppressSave) return;
+
+            if (!allowClearCalibration && CalibrationIsEmpty() && DiskHasCalibration())
+            {
+                LogPersistence(
+                    "Save() refused: in-memory calibration buffers are empty but settings.json " +
+                    "still holds samples — refusing to clobber learned coefficients. Only an " +
+                    "explicit Reset Learning may clear them.");
+                return;
+            }
+
             try
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(SettingsPath)!);
@@ -188,8 +257,30 @@ public class PluginSettings : INotifyPropertyChanged
                 File.WriteAllText(tmpPath, JsonSerializer.Serialize(this, JsonOpts));
                 File.Move(tmpPath, SettingsPath, overwrite: true);
             }
-            catch { }
+            catch (Exception ex)
+            {
+                // Previously a bare `catch {}` — a failed rename here silently left the
+                // true state stuck in .tmp with zero indication anywhere. Now logged,
+                // and Load()'s .tmp-recovery path above picks the state back up on the
+                // next Load() instead of it quietly regressing to stale/blank data.
+                LogPersistence($"Save() failed to commit settings.json: {ex.GetType().Name}: {ex.Message}");
+            }
         }
+    }
+
+    private bool CalibrationIsEmpty() =>
+        CoeffSamplesAz.Count == 0 && CoeffSamplesAlt.Count == 0 && BacklashSamplesAlt.Count == 0;
+
+    /// <summary>True if the committed settings.json holds calibration samples worth protecting.</summary>
+    private static bool DiskHasCalibration()
+    {
+        try
+        {
+            if (!File.Exists(SettingsPath)) return false;
+            var onDisk = DeserializeQuiet(File.ReadAllText(SettingsPath));
+            return onDisk is not null && !onDisk.CalibrationIsEmpty();
+        }
+        catch { return false; }   // unreadable or corrupt — nothing there to protect
     }
 
     // ── INotifyPropertyChanged ────────────────────────────────────────────────

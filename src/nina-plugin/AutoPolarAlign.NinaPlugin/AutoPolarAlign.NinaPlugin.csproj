@@ -10,6 +10,10 @@
     <NINARoot>C:\Program Files\N.I.N.A. - Nighttime Imaging 'N' Astronomy</NINARoot>
     <NINAPluginOut>$(LocalAppData)\NINA\Plugins\3.0.0\AutoPolarAlign</NINAPluginOut>
     <NINARemotePluginOut>\\IMAGINGPC\Astro\N.I.N.A\AutoPolarAlign</NINARemotePluginOut>
+    <!-- IMAGINGPC's actual %LocalAppData%\NINA\Plugins\3.0.0\AutoPolarAlign — the folder NINA
+         really loads the plugin from on that machine. NINARemotePluginOut above is a separate
+         staging share, not this. -->
+    <NINARemoteAppDataPluginOut>\\IMAGINGPC\Users\observer\AppData\Local\NINA\Plugins\3.0.0\AutoPolarAlign</NINARemoteAppDataPluginOut>
     <!-- MSB3277: net8.0 BCL provides STJ v8; NINA ships STJ v9 transitively.
          The conflict is structural and harmless — NINA's v9 wins at runtime. -->
     <NoWarn>$(NoWarn);MSB3277</NoWarn>
@@ -72,12 +76,25 @@
   </Target>
 
   <!-- Copy plugin DLL to IMAGINGPC imaging PC over the network (pass -p:SkipRemoteDeploy=true to suppress;
-       skipped automatically if the share is unreachable) -->
+       skipped automatically if the share is unreachable). This is a staging share, not the
+       folder NINA actually loads the plugin from — see DeployPluginRemoteAppData below for that. -->
   <Target Name="DeployPluginRemote" AfterTargets="Build" Condition="'$(SkipRemoteDeploy)' != 'true' AND Exists('\\IMAGINGPC\Astro\N.I.N.A')">
     <MakeDir Directories="$(NINARemotePluginOut)" />
     <Copy SourceFiles="$(OutputPath)$(AssemblyName).dll"
           DestinationFolder="$(NINARemotePluginOut)"
           OverwriteReadOnlyFiles="true" />
     <Message Text="Plugin deployed to $(NINARemotePluginOut)" Importance="high" />
+  </Target>
+
+  <!-- Copy plugin DLL to IMAGINGPC's real NINA plugin folder — the one it actually loads from
+       (pass -p:SkipRemoteDeploy=true to suppress; skipped automatically if the share is
+       unreachable). Confirmed path: C:\Users\observer\AppData\Local\NINA\Plugins\3.0.0\AutoPolarAlign\
+       on IMAGINGPC itself, reached here over the network. -->
+  <Target Name="DeployPluginRemoteAppData" AfterTargets="Build" Condition="'$(SkipRemoteDeploy)' != 'true' AND Exists('\\IMAGINGPC\Users\observer\AppData\Local')">
+    <MakeDir Directories="$(NINARemoteAppDataPluginOut)" />
+    <Copy SourceFiles="$(OutputPath)$(AssemblyName).dll"
+          DestinationFolder="$(NINARemoteAppDataPluginOut)"
+          OverwriteReadOnlyFiles="true" />
+    <Message Text="Plugin deployed to $(NINARemoteAppDataPluginOut)" Importance="high" />
   </Target>
 </Project>

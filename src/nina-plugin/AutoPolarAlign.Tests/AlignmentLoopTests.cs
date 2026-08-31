@@ -1,4 +1,4 @@
-using AutoPolarAlign.NinaPlugin.Alignment;
+﻿using AutoPolarAlign.NinaPlugin.Alignment;
 using AutoPolarAlign.NinaPlugin.Settings;
 using AutoPolarAlign.NinaPlugin.Tppa;
 using AutoPolarAlign.Tests.Fakes;
@@ -6,6 +6,9 @@ using Xunit;
 
 namespace AutoPolarAlign.Tests;
 
+// Both test classes drive the real %LocalAppData% settings.json (PluginSettings has a
+// hard-coded path), so they must not run in parallel with each other.
+[Collection("SettingsFile")]
 public class AlignmentLoopTests
 {
     // ── Shared settings ───────────────────────────────────────────────────────

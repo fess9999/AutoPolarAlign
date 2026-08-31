@@ -1,4 +1,4 @@
-using AutoPolarAlign.NinaPlugin.Hardware;
+﻿using AutoPolarAlign.NinaPlugin.Hardware;
 using AutoPolarAlign.NinaPlugin.Settings;
 using AutoPolarAlign.NinaPlugin.Tppa;
 
@@ -89,7 +89,9 @@ public sealed class AlignmentLoop
         _settings.CoeffSamplesAz.Clear();
         _settings.CoeffSamplesAlt.Clear();
         _settings.BacklashSamplesAlt.Clear();
-        _settings.Save();
+        // The only caller allowed to write empty calibration buffers over a populated
+        // settings.json — every other Save() is refused by the anti-clobber guard.
+        _settings.Save(allowClearCalibration: true);
     }
 
     // ── Main loop ─────────────────────────────────────────────────────────────
