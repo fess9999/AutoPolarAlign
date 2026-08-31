@@ -348,9 +348,9 @@ public sealed class AutoPolarAlignVM : DockableVM
             // independent of preset) — logged up front so a run can be diagnosed without cross-
             // referencing settings.json separately.
             var azCoeff = Settings.CoeffSamplesAz.Count == 0
-                ? "learning…" : $"{Settings.CoeffSamplesAz.Average():F1} st/' (n={Settings.CoeffSamplesAz.Count})";
+                ? "learning…" : $"{AlignmentLoop.Median(Settings.CoeffSamplesAz):F1} st/' (n={Settings.CoeffSamplesAz.Count})";
             var altCoeff = Settings.CoeffSamplesAlt.Count == 0
-                ? "learning…" : $"{Settings.CoeffSamplesAlt.Average():F1} st/' (n={Settings.CoeffSamplesAlt.Count})";
+                ? "learning…" : $"{AlignmentLoop.Median(Settings.CoeffSamplesAlt):F1} st/' (n={Settings.CoeffSamplesAlt.Count})";
             var altBacklash = Settings.BacklashStepSamplesAlt.Count == 0
                 ? "learning…" : $"{Settings.BacklashStepSamplesAlt.Average():F0}st (n={Settings.BacklashStepSamplesAlt.Count})";
             _sessionLog.WriteLine($"Coeff AZ: {azCoeff}");
@@ -535,8 +535,8 @@ public sealed class AutoPolarAlignVM : DockableVM
         IsRunning        = true;
         CurrentIteration = 0;
         ChartPoints.Clear();
-        CoeffAzText  = Settings.CoeffSamplesAz.Count  == 0 ? "learning…" : $"{Settings.CoeffSamplesAz.Average():F1} st/' (n={Settings.CoeffSamplesAz.Count})";
-        CoeffAltText = Settings.CoeffSamplesAlt.Count == 0 ? "learning…" : $"{Settings.CoeffSamplesAlt.Average():F1} st/' (n={Settings.CoeffSamplesAlt.Count})";
+        CoeffAzText  = Settings.CoeffSamplesAz.Count  == 0 ? "learning…" : $"{AlignmentLoop.Median(Settings.CoeffSamplesAz):F1} st/' (n={Settings.CoeffSamplesAz.Count})";
+        CoeffAltText = Settings.CoeffSamplesAlt.Count == 0 ? "learning…" : $"{AlignmentLoop.Median(Settings.CoeffSamplesAlt):F1} st/' (n={Settings.CoeffSamplesAlt.Count})";
 
         OpenSessionLog();
         try

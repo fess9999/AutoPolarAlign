@@ -698,6 +698,84 @@ public class AlignmentLoopTests
     }
 
     // ══════════════════════════════════════════════════════════════════════════
+    // 10b. COEFFICIENT OUTLIER HANDLING (median + clamp, 2026-08-31)
+    // ══════════════════════════════════════════════════════════════════════════
+
+    [Fact]
+    public async Task Coeff_ActiveValueIsMedian_NotMean()
+    {
+        // Buffer [1000, 1000, 1000, 9000]: median 1000, mean 3000. Both axes start
+        // within Ceiling → precise branch at 100% × Damper(100), so the commanded steps
+        // read the active coefficient straight back out:
+        //   median → 0.6' × 1000 = 600 steps      mean → 0.6' × 3000 = 1800 steps
+        var settings = S(ceilingArcmin: 0.999, damperPercent: 100);
+        settings.CoeffSamplesAz.AddRange(new[] { 1000.0, 1000.0, 1000.0, 9000.0 });
+        settings.CoeffSamplesAlt.Add(1000);
+
+        var (loop, serial) = Build(settings, new[]
+        {
+            R(0.6, 0.6),   // [0] iter-1 initial: both precise
+            R(0.1, 0.1),   // [1] correction lands below floor → converges
+        });
+
+        var result = await RunLoop(loop);
+
+        Assert.Equal(LoopStopReason.Converged, result.Reason);
+        Assert.Equal(600, serial.AzPos);
+    }
+
+    [Fact]
+    public async Task Coeff_ImplausibleSample_IsRejectedAndBufferUnchanged()
+    {
+        // The real failure shape: a large commanded move followed by a barely-moved
+        // measurement (plate-solve noise on the "before" reading) yields a wildly
+        // inflated sample. 10000 steps ÷ 0.5' moved = 20000 st/', 20x the current 1000.
+        var settings = S(ceilingArcmin: 0.999, aggressivenessPercent: 50, damperPercent: 100);
+        settings.CoeffSamplesAz.Add(1000);
+        settings.CoeffSamplesAlt.Add(1000);
+
+        var (log, loop, _) = BuildLogged(settings, new[]
+        {
+            R(20.0, 0.1),   // [0] iter-1 initial: AZ aggressive (ALT below floor → no ALT move)
+            R(19.5, 0.1),   // [1] 10000 steps moved only 0.5' → c = 20000 → rejected
+            R(0.1,  0.1),   // [2] iter-2 initial → converges
+        });
+
+        await RunLoop(loop);
+
+        Assert.Contains(log, m => m.Contains("rejected as an outlier"));
+        Assert.Single(settings.CoeffSamplesAz);            // buffer never grew
+        Assert.Equal(1000, settings.CoeffSamplesAz[0]);
+    }
+
+    [Fact]
+    public async Task Coeff_ThreeConsecutiveRejections_ForcesAcceptance()
+    {
+        // Lock-out escape: if the mechanism genuinely changes, every new sample looks
+        // like an outlier. Three rejections in a row and the next one is taken.
+        var settings = S(ceilingArcmin: 0.999, aggressivenessPercent: 50, damperPercent: 100);
+        settings.CoeffSamplesAz.Add(1000);
+        settings.CoeffSamplesAlt.Add(1000);
+
+        var (log, loop, _) = BuildLogged(settings, new[]
+        {
+            R(20.0, 0.1),   // [0] iter-1 initial
+            R(19.5, 0.1),   // [1] c = 10000/0.5 = 20000 → reject #1
+            R(19.5, 0.1),   // [2] iter-2 initial
+            R(19.0, 0.1),   // [3] c =  9750/0.5 = 19500 → reject #2
+            R(19.0, 0.1),   // [4] iter-3 initial
+            R(18.5, 0.1),   // [5] c =  9500/0.5 = 19000 → third in a row → accepted
+            R(0.1,  0.1),   // [6] iter-4 initial → converges
+        });
+
+        await RunLoop(loop);
+
+        Assert.Contains(log, m => m.Contains("rejections in a row"));
+        Assert.Equal(2, settings.CoeffSamplesAz.Count);
+        Assert.Equal(19000, settings.CoeffSamplesAz[1], 0);
+    }
+
+    // ══════════════════════════════════════════════════════════════════════════
     // 11. COEFFICIENT PERSISTENCE
     // ══════════════════════════════════════════════════════════════════════════
 

@@ -57,6 +57,20 @@ public sealed class AlignmentLoop
     private readonly List<double> _backlashStepSamplesAlt = new();
     private const int MaxSamples = 20;
 
+    // Outlier clamp. A sample this far from the current estimate is almost certainly
+    // plate-solve noise on the "before" reading rather than a real change in the
+    // mechanism — see the three logged incidents (2026-07-10 8059 vs ~2150,
+    // 2026-08-26 6452 vs ~2416, 2026-08-28 1229 vs ~700).
+    private const double CoeffRejectLow  = 0.1;
+    private const double CoeffRejectHigh = 10.0;
+    // …but if the mechanism genuinely changes, every new sample looks like an outlier
+    // and the loop would never re-learn. After this many consecutive rejections on an
+    // axis, accept the next sample and let the buffer move.
+    private const int CoeffMaxConsecutiveRejects = 3;
+
+    private int _rejectStreakAz;
+    private int _rejectStreakAlt;
+
     // ── ALT backlash tracking ─────────────────────────────────────────────────
     // AZ has no backlash tracking — MOVE AZ L/R always approaches from contact.
     private string? _lastAltDir;   // direction used in the previous ALT move
@@ -74,8 +88,8 @@ public sealed class AlignmentLoop
         _coeffSamplesAz.AddRange(settings.CoeffSamplesAz);
         _coeffSamplesAlt.AddRange(settings.CoeffSamplesAlt);
         _backlashStepSamplesAlt.AddRange(settings.BacklashStepSamplesAlt);
-        _stepsPerArcminAz  = _coeffSamplesAz.Count  > 0 ? _coeffSamplesAz.Average()  : (double?)null;
-        _stepsPerArcminAlt = _coeffSamplesAlt.Count > 0 ? _coeffSamplesAlt.Average() : (double?)null;
+        _stepsPerArcminAz  = _coeffSamplesAz.Count  > 0 ? Median(_coeffSamplesAz)  : (double?)null;
+        _stepsPerArcminAlt = _coeffSamplesAlt.Count > 0 ? Median(_coeffSamplesAlt) : (double?)null;
     }
 
     public void ResetAll()
@@ -83,6 +97,8 @@ public sealed class AlignmentLoop
         _stepsPerArcminAz  = null;
         _stepsPerArcminAlt = null;
         _lastAltDir        = null;
+        _rejectStreakAz    = 0;
+        _rejectStreakAlt   = 0;
         _coeffSamplesAz.Clear();
         _coeffSamplesAlt.Clear();
         _backlashStepSamplesAlt.Clear();
@@ -339,7 +355,7 @@ public sealed class AlignmentLoop
         return Math.Clamp(raw, 1L, maxSteps);
     }
 
-    // ── Coefficient update (rolling average, 20-sample buffer) ───────────────
+    // ── Coefficient update (median over a 20-sample buffer, outlier-clamped) ──
 
     private void UpdateCoefficients(TppaResult before, TppaResult current,
                                     long azSteps, long altSteps)
@@ -364,13 +380,8 @@ public sealed class AlignmentLoop
                 StatusChanged?.Invoke(
                     $"Coeff AZ: moved {azMoved:F2}' < {_settings.FloorArcmin:F2}' floor — update skipped");
             else
-            {
-                double c = azSteps / Math.Abs(azMoved);
-                AddSample(_coeffSamplesAz, c);
-                _stepsPerArcminAz = _coeffSamplesAz.Average();
-                StatusChanged?.Invoke(
-                    $"Coeff AZ: sample {c:F0} → avg {_stepsPerArcminAz:F0} (n={_coeffSamplesAz.Count})");
-            }
+                TryAddCoeffSample("AZ", azSteps / Math.Abs(azMoved),
+                                  _coeffSamplesAz, ref _stepsPerArcminAz, ref _rejectStreakAz);
         }
 
         if (altSteps > 0)
@@ -379,13 +390,8 @@ public sealed class AlignmentLoop
                 StatusChanged?.Invoke(
                     $"Coeff ALT: moved {altMoved:F2}' < {_settings.FloorArcmin:F2}' floor — update skipped");
             else
-            {
-                double c = altSteps / Math.Abs(altMoved);
-                AddSample(_coeffSamplesAlt, c);
-                _stepsPerArcminAlt = _coeffSamplesAlt.Average();
-                StatusChanged?.Invoke(
-                    $"Coeff ALT: sample {c:F0} → avg {_stepsPerArcminAlt:F0} (n={_coeffSamplesAlt.Count})");
-            }
+                TryAddCoeffSample("ALT", altSteps / Math.Abs(altMoved),
+                                  _coeffSamplesAlt, ref _stepsPerArcminAlt, ref _rejectStreakAlt);
         }
 
         _settings.CoeffSamplesAz.Clear();
@@ -400,6 +406,56 @@ public sealed class AlignmentLoop
         samples.Add(value);
         if (samples.Count > MaxSamples)
             samples.RemoveAt(0);
+    }
+
+    /// <summary>
+    /// Adds a coefficient sample unless it is implausibly far from the current estimate,
+    /// and refreshes that estimate from the buffer median.
+    /// </summary>
+    private void TryAddCoeffSample(string axis, double c, List<double> samples,
+                                   ref double? active, ref int rejectStreak)
+    {
+        if (active is not null && active.Value > 0 && samples.Count > 0)
+        {
+            double ratio = c / active.Value;
+            if (ratio < CoeffRejectLow || ratio > CoeffRejectHigh)
+            {
+                rejectStreak++;
+                if (rejectStreak < CoeffMaxConsecutiveRejects)
+                {
+                    StatusChanged?.Invoke(
+                        $"Coeff {axis}: sample {c:F0} is {ratio:F1}x the current {active.Value:F0} — " +
+                        $"rejected as an outlier ({rejectStreak}/{CoeffMaxConsecutiveRejects} in a row)");
+                    return;
+                }
+                StatusChanged?.Invoke(
+                    $"Coeff {axis}: sample {c:F0} is {ratio:F1}x the current {active.Value:F0}, but that is " +
+                    $"{CoeffMaxConsecutiveRejects} rejections in a row — accepting it, the mechanism may have changed");
+            }
+        }
+
+        rejectStreak = 0;
+        AddSample(samples, c);
+        active = Median(samples);
+        StatusChanged?.Invoke($"Coeff {axis}: sample {c:F0} → median {active:F0} (n={samples.Count})");
+    }
+
+    /// <summary>
+    /// Active coefficient for a sample buffer: the MEDIAN, not the mean.
+    /// <para>
+    /// c = steps / |moved| divides by a plate-solve quantity carrying a roughly constant
+    /// *absolute* noise floor, so small moves yield proportionally noisier samples and the
+    /// distribution has a long right tail. Across all 15 logged real-sky sessions the mean
+    /// exceeded the median in every single one (pooled AZ 1871 vs 1468, ALT 880 vs 600;
+    /// worst session 2147 vs 1076) — i.e. the loop was systematically over-estimating
+    /// steps-per-arcmin and therefore under-correcting. The median ignores the tail.
+    /// </para>
+    /// </summary>
+    public static double Median(IReadOnlyList<double> samples)
+    {
+        var sorted = samples.OrderBy(v => v).ToArray();
+        int n = sorted.Length, mid = n / 2;
+        return n % 2 == 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2.0;
     }
 
     // ── ALT backlash detection ────────────────────────────────────────────────
