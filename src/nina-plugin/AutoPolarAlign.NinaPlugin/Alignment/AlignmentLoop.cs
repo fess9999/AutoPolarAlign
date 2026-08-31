@@ -54,7 +54,7 @@ public sealed class AlignmentLoop
     private double? _stepsPerArcminAlt;
     private readonly List<double> _coeffSamplesAz     = new();
     private readonly List<double> _coeffSamplesAlt    = new();
-    private readonly List<double> _backlashSamplesAlt = new();
+    private readonly List<double> _backlashStepSamplesAlt = new();
     private const int MaxSamples = 20;
 
     // ── ALT backlash tracking ─────────────────────────────────────────────────
@@ -73,7 +73,7 @@ public sealed class AlignmentLoop
         _settings = settings;
         _coeffSamplesAz.AddRange(settings.CoeffSamplesAz);
         _coeffSamplesAlt.AddRange(settings.CoeffSamplesAlt);
-        _backlashSamplesAlt.AddRange(settings.BacklashSamplesAlt);
+        _backlashStepSamplesAlt.AddRange(settings.BacklashStepSamplesAlt);
         _stepsPerArcminAz  = _coeffSamplesAz.Count  > 0 ? _coeffSamplesAz.Average()  : (double?)null;
         _stepsPerArcminAlt = _coeffSamplesAlt.Count > 0 ? _coeffSamplesAlt.Average() : (double?)null;
     }
@@ -85,10 +85,10 @@ public sealed class AlignmentLoop
         _lastAltDir        = null;
         _coeffSamplesAz.Clear();
         _coeffSamplesAlt.Clear();
-        _backlashSamplesAlt.Clear();
+        _backlashStepSamplesAlt.Clear();
         _settings.CoeffSamplesAz.Clear();
         _settings.CoeffSamplesAlt.Clear();
-        _settings.BacklashSamplesAlt.Clear();
+        _settings.BacklashStepSamplesAlt.Clear();
         // The only caller allowed to write empty calibration buffers over a populated
         // settings.json — every other Save() is refused by the anti-clobber guard.
         _settings.Save(allowClearCalibration: true);
@@ -425,36 +425,46 @@ public sealed class AlignmentLoop
             return;
         }
 
-        double expected  = altSteps / _stepsPerArcminAlt.Value;
         // When the correction crossed zero (overshoot), the real movement is before+after.
         // Simple subtraction underestimates it and produces a false positive deficit.
         bool   crossedZero = before.AltDirection != current.AltDirection;
         double actual      = crossedZero
             ? before.AltitudeError + current.AltitudeError
             : Math.Abs(before.AltitudeError - current.AltitudeError);
-        double deficit   = expected - actual;
+
+        // Measure the deficit in STEPS, the unit backlash physically is (screw dead travel)
+        // and the unit SET BACKLASH Z wants. The commanded steps are known exactly; the
+        // measured arcmin is converted to the steps it accounts for using the coefficient
+        // current at sample time. Storing arcmin instead — as this did until 2026-08-31 —
+        // applied the coefficient twice with two different values (coeff-at-sample-time to
+        // derive the expected arcmin, coeff-at-send-time to convert the average back), so
+        // the same mechanical slop was sent as a different step count every time the ALT
+        // coefficient moved. On this mount that buffer spans 563–2004 st/', a 3.5x swing.
+        double actualSteps  = actual * _stepsPerArcminAlt.Value;
+        double deficitSteps = altSteps - actualSteps;
+        double expected     = altSteps / _stepsPerArcminAlt.Value;   // arcmin, for the log line only
 
         StatusChanged?.Invoke(
             $"ALT backlash check ({prevAltDir}→{newAltDir}): " +
-            $"expected {Dms.Format(expected)}  actual {Dms.Format(actual)}  deficit {Dms.Format(deficit)}");
+            $"expected {Dms.Format(expected)}  actual {Dms.Format(actual)}  " +
+            $"deficit {deficitSteps:F0}st ({Dms.Format(expected - actual)})");
 
-        if (deficit <= 0)
+        if (deficitSteps <= 0)
         {
             StatusChanged?.Invoke($"ALT backlash: actual {Dms.Format(actual)} ≥ expected {Dms.Format(expected)} — overshoot, no sample.");
             return;
         }
 
-        AddSample(_backlashSamplesAlt, deficit);
-        _settings.BacklashSamplesAlt.Clear();
-        _settings.BacklashSamplesAlt.AddRange(_backlashSamplesAlt);
+        AddSample(_backlashStepSamplesAlt, deficitSteps);
+        _settings.BacklashStepSamplesAlt.Clear();
+        _settings.BacklashStepSamplesAlt.AddRange(_backlashStepSamplesAlt);
         _settings.Save();
 
-        double avgDeficit    = _backlashSamplesAlt.Average();
-        long   backlashSteps = (long)(avgDeficit * _stepsPerArcminAlt.Value);
+        long backlashSteps = (long)_backlashStepSamplesAlt.Average();
 
         StatusChanged?.Invoke(
-            $"ALT backlash sample {_backlashSamplesAlt.Count}: " +
-            $"deficit {Dms.Format(deficit)} → buf avg {Dms.Format(avgDeficit)} → {backlashSteps}st");
+            $"ALT backlash sample {_backlashStepSamplesAlt.Count}: " +
+            $"deficit {deficitSteps:F0}st → buf avg {backlashSteps}st");
 
         try
         {

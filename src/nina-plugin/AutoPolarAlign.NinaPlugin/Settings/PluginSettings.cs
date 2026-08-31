@@ -136,7 +136,10 @@ public class PluginSettings : INotifyPropertyChanged
     // Modified in bulk by AlignmentLoop — no INotifyPropertyChanged wrapper.
     public List<double> CoeffSamplesAz     { get; set; } = new();
     public List<double> CoeffSamplesAlt    { get; set; } = new();
-    public List<double> BacklashSamplesAlt { get; set; } = new();
+    // ALT backlash is mechanical dead travel — a step quantity, not an angular one.
+    // Stored in steps (renamed from the old arcmin-valued BacklashSamplesAlt, whose key
+    // old settings.json files may still carry; STJ ignores it and the buffer relearns).
+    public List<double> BacklashStepSamplesAlt { get; set; } = new();
 
     // ── Persistence ───────────────────────────────────────────────────────────
     public static PluginSettings Load()
@@ -269,7 +272,7 @@ public class PluginSettings : INotifyPropertyChanged
     }
 
     private bool CalibrationIsEmpty() =>
-        CoeffSamplesAz.Count == 0 && CoeffSamplesAlt.Count == 0 && BacklashSamplesAlt.Count == 0;
+        CoeffSamplesAz.Count == 0 && CoeffSamplesAlt.Count == 0 && BacklashStepSamplesAlt.Count == 0;
 
     /// <summary>True if the committed settings.json holds calibration samples worth protecting.</summary>
     private static bool DiskHasCalibration()

@@ -1,4 +1,4 @@
-using System.Collections.ObjectModel;
+﻿using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.ComponentModel.Composition;
 using System.IO;
@@ -351,8 +351,8 @@ public sealed class AutoPolarAlignVM : DockableVM
                 ? "learning…" : $"{Settings.CoeffSamplesAz.Average():F1} st/' (n={Settings.CoeffSamplesAz.Count})";
             var altCoeff = Settings.CoeffSamplesAlt.Count == 0
                 ? "learning…" : $"{Settings.CoeffSamplesAlt.Average():F1} st/' (n={Settings.CoeffSamplesAlt.Count})";
-            var altBacklash = Settings.BacklashSamplesAlt.Count == 0
-                ? "learning…" : $"{Dms.Format(Settings.BacklashSamplesAlt.Average())} (n={Settings.BacklashSamplesAlt.Count})";
+            var altBacklash = Settings.BacklashStepSamplesAlt.Count == 0
+                ? "learning…" : $"{Settings.BacklashStepSamplesAlt.Average():F0}st (n={Settings.BacklashStepSamplesAlt.Count})";
             _sessionLog.WriteLine($"Coeff AZ: {azCoeff}");
             _sessionLog.WriteLine($"Coeff ALT: {altCoeff}");
             _sessionLog.WriteLine($"ALT backlash: {altBacklash}");

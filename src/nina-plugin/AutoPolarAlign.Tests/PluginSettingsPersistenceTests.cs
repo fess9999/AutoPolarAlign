@@ -48,7 +48,7 @@ public class PluginSettingsPersistenceTests
       "MaxSteps": 100000,
       "CoeffSamplesAz": [690.73, 674.70, 743.09, 847.16, 1229.04, 538.13, 457.58],
       "CoeffSamplesAlt": [634.49, 2003.65, 563.38, 1756.95, 1251.40],
-      "BacklashSamplesAlt": [0.8855260369638067]
+      "BacklashStepSamplesAlt": [945.0]
     }
     """;
 
@@ -80,13 +80,13 @@ public class PluginSettingsPersistenceTests
 
             Assert.Equal(7, loaded.CoeffSamplesAz.Count);
             Assert.Equal(5, loaded.CoeffSamplesAlt.Count);
-            Assert.Single(loaded.BacklashSamplesAlt);
+            Assert.Single(loaded.BacklashStepSamplesAlt);
 
             // The bug: the file was rewritten with empty arrays during deserialization.
             var onDisk = ReadFromDisk();
             Assert.Equal(7, onDisk.CoeffSamplesAz.Count);
             Assert.Equal(5, onDisk.CoeffSamplesAlt.Count);
-            Assert.Single(onDisk.BacklashSamplesAlt);
+            Assert.Single(onDisk.BacklashStepSamplesAlt);
             Assert.Equal("COM15", onDisk.ComPort);   // scalars still round-trip
         });
     }
@@ -102,7 +102,7 @@ public class PluginSettingsPersistenceTests
             var onDisk = ReadFromDisk();
             Assert.Equal(7, onDisk.CoeffSamplesAz.Count);
             Assert.Equal(5, onDisk.CoeffSamplesAlt.Count);
-            Assert.Single(onDisk.BacklashSamplesAlt);
+            Assert.Single(onDisk.BacklashStepSamplesAlt);
         });
     }
 
@@ -117,7 +117,7 @@ public class PluginSettingsPersistenceTests
             var onDisk = ReadFromDisk();
             Assert.Empty(onDisk.CoeffSamplesAz);
             Assert.Empty(onDisk.CoeffSamplesAlt);
-            Assert.Empty(onDisk.BacklashSamplesAlt);
+            Assert.Empty(onDisk.BacklashStepSamplesAlt);
         });
     }
 

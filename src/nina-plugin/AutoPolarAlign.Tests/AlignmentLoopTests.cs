@@ -667,7 +667,8 @@ public class AlignmentLoopTests
         // Iter-3: altDir=UP → prevAltDir=DOWN≠UP → reversal. Steps=3750, expected=0.818',
         //   actual=0.6' → deficit=+0.218' → SAMPLE 2 → SET BACKLASH Z. _lastAltDir=UP. Breaks.
         // Iter-4: initial already within threshold and gate → converges.
-        var (loop, serial) = Build(S(), new[]
+        var settings = S();
+        var (loop, serial) = Build(settings, new[]
         {
             R(4.0, 4.0),                       // [0] iter-1 initial [L,UP]: outside gate
             R(2.0, 2.0),                       // [1] iter-1 probe result: azMoved=2.0'✓, altMoved=2.0'✓ → coeff_az=coeff_alt=2500; not converged; breaks
@@ -680,11 +681,20 @@ public class AlignmentLoopTests
 
         await RunLoop(loop);
 
-        var backlashCmd = serial.SentCommands
-            .FirstOrDefault(cmd => cmd.StartsWith("SET BACKLASH Z ", StringComparison.Ordinal));
-        Assert.NotNull(backlashCmd);
-        long backlashSteps = long.Parse(backlashCmd!["SET BACKLASH Z ".Length..]);
-        Assert.InRange(backlashSteps, 1L, 50_000L);
+        var backlashCmds = serial.SentCommands
+            .Where(cmd => cmd.StartsWith("SET BACKLASH Z ", StringComparison.Ordinal))
+            .Select(cmd => long.Parse(cmd["SET BACKLASH Z ".Length..]))
+            .ToList();
+        Assert.Equal(2, backlashCmds.Count);          // one per sample
+        Assert.All(backlashCmds, st => Assert.InRange(st, 1L, 50_000L));
+
+        // Samples are stored in steps, not arcmin: each command carries a plain average of
+        // the buffer with no coefficient applied at send time, so the last one must equal
+        // the final buffer average exactly. Arcmin-scale deficits here would be fractions
+        // of an arcmin — the step values are three orders larger.
+        Assert.Equal(2, settings.BacklashStepSamplesAlt.Count);
+        Assert.All(settings.BacklashStepSamplesAlt, v => Assert.True(v > 10, $"sample {v} looks like arcmin, not steps"));
+        Assert.Equal((long)settings.BacklashStepSamplesAlt.Average(), backlashCmds[^1]);
     }
 
     // ══════════════════════════════════════════════════════════════════════════
