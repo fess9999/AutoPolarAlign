@@ -8,8 +8,9 @@ Project memory lives in `.claude/memory/`. Load it at the start of every session
 2. Read any memory files relevant to the current task.
 
 Key memory files:
-- `.claude/memory/project_autopolaralign.md` — hardware, firmware, serial protocol, plugin architecture, live run history
-- `.claude/memory/test_cases_alignment_loop.md` — unit test catalogue (27 tests, all passing)
+- `.claude/memory/project_autopolaralign.md` — hardware, firmware, serial protocol, plugin architecture, persistence, live run history
+- `.claude/memory/algorithm_alignment_loop.md` — the alignment algorithm branch by branch + coverage gaps
+- `.claude/memory/test_cases_alignment_loop.md` — unit test catalogue (43 tests, all passing)
 
 ---
 
@@ -54,9 +55,15 @@ AutoPolarAlign\
         │   │                              ws://localhost:1888/v2/tppa
         │   │
         │   ├── Settings\
-        │   │   └── PluginSettings.cs      All tunable params: threshold, noiseFloor,
-        │   │                              convergenceN, probeSteps, correctionFactor, etc.
-        │   │                              JSON-persisted to %LocalAppData%\NINA\AutoPolarAlign\
+        │   │   ├── PluginSettings.cs     All tunable params: floor, ceiling, aggressiveness,
+        │   │   │                         damper, probeSteps, TPPA imaging, etc.
+        │   │   │                         → %LocalAppData%\NINA\AutoPolarAlign\settings.json
+        │   │   ├── CalibrationStore.cs   Learned state only (AZ/ALT coefficient buffers, ALT
+        │   │   │                         backlash) → calibration.json in the same folder,
+        │   │   │                         written independently of settings.json
+        │   │   ├── JsonFile.cs           Shared atomic write / .tmp recovery / persistence log
+        │   │   ├── AlignPreset.cs        Named parameter set (East, West, …)
+        │   │   └── PresetManager.cs      Preset file I/O → Presets\<name>.json
         │   │
         │   ├── Dockable\
         │   │   ├── AutoPolarAlignVM.cs    Main ViewModel — runs AlignmentLoop, exposes UI state
@@ -72,7 +79,10 @@ AutoPolarAlign\
         │
         └── AutoPolarAlign.Tests\          xUnit test project (.NET 8)
             ├── AutoPolarAlign.Tests.csproj
-            ├── AlignmentLoopTests.cs      29 tests covering AlignmentLoop (all passing)
+            ├── AlignmentLoopTests.cs      34 tests covering AlignmentLoop (all passing)
+            ├── PluginSettingsPersistenceTests.cs
+            │                              9 tests: settings/calibration file split, migration,
+            │                              anti-clobber guard, .tmp recovery
             └── Fakes\
                 ├── FakeApaSerial.cs       In-memory IApaSerial; tracks move counts,
                 │                          HomeAzCalls, SentCommands
@@ -89,8 +99,18 @@ dotnet build -c Release src\nina-plugin\AutoPolarAlign.NinaPlugin\AutoPolarAlign
 
 # Run all tests
 dotnet test -c Release src\nina-plugin\AutoPolarAlign.Tests\AutoPolarAlign.Tests.csproj
+
+# Compile/test without deploying anywhere (required while NINA is running on IMAGINGPC —
+# -p:SkipDeploy=true only suppresses the LOCAL copy, the two remote ones need this flag)
+dotnet build -c Release src\nina-plugin\AutoPolarAlign.NinaPlugin\AutoPolarAlign.NinaPlugin.csproj -p:SkipRemoteDeploy=true
 ```
 
-Plugin deploy target: `%LocalAppData%\NINA\Plugins\3.0.0\AutoPolarAlign\`
+Plugin deploy target: `%LocalAppData%\NINA\Plugins\3.0.0\AutoPolarAlign\`, plus two IMAGINGPC
+shares (staging + its real NINA plugin folder).
+
+Plugin data (both machines): `%LocalAppData%\NINA\AutoPolarAlign\` — `settings.json`,
+`calibration.json` (learned coefficients + ALT backlash, written separately), `Presets\`, `logs\`.
+Note the test suite drives those real paths, so running it overwrites the dev machine's own
+`settings.json` / `calibration.json` with test values.
 
 Firmware: flash `src\firmware\AutoPolarAlign\AutoPolarAlign.ino` via Arduino IDE to the Arduino Nano on the CNC Shield.
