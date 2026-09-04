@@ -85,9 +85,9 @@ public sealed class AlignmentLoop
         _arduino  = arduino;
         _tppa     = tppa;
         _settings = settings;
-        _coeffSamplesAz.AddRange(settings.CoeffSamplesAz);
-        _coeffSamplesAlt.AddRange(settings.CoeffSamplesAlt);
-        _backlashStepSamplesAlt.AddRange(settings.BacklashStepSamplesAlt);
+        _coeffSamplesAz.AddRange(settings.Calibration.CoeffSamplesAz);
+        _coeffSamplesAlt.AddRange(settings.Calibration.CoeffSamplesAlt);
+        _backlashStepSamplesAlt.AddRange(settings.Calibration.BacklashStepSamplesAlt);
         _stepsPerArcminAz  = _coeffSamplesAz.Count  > 0 ? Median(_coeffSamplesAz)  : (double?)null;
         _stepsPerArcminAlt = _coeffSamplesAlt.Count > 0 ? Median(_coeffSamplesAlt) : (double?)null;
     }
@@ -102,12 +102,10 @@ public sealed class AlignmentLoop
         _coeffSamplesAz.Clear();
         _coeffSamplesAlt.Clear();
         _backlashStepSamplesAlt.Clear();
-        _settings.CoeffSamplesAz.Clear();
-        _settings.CoeffSamplesAlt.Clear();
-        _settings.BacklashStepSamplesAlt.Clear();
+        _settings.Calibration.Clear();
         // The only caller allowed to write empty calibration buffers over a populated
-        // settings.json — every other Save() is refused by the anti-clobber guard.
-        _settings.Save(allowClearCalibration: true);
+        // calibration.json — every other Save() is refused by the anti-clobber guard.
+        _settings.Calibration.Save(allowClear: true);
     }
 
     // ── Main loop ─────────────────────────────────────────────────────────────
@@ -394,11 +392,11 @@ public sealed class AlignmentLoop
                                   _coeffSamplesAlt, ref _stepsPerArcminAlt, ref _rejectStreakAlt);
         }
 
-        _settings.CoeffSamplesAz.Clear();
-        _settings.CoeffSamplesAz.AddRange(_coeffSamplesAz);
-        _settings.CoeffSamplesAlt.Clear();
-        _settings.CoeffSamplesAlt.AddRange(_coeffSamplesAlt);
-        _settings.Save();
+        _settings.Calibration.CoeffSamplesAz.Clear();
+        _settings.Calibration.CoeffSamplesAz.AddRange(_coeffSamplesAz);
+        _settings.Calibration.CoeffSamplesAlt.Clear();
+        _settings.Calibration.CoeffSamplesAlt.AddRange(_coeffSamplesAlt);
+        _settings.Calibration.Save();
     }
 
     private static void AddSample(List<double> samples, double value)
@@ -512,9 +510,9 @@ public sealed class AlignmentLoop
         }
 
         AddSample(_backlashStepSamplesAlt, deficitSteps);
-        _settings.BacklashStepSamplesAlt.Clear();
-        _settings.BacklashStepSamplesAlt.AddRange(_backlashStepSamplesAlt);
-        _settings.Save();
+        _settings.Calibration.BacklashStepSamplesAlt.Clear();
+        _settings.Calibration.BacklashStepSamplesAlt.AddRange(_backlashStepSamplesAlt);
+        _settings.Calibration.Save();
 
         long backlashSteps = (long)_backlashStepSamplesAlt.Average();
 

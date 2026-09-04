@@ -692,9 +692,9 @@ public class AlignmentLoopTests
         // the buffer with no coefficient applied at send time, so the last one must equal
         // the final buffer average exactly. Arcmin-scale deficits here would be fractions
         // of an arcmin — the step values are three orders larger.
-        Assert.Equal(2, settings.BacklashStepSamplesAlt.Count);
-        Assert.All(settings.BacklashStepSamplesAlt, v => Assert.True(v > 10, $"sample {v} looks like arcmin, not steps"));
-        Assert.Equal((long)settings.BacklashStepSamplesAlt.Average(), backlashCmds[^1]);
+        Assert.Equal(2, settings.Calibration.BacklashStepSamplesAlt.Count);
+        Assert.All(settings.Calibration.BacklashStepSamplesAlt, v => Assert.True(v > 10, $"sample {v} looks like arcmin, not steps"));
+        Assert.Equal((long)settings.Calibration.BacklashStepSamplesAlt.Average(), backlashCmds[^1]);
     }
 
     // ══════════════════════════════════════════════════════════════════════════
@@ -709,8 +709,8 @@ public class AlignmentLoopTests
         // read the active coefficient straight back out:
         //   median → 0.6' × 1000 = 600 steps      mean → 0.6' × 3000 = 1800 steps
         var settings = S(ceilingArcmin: 0.999, damperPercent: 100);
-        settings.CoeffSamplesAz.AddRange(new[] { 1000.0, 1000.0, 1000.0, 9000.0 });
-        settings.CoeffSamplesAlt.Add(1000);
+        settings.Calibration.CoeffSamplesAz.AddRange(new[] { 1000.0, 1000.0, 1000.0, 9000.0 });
+        settings.Calibration.CoeffSamplesAlt.Add(1000);
 
         var (loop, serial) = Build(settings, new[]
         {
@@ -731,8 +731,8 @@ public class AlignmentLoopTests
         // measurement (plate-solve noise on the "before" reading) yields a wildly
         // inflated sample. 10000 steps ÷ 0.5' moved = 20000 st/', 20x the current 1000.
         var settings = S(ceilingArcmin: 0.999, aggressivenessPercent: 50, damperPercent: 100);
-        settings.CoeffSamplesAz.Add(1000);
-        settings.CoeffSamplesAlt.Add(1000);
+        settings.Calibration.CoeffSamplesAz.Add(1000);
+        settings.Calibration.CoeffSamplesAlt.Add(1000);
 
         var (log, loop, _) = BuildLogged(settings, new[]
         {
@@ -744,8 +744,8 @@ public class AlignmentLoopTests
         await RunLoop(loop);
 
         Assert.Contains(log, m => m.Contains("rejected as an outlier"));
-        Assert.Single(settings.CoeffSamplesAz);            // buffer never grew
-        Assert.Equal(1000, settings.CoeffSamplesAz[0]);
+        Assert.Single(settings.Calibration.CoeffSamplesAz);            // buffer never grew
+        Assert.Equal(1000, settings.Calibration.CoeffSamplesAz[0]);
     }
 
     [Fact]
@@ -754,8 +754,8 @@ public class AlignmentLoopTests
         // Lock-out escape: if the mechanism genuinely changes, every new sample looks
         // like an outlier. Three rejections in a row and the next one is taken.
         var settings = S(ceilingArcmin: 0.999, aggressivenessPercent: 50, damperPercent: 100);
-        settings.CoeffSamplesAz.Add(1000);
-        settings.CoeffSamplesAlt.Add(1000);
+        settings.Calibration.CoeffSamplesAz.Add(1000);
+        settings.Calibration.CoeffSamplesAlt.Add(1000);
 
         var (log, loop, _) = BuildLogged(settings, new[]
         {
@@ -771,8 +771,8 @@ public class AlignmentLoopTests
         await RunLoop(loop);
 
         Assert.Contains(log, m => m.Contains("rejections in a row"));
-        Assert.Equal(2, settings.CoeffSamplesAz.Count);
-        Assert.Equal(19000, settings.CoeffSamplesAz[1], 0);
+        Assert.Equal(2, settings.Calibration.CoeffSamplesAz.Count);
+        Assert.Equal(19000, settings.Calibration.CoeffSamplesAz[1], 0);
     }
 
     // ══════════════════════════════════════════════════════════════════════════
@@ -843,7 +843,7 @@ public class AlignmentLoopTests
     // 12. FLOOR/CEILING REFACTOR — per-axis branch selection + Damper
     // ══════════════════════════════════════════════════════════════════════════
     //
-    // These seed CoeffSamplesAz/Alt directly (constructor reads them) instead of running
+    // These seed Calibration.CoeffSamplesAz/Alt directly (constructor reads them) instead of running
     // a probe, so the resulting step counts are deterministic and can be asserted exactly.
 
     [Fact]
@@ -857,8 +857,8 @@ public class AlignmentLoopTests
         // (for both axes, even the precise one) then tears down for a fresh iteration —
         // iter-2's initial reading is already converged, ending the run.
         var settings = S(ceilingArcmin: 0.999, aggressivenessPercent: 50, damperPercent: 60);
-        settings.CoeffSamplesAz.Add(1000);
-        settings.CoeffSamplesAlt.Add(1000);
+        settings.Calibration.CoeffSamplesAz.Add(1000);
+        settings.Calibration.CoeffSamplesAlt.Add(1000);
 
         var (loop, serial) = Build(settings, new[]
         {
@@ -884,8 +884,8 @@ public class AlignmentLoopTests
         // Both axes start at/below Ceiling (0.6 ≤ 0.999) → precise branch, target% = 100.
         // Damper=50 still scales the resulting steps: 0.6' × coeff(1000) × 50% = 300 per axis.
         var settings = S(ceilingArcmin: 0.999, damperPercent: 50);
-        settings.CoeffSamplesAz.Add(1000);
-        settings.CoeffSamplesAlt.Add(1000);
+        settings.Calibration.CoeffSamplesAz.Add(1000);
+        settings.Calibration.CoeffSamplesAlt.Add(1000);
 
         var (loop, serial) = Build(settings, new[]
         {

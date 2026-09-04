@@ -8,25 +8,32 @@ namespace AutoPolarAlign.NinaPlugin.Settings;
 
 public class PluginSettings : INotifyPropertyChanged
 {
-    private static readonly string SettingsPath = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "NINA", "AutoPolarAlign", "settings.json");
+    public static string SettingsPath => Path.Combine(JsonFile.Dir, "settings.json");
 
-    private static readonly JsonSerializerOptions JsonOpts = new() { WriteIndented = true };
+    // Nulled-out legacy calibration keys must disappear from the file rather than being
+    // written back as `null` — see the Legacy* properties below.
+    private static readonly JsonSerializerOptions JsonOpts = new()
+    {
+        WriteIndented = true,
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+    };
 
-    // Guards SettingsPath against concurrent Load/Save — Save() is called both from the
-    // UI thread (every settings field edit) and from AlignmentLoop's background task
-    // (after every learned correction), and unsynchronized File.WriteAllText calls can
-    // interleave and corrupt the file.
+    // Guards SettingsPath against concurrent Load/Save — Save() is called from the UI
+    // thread on every settings field edit and on every preset load, and unsynchronized
+    // File.WriteAllText calls can interleave and corrupt the file. (AlignmentLoop's
+    // learned samples no longer come through here at all — they go to calibration.json
+    // under its own lock. See CalibrationStore.)
     private static readonly object _fileLock = new();
 
     // Set<T> calls Save() on every property assignment — including the assignments
     // System.Text.Json makes while Load() is deserializing below. The calibration
-    // buffers are declared (and so assigned) last, so those nested Saves wrote the
-    // half-built object — correct scalars, still-empty buffers — straight over the
-    // good file. That silently wiped the learned coefficients at every NINA start
-    // (diagnosed 2026-08-31 from IMAGINGPC's settings.json). Suppressed for the
-    // duration of the deserialize instead.
+    // buffers used to be declared (and so assigned) last, so those nested Saves wrote
+    // the half-built object — correct scalars, still-empty buffers — straight over the
+    // good file, silently wiping the learned coefficients at every NINA start
+    // (diagnosed 2026-08-31 from IMAGINGPC's settings.json). The buffers have since
+    // moved to their own file, but the hazard itself hasn't gone away — a nested Save
+    // would still commit a partly-assigned settings document — so the deserialize stays
+    // suppressed.
     [ThreadStatic] private static bool _suppressSave;
 
     private static readonly Lazy<PluginSettings> _instance = new(Load);
@@ -132,67 +139,100 @@ public class PluginSettings : INotifyPropertyChanged
     /// <summary>Hard cap on the number of steps sent per correction (both axes).</summary>
     public long MaxSteps { get => _maxSteps; set => Set(ref _maxSteps, value); }
 
-    // ── Calibration buffers (persisted across sessions, 20 items each) ───────
-    // Modified in bulk by AlignmentLoop — no INotifyPropertyChanged wrapper.
-    public List<double> CoeffSamplesAz     { get; set; } = new();
-    public List<double> CoeffSamplesAlt    { get; set; } = new();
-    // ALT backlash is mechanical dead travel — a step quantity, not an angular one.
-    // Stored in steps (renamed from the old arcmin-valued BacklashSamplesAlt, whose key
-    // old settings.json files may still carry; STJ ignores it and the buffer relearns).
-    public List<double> BacklashStepSamplesAlt { get; set; } = new();
+    // ── Learned calibration ───────────────────────────────────────────────────
+    /// <summary>
+    /// The learned coefficient and ALT backlash buffers. Persisted in calibration.json,
+    /// not here — see <see cref="CalibrationStore"/> for why they were split out.
+    /// </summary>
+    [JsonIgnore] public CalibrationStore Calibration { get; private set; } = new();
+
+    // Calibration used to live in settings.json under these three keys. They are kept
+    // only so an existing file can be migrated to calibration.json on first load (see
+    // AttachCalibration below), and are nulled once that has happened — JsonOpts drops
+    // nulls, so they vanish from the file rather than lingering as empty arrays that a
+    // future reader might mistake for real state. The older arcmin-valued
+    // "BacklashSamplesAlt" key is not read at all: it was superseded by the step-valued
+    // buffer, and STJ ignores unknown properties.
+    [JsonPropertyName("CoeffSamplesAz")]         public List<double>? LegacyCoeffSamplesAz     { get; set; }
+    [JsonPropertyName("CoeffSamplesAlt")]        public List<double>? LegacyCoeffSamplesAlt    { get; set; }
+    [JsonPropertyName("BacklashStepSamplesAlt")] public List<double>? LegacyBacklashStepSamplesAlt { get; set; }
 
     // ── Persistence ───────────────────────────────────────────────────────────
     public static PluginSettings Load()
     {
         lock (_fileLock)
         {
-            var tmpPath = SettingsPath + ".tmp";
-
-            // A leftover .tmp newer than the committed file means a previous Save()'s
-            // write succeeded but its atomic rename over SettingsPath failed silently
-            // (see Save() below — this used to be a bare `catch {}`, so it never
-            // showed up anywhere and the committed file just fell further and further
-            // behind the true learned state). Recover from it instead of loading stale
-            // — or, in the worst case seen 2026-07-10, completely blank — data.
-            if (File.Exists(tmpPath) &&
-                (!File.Exists(SettingsPath) || IsNewer(tmpPath, SettingsPath)))
+            // Candidates come newest-first: a leftover .tmp whose atomic rename failed
+            // is offered ahead of the committed file, and a corrupt one just falls
+            // through to the next. See JsonFile.ReadCandidates.
+            foreach (var (json, fromTmp) in JsonFile.ReadCandidates(SettingsPath))
             {
-                try
+                PluginSettings? settings;
+                try { settings = DeserializeQuiet(json); }
+                catch (Exception ex)
                 {
-                    var recovered = DeserializeQuiet(File.ReadAllText(tmpPath));
-                    if (recovered is not null)
-                    {
-                        LogPersistence($"Load() recovered from {tmpPath} " +
-                            "(a previous Save()'s atomic rename had failed silently, leaving newer state stuck in .tmp)");
-                        // Try to commit the recovered state properly so future loads
-                        // don't need this recovery path again. If the rename still
-                        // fails, we've at least returned the correct state for this run.
-                        try { File.Move(tmpPath, SettingsPath, overwrite: true); } catch { }
-                        return recovered;
-                    }
+                    JsonFile.Log(
+                        $"Load() could not parse {(fromTmp ? "settings.json.tmp" : "settings.json")}: " +
+                        $"{ex.GetType().Name}: {ex.Message}\n" +
+                        $"Raw content: {(json.Length > 500 ? json[..500] + "…" : json)}");
+                    continue;
                 }
-                catch { /* .tmp is corrupt — fall through and try the committed file instead */ }
+                if (settings is null) continue;
+
+                if (fromTmp)
+                {
+                    JsonFile.Log($"Load() recovered settings from {JsonFile.TmpOf(SettingsPath)} " +
+                                 "(a previous Save()'s atomic rename had failed, leaving newer state stuck in .tmp)");
+                    JsonFile.TryCommitTmp(SettingsPath);
+                }
+
+                settings.AttachCalibration();
+                return settings;
             }
 
-            string? json = null;
-            try
-            {
-                if (File.Exists(SettingsPath))
-                {
-                    json = File.ReadAllText(SettingsPath);
-                    return DeserializeQuiet(json) ?? new PluginSettings();
-                }
-            }
-            catch (Exception ex)
-            {
-                LogPersistence(
-                    $"Load() failed, falling back to defaults (all settings incl. learned coefficients reset): " +
-                    $"{ex.GetType().Name}: {ex.Message}\n" +
-                    $"Raw content: {(json is null ? "(file unreadable)" : json.Length > 500 ? json[..500] + "…" : json)}");
-            }
-            return new PluginSettings();
+            var fresh = new PluginSettings();
+            fresh.AttachCalibration();
+            return fresh;
         }
     }
+
+    /// <summary>
+    /// Bind the separately-persisted calibration, migrating it out of this settings file
+    /// the first time (calibration.json absent, legacy keys present). The originals are
+    /// only dropped once calibration.json is confirmed written — if that write fails, the
+    /// settings file keeps them and the migration simply retries on the next load.
+    /// </summary>
+    private void AttachCalibration()
+    {
+        var migrating = !CalibrationStore.Exists && HasLegacyCalibration;
+
+        Calibration = CalibrationStore.Load();
+
+        if (migrating)
+        {
+            Calibration.CoeffSamplesAz.AddRange(LegacyCoeffSamplesAz ?? new List<double>());
+            Calibration.CoeffSamplesAlt.AddRange(LegacyCoeffSamplesAlt ?? new List<double>());
+            Calibration.BacklashStepSamplesAlt.AddRange(LegacyBacklashStepSamplesAlt ?? new List<double>());
+
+            if (!Calibration.Save()) return;   // keep the originals; try again next load
+
+            JsonFile.Log(
+                "Load() migrated learned calibration out of settings.json into calibration.json " +
+                $"(AZ n={Calibration.CoeffSamplesAz.Count}, ALT n={Calibration.CoeffSamplesAlt.Count}, " +
+                $"backlash n={Calibration.BacklashStepSamplesAlt.Count})");
+        }
+
+        // Either the samples are now in calibration.json, or that file was already
+        // authoritative and these are a stale copy from before the split. Drop them.
+        if (HasLegacyCalibration)
+        {
+            LegacyCoeffSamplesAz = LegacyCoeffSamplesAlt = LegacyBacklashStepSamplesAlt = null;
+            Save();
+        }
+    }
+
+    private bool HasLegacyCalibration =>
+        LegacyCoeffSamplesAz is not null || LegacyCoeffSamplesAlt is not null || LegacyBacklashStepSamplesAlt is not null;
 
     /// <summary>
     /// Deserialize without letting <see cref="Set{T}"/>'s per-property <see cref="Save"/>
@@ -205,85 +245,19 @@ public class PluginSettings : INotifyPropertyChanged
         finally { _suppressSave = false; }
     }
 
-    private static bool IsNewer(string a, string b) => File.GetLastWriteTimeUtc(a) > File.GetLastWriteTimeUtc(b);
-
-    // Both Load() falling back to defaults and Save() failing to commit are otherwise
-    // invisible — no exception reaches the caller and the on-screen coefficient banner
-    // still reads from the (correct) in-memory Settings object regardless. This is the
-    // only record either happened, so it's written directly to disk rather than routed
-    // through the VM's session log (which doesn't exist yet this early in startup, and
-    // which Save() failures — called from deep inside AlignmentLoop — have no access to).
-    private static void LogPersistence(string message)
-    {
-        try
-        {
-            var logDir = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "NINA", "AutoPolarAlign", "logs");
-            Directory.CreateDirectory(logDir);
-            var logPath = Path.Combine(logDir, "settings_load_errors.log");
-            File.AppendAllText(logPath, $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] {message}\n\n");
-        }
-        catch { }
-    }
-
-    public void Save() => Save(allowClearCalibration: false);
-
-    /// <param name="allowClearCalibration">
-    /// True only for an explicit "Reset Learning" (<see cref="Alignment.AlignmentLoop.ResetAll"/>).
-    /// Any other caller trying to replace on-disk calibration samples with empty buffers is
-    /// refused and logged — that only ever happens through a bug, and it cost three sessions'
-    /// worth of learned coefficients before the mid-deserialize Save was found (2026-08-31).
-    /// </param>
-    public void Save(bool allowClearCalibration)
+    /// <summary>
+    /// Commit the settings document. Learned calibration is not part of it — that lives in
+    /// calibration.json and is written by <see cref="CalibrationStore.Save"/>, so a failure
+    /// here (as on IMAGINGPC all through 2026-08-31, where every rename was denied) can no
+    /// longer cost a night of learning.
+    /// </summary>
+    public void Save()
     {
         lock (_fileLock)
         {
             if (_suppressSave) return;
-
-            if (!allowClearCalibration && CalibrationIsEmpty() && DiskHasCalibration())
-            {
-                LogPersistence(
-                    "Save() refused: in-memory calibration buffers are empty but settings.json " +
-                    "still holds samples — refusing to clobber learned coefficients. Only an " +
-                    "explicit Reset Learning may clear them.");
-                return;
-            }
-
-            try
-            {
-                Directory.CreateDirectory(Path.GetDirectoryName(SettingsPath)!);
-                // Write to a temp file then rename over the real one — an interleaved
-                // concurrent write or a mid-write crash can only corrupt the temp file,
-                // never the live settings.json that Load() reads on next startup.
-                var tmpPath = SettingsPath + ".tmp";
-                File.WriteAllText(tmpPath, JsonSerializer.Serialize(this, JsonOpts));
-                File.Move(tmpPath, SettingsPath, overwrite: true);
-            }
-            catch (Exception ex)
-            {
-                // Previously a bare `catch {}` — a failed rename here silently left the
-                // true state stuck in .tmp with zero indication anywhere. Now logged,
-                // and Load()'s .tmp-recovery path above picks the state back up on the
-                // next Load() instead of it quietly regressing to stale/blank data.
-                LogPersistence($"Save() failed to commit settings.json: {ex.GetType().Name}: {ex.Message}");
-            }
+            JsonFile.TryWrite(SettingsPath, JsonSerializer.Serialize(this, JsonOpts));
         }
-    }
-
-    private bool CalibrationIsEmpty() =>
-        CoeffSamplesAz.Count == 0 && CoeffSamplesAlt.Count == 0 && BacklashStepSamplesAlt.Count == 0;
-
-    /// <summary>True if the committed settings.json holds calibration samples worth protecting.</summary>
-    private static bool DiskHasCalibration()
-    {
-        try
-        {
-            if (!File.Exists(SettingsPath)) return false;
-            var onDisk = DeserializeQuiet(File.ReadAllText(SettingsPath));
-            return onDisk is not null && !onDisk.CalibrationIsEmpty();
-        }
-        catch { return false; }   // unreadable or corrupt — nothing there to protect
     }
 
     // ── INotifyPropertyChanged ────────────────────────────────────────────────

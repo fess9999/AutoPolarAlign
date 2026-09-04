@@ -1,0 +1,120 @@
+using System.IO;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace AutoPolarAlign.NinaPlugin.Settings;
+
+/// <summary>
+/// Everything the loop learns about the mechanism: the AZ/ALT steps-per-arcmin sample
+/// buffers and the ALT backlash (dead travel) sample buffer. Persisted in its own
+/// calibration.json next to settings.json.
+///
+/// <para><b>Why its own file (2026-09-01).</b> Settings and calibration have different
+/// writers, different lifetimes and different failure costs. settings.json is written by
+/// the UI thread on every field edit and every preset load; calibration.json only by
+/// AlignmentLoop, several times per run, as it learns. Sharing one document meant every
+/// learned sample rewrote the whole settings file and every settings edit rewrote the
+/// learned buffers — so a single failing write took the other's data with it, and the
+/// two writers contended on one lock and one file handle.</para>
+///
+/// <para>That is not hypothetical: on IMAGINGPC 2026-08-31 every Save() from 22:04:59
+/// onward failed with <c>UnauthorizedAccessException: Access to the path is denied</c> on
+/// the rename over settings.json, so that night's learned samples (AZ n=9→17, ALT n=7→12)
+/// never reached the committed file and survived only in the leftover .tmp. With the
+/// files split, a settings.json that can't be committed no longer costs a night of
+/// learning.</para>
+///
+/// <para>This type is also deliberately a plain data object — no INotifyPropertyChanged,
+/// no property setters that save. That is what made the earlier mid-deserialize clobber
+/// possible in PluginSettings (see <c>_suppressSave</c> there); there is nothing here for
+/// System.Text.Json to trip on.</para>
+/// </summary>
+public class CalibrationStore
+{
+    public static string FilePath => Path.Combine(JsonFile.Dir, "calibration.json");
+
+    private static readonly JsonSerializerOptions JsonOpts = new() { WriteIndented = true };
+
+    // Own lock, separate from PluginSettings' — the whole point is that a learned sample
+    // and a settings edit no longer wait on (or clobber) each other.
+    private static readonly object _fileLock = new();
+
+    public List<double> CoeffSamplesAz          { get; set; } = new();
+    public List<double> CoeffSamplesAlt         { get; set; } = new();
+    // ALT backlash is mechanical dead travel — a step quantity, not an angular one.
+    public List<double> BacklashStepSamplesAlt  { get; set; } = new();
+
+    [JsonIgnore]
+    public bool IsEmpty =>
+        CoeffSamplesAz.Count == 0 && CoeffSamplesAlt.Count == 0 && BacklashStepSamplesAlt.Count == 0;
+
+    public void Clear()
+    {
+        CoeffSamplesAz.Clear();
+        CoeffSamplesAlt.Clear();
+        BacklashStepSamplesAlt.Clear();
+    }
+
+    /// <summary>True if calibration.json (or an uncommitted .tmp of it) exists at all — the
+    /// signal that the one-time migration out of settings.json has already run.</summary>
+    public static bool Exists => File.Exists(FilePath) || File.Exists(JsonFile.TmpOf(FilePath));
+
+    public static CalibrationStore Load()
+    {
+        lock (_fileLock)
+        {
+            foreach (var (json, fromTmp) in JsonFile.ReadCandidates(FilePath))
+            {
+                CalibrationStore? store;
+                try { store = JsonSerializer.Deserialize<CalibrationStore>(json); }
+                catch { continue; }   // corrupt candidate — try the next one
+                if (store is null) continue;
+
+                if (fromTmp)
+                {
+                    JsonFile.Log($"Load() recovered calibration from {JsonFile.TmpOf(FilePath)} " +
+                                 "(a previous Save()'s atomic rename had failed, leaving newer state stuck in .tmp)");
+                    JsonFile.TryCommitTmp(FilePath);
+                }
+                return store;
+            }
+            return new CalibrationStore();
+        }
+    }
+
+    /// <param name="allowClear">
+    /// True only for an explicit "Reset Learning" (<see cref="Alignment.AlignmentLoop.ResetAll"/>).
+    /// Any other caller trying to replace on-disk samples with empty buffers is refused and
+    /// logged — that only ever happens through a bug, and it cost three sessions' worth of
+    /// learned coefficients before the mid-deserialize Save was found (2026-08-31).
+    /// </param>
+    /// <returns>True if the file was committed; false if the write failed or was refused.</returns>
+    public bool Save(bool allowClear = false)
+    {
+        lock (_fileLock)
+        {
+            if (!allowClear && IsEmpty && DiskHasSamples())
+            {
+                JsonFile.Log(
+                    "Save() refused: in-memory calibration buffers are empty but calibration.json " +
+                    "still holds samples — refusing to clobber learned coefficients. Only an " +
+                    "explicit Reset Learning may clear them.");
+                return false;
+            }
+
+            return JsonFile.TryWrite(FilePath, JsonSerializer.Serialize(this, JsonOpts));
+        }
+    }
+
+    /// <summary>True if the committed calibration.json holds samples worth protecting.</summary>
+    private static bool DiskHasSamples()
+    {
+        try
+        {
+            if (!File.Exists(FilePath)) return false;
+            var onDisk = JsonSerializer.Deserialize<CalibrationStore>(File.ReadAllText(FilePath));
+            return onDisk is not null && !onDisk.IsEmpty;
+        }
+        catch { return false; }   // unreadable or corrupt — nothing there to protect
+    }
+}

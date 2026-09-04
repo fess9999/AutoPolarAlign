@@ -344,15 +344,15 @@ public sealed class AutoPolarAlignVM : DockableVM
             _sessionLog.WriteLine($"Preset: {presetName}");
             _sessionLog.WriteLine($"Parameters: {AlignPreset.From(presetName, Settings).ToJson()}");
 
-            // Learned calibration carried in from previous sessions (persisted in settings.json,
-            // independent of preset) — logged up front so a run can be diagnosed without cross-
-            // referencing settings.json separately.
-            var azCoeff = Settings.CoeffSamplesAz.Count == 0
-                ? "learning…" : $"{AlignmentLoop.Median(Settings.CoeffSamplesAz):F1} st/' (n={Settings.CoeffSamplesAz.Count})";
-            var altCoeff = Settings.CoeffSamplesAlt.Count == 0
-                ? "learning…" : $"{AlignmentLoop.Median(Settings.CoeffSamplesAlt):F1} st/' (n={Settings.CoeffSamplesAlt.Count})";
-            var altBacklash = Settings.BacklashStepSamplesAlt.Count == 0
-                ? "learning…" : $"{Settings.BacklashStepSamplesAlt.Average():F0}st (n={Settings.BacklashStepSamplesAlt.Count})";
+            // Learned calibration carried in from previous sessions (persisted in
+            // calibration.json, independent of preset) — logged up front so a run can be
+            // diagnosed without cross-referencing that file separately.
+            var azCoeff = Settings.Calibration.CoeffSamplesAz.Count == 0
+                ? "learning…" : $"{AlignmentLoop.Median(Settings.Calibration.CoeffSamplesAz):F1} st/' (n={Settings.Calibration.CoeffSamplesAz.Count})";
+            var altCoeff = Settings.Calibration.CoeffSamplesAlt.Count == 0
+                ? "learning…" : $"{AlignmentLoop.Median(Settings.Calibration.CoeffSamplesAlt):F1} st/' (n={Settings.Calibration.CoeffSamplesAlt.Count})";
+            var altBacklash = Settings.Calibration.BacklashStepSamplesAlt.Count == 0
+                ? "learning…" : $"{Settings.Calibration.BacklashStepSamplesAlt.Average():F0}st (n={Settings.Calibration.BacklashStepSamplesAlt.Count})";
             _sessionLog.WriteLine($"Coeff AZ: {azCoeff}");
             _sessionLog.WriteLine($"Coeff ALT: {altCoeff}");
             _sessionLog.WriteLine($"ALT backlash: {altBacklash}");
@@ -535,8 +535,8 @@ public sealed class AutoPolarAlignVM : DockableVM
         IsRunning        = true;
         CurrentIteration = 0;
         ChartPoints.Clear();
-        CoeffAzText  = Settings.CoeffSamplesAz.Count  == 0 ? "learning…" : $"{AlignmentLoop.Median(Settings.CoeffSamplesAz):F1} st/' (n={Settings.CoeffSamplesAz.Count})";
-        CoeffAltText = Settings.CoeffSamplesAlt.Count == 0 ? "learning…" : $"{AlignmentLoop.Median(Settings.CoeffSamplesAlt):F1} st/' (n={Settings.CoeffSamplesAlt.Count})";
+        CoeffAzText  = Settings.Calibration.CoeffSamplesAz.Count  == 0 ? "learning…" : $"{AlignmentLoop.Median(Settings.Calibration.CoeffSamplesAz):F1} st/' (n={Settings.Calibration.CoeffSamplesAz.Count})";
+        CoeffAltText = Settings.Calibration.CoeffSamplesAlt.Count == 0 ? "learning…" : $"{AlignmentLoop.Median(Settings.Calibration.CoeffSamplesAlt):F1} st/' (n={Settings.Calibration.CoeffSamplesAlt.Count})";
 
         OpenSessionLog();
         try
