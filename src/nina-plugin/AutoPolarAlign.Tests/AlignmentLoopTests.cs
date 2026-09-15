@@ -27,7 +27,8 @@ public class AlignmentLoopTests
         double floorArcmin           = 0.333,
         double ceilingArcmin         = 0.999,
         int    aggressivenessPercent = 50,
-        int    damperPercent         = 100) => new()
+        int    damperPercent         = 100,
+        int    postMoveSkip          = 0) => new()   // 0: these scripts give one result per measurement; see PostMoveReadTests
     {
         MaxIterations              = maxIterations,
         MaxCorrectionsPerIteration = maxCorrectionsPerIter,
@@ -36,6 +37,7 @@ public class AlignmentLoopTests
         CeilingArcmin              = ceilingArcmin,
         AggressivenessPercent      = aggressivenessPercent,
         DamperPercent              = damperPercent,
+        PostMoveResultsToSkip      = postMoveSkip,
     };
 
     // Shorthand for building a TppaResult.
@@ -366,6 +368,73 @@ public class AlignmentLoopTests
         Assert.True(LogContains(log, "direction flip"));
     }
 
+    [Fact]
+    public async Task DirectionFlip_OnSkippedAxis_DoesNotLockIt()
+    {
+        // REGRESSION (live run 2026-09-07, session_2026-09-07_23-49-13.log #5.1): ALT was below
+        // Floor so it was commanded 0 steps, yet its reading crossed zero and the loop logged
+        // "ALT direction flip (UP→DOWN), locked for this pass". An axis we never moved cannot
+        // have overshot — that is plate-solve noise, and 20 m/s wind that night made it routine.
+        // The bogus lock is invisible while the axis stays below Floor (it computes 0 steps
+        // either way) and only bites when a later pass puts it back above Floor, as here.
+        var (log, loop, serial) = BuildLogged(S(), new[]
+        {
+            R(5.0, 3.0),                    // [0] iter-1 initial: both > ceiling → aggressive; coeffs null → probe 5000/5000
+            R(4.0, 2.0),                    // [1] 1.1 post: both moved 1.0' → coeffs learned; one shot, then fresh iteration
+            R(0.9, 0.2),                    // [2] iter-2 initial: both ≤ ceiling → precise, inner loop may repeat.
+                                            //     2.1 → AZ 4500st, ALT 0st (0.2' < floor 0.333')
+            R(0.5, 0.2, altDir: "DOWN"),    // [3] 2.1 post: ALT crosses zero on the axis we did NOT move.
+                                            //     2.2 → AZ only, ALT still below floor
+            R(0.4, 0.6, altDir: "DOWN"),    // [4] 2.2 post: ALT back above floor and genuinely needs DOWN.
+                                            //     2.3 → AZ + ALT 3000st DOWN  (0st if it was wrongly locked)
+            R(0.2, 0.2, altDir: "DOWN"),    // [5] 2.3 post: both below floor, iter-start within ceiling → converged
+        });
+
+        var result = await RunLoop(loop);
+
+        Assert.Equal(LoopStopReason.Converged, result.Reason);
+        Assert.False(LogContains(log, "ALT direction flip"));
+        // AltPos 5000 = the iter-1 probe alone, i.e. ALT was locked out and never corrected.
+        Assert.True(serial.AltPos < 5000,
+            $"ALT was locked by a flip on a pass where it moved 0 steps, so the later " +
+            $"above-floor correction never happened (AltPos={serial.AltPos}).");
+    }
+
+    [Fact]
+    public async Task ConvergedAtGate_PublishesFinalMeasurement_NotJustTheLastCorrection()
+    {
+        // REGRESSION (reported from the rig 2026-09-08, session_2026-09-08_21-38-03.log): the run
+        // converged at 0'21.1" but the dockable kept showing 1'34.4" — the #1.1 in-cycle reading,
+        // one measurement stale. A converged run exits through the top-of-iteration gate, so the
+        // winning measurement is never followed by an IterationCompleted; a UI driven only by that
+        // event is structurally unable to display the final result. MeasurementReceived closes it.
+        var (loop, _) = Build(S(), new[]
+        {
+            R(1.6,  0.1),   // [0] iter-1 initial: AZ > ceiling → aggressive; ALT below floor → 0 steps
+            R(1.57, 0.1),   // [1] 1.1 post: barely moved — the reading the panel used to freeze on
+            R(0.1,  0.1),   // [2] iter-2 initial: below floor and within ceiling → converged at the gate
+        });
+
+        var measurements = new List<MeasurementInfo>();
+        var iterations   = new List<IterationResult>();
+        loop.MeasurementReceived += m => measurements.Add(m);
+        loop.IterationCompleted  += r => iterations.Add(r);
+
+        var result = await RunLoop(loop);
+
+        Assert.Equal(LoopStopReason.Converged, result.Reason);
+
+        // Every reading is published in arrival order, including the one that won.
+        Assert.Equal(3, measurements.Count);
+        Assert.Equal(0.1, measurements[^1].AzError,  3);
+        Assert.Equal(0.1, measurements[^1].AltError, 3);
+
+        // …and that reading is one IterationCompleted never carried: its last after-value is the
+        // stale 1.57. Without MeasurementReceived the UI has no path to the converged number.
+        Assert.Single(iterations);
+        Assert.Equal(1.57, iterations[^1].AzErrorAfter, 3);
+    }
+
     // ══════════════════════════════════════════════════════════════════════════
     // 5. BELOW-THRESHOLD CORRECTION (one or more inner steps land in tolerance)
     // ══════════════════════════════════════════════════════════════════════════
@@ -646,56 +715,8 @@ public class AlignmentLoopTests
     // 10. ALT BACKLASH DETECTION
     // ══════════════════════════════════════════════════════════════════════════
 
-    [Fact]
-    public async Task AltBacklash_TwoDirectionReversals_SendsSetBacklashCommand()
-    {
-        // SET BACKLASH Z is issued after each ALT direction-reversal sample.
-        // Each reversal is detected when the first inner step of a new outer iteration
-        // uses a different altDir than _lastAltDir (which persists across iterations).
-        //
-        // Every iteration here starts outside the convergence gate (error > 0.999'), so
-        // each one takes exactly one halfway correction and then breaks to a fresh outer
-        // iteration (see AlignmentLoop's "corrected halfway, starting a fresh iteration"
-        // path) — there is no second inner step within any of these iterations.
-        //
-        // Probe must give ≥ 1' movement so coefficients are learned.
-        // Backlash samples require actual movement ≥ threshold and deficit > threshold.
-        //
-        // Iter-1: probe, coeff_az=coeff_alt=2500. altDir=UP. _lastAltDir=UP. Breaks (outside gate).
-        // Iter-2: altDir=DOWN → prevAltDir=UP≠DOWN → reversal. Steps=2500, expected=0.667',
-        //   actual=0.5' → deficit=+0.167' → SAMPLE 1 → SET BACKLASH Z. _lastAltDir=DOWN. Breaks.
-        // Iter-3: altDir=UP → prevAltDir=DOWN≠UP → reversal. Steps=3750, expected=0.818',
-        //   actual=0.6' → deficit=+0.218' → SAMPLE 2 → SET BACKLASH Z. _lastAltDir=UP. Breaks.
-        // Iter-4: initial already within threshold and gate → converges.
-        var settings = S();
-        var (loop, serial) = Build(settings, new[]
-        {
-            R(4.0, 4.0),                       // [0] iter-1 initial [L,UP]: outside gate
-            R(2.0, 2.0),                       // [1] iter-1 probe result: azMoved=2.0'✓, altMoved=2.0'✓ → coeff_az=coeff_alt=2500; not converged; breaks
-            R(2.0, 2.0, altDir: "DOWN"),       // [2] iter-2 initial [L,DOWN]: outside gate
-            R(1.0, 1.5, altDir: "DOWN"),       // [3] iter-2 correction: reversal → SAMPLE 1 (deficit +0.167') → SET BACKLASH Z
-            R(2.0, 2.0),                       // [4] iter-3 initial [L,UP]: outside gate
-            R(1.0, 1.4),                       // [5] iter-3 correction: reversal → SAMPLE 2 (deficit +0.218') → SET BACKLASH Z
-            R(0.1, 0.1),                       // [6] iter-4 initial → within threshold and gate → converges
-        });
-
-        await RunLoop(loop);
-
-        var backlashCmds = serial.SentCommands
-            .Where(cmd => cmd.StartsWith("SET BACKLASH Z ", StringComparison.Ordinal))
-            .Select(cmd => long.Parse(cmd["SET BACKLASH Z ".Length..]))
-            .ToList();
-        Assert.Equal(2, backlashCmds.Count);          // one per sample
-        Assert.All(backlashCmds, st => Assert.InRange(st, 1L, 50_000L));
-
-        // Samples are stored in steps, not arcmin: each command carries a plain average of
-        // the buffer with no coefficient applied at send time, so the last one must equal
-        // the final buffer average exactly. Arcmin-scale deficits here would be fractions
-        // of an arcmin — the step values are three orders larger.
-        Assert.Equal(2, settings.Calibration.BacklashStepSamplesAlt.Count);
-        Assert.All(settings.Calibration.BacklashStepSamplesAlt, v => Assert.True(v > 10, $"sample {v} looks like arcmin, not steps"));
-        Assert.Equal((long)settings.Calibration.BacklashStepSamplesAlt.Average(), backlashCmds[^1]);
-    }
+    // Moved to AltBacklashTests (2026-09-10). The test that lived here encoded the old learner —
+    // one averaged deficit per reversal — which item 3 replaced with totals summed per episode.
 
     // ══════════════════════════════════════════════════════════════════════════
     // 10b. COEFFICIENT OUTLIER HANDLING (median + clamp, 2026-08-31)

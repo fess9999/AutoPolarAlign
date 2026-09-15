@@ -111,6 +111,15 @@ public class PluginSettings : INotifyPropertyChanged
     /// </summary>
     public int DamperPercent { get => _damperPercent; set => Set(ref _damperPercent, Math.Clamp(value, 1, 100)); }
 
+    private int _postMoveResultsToSkip = 1;
+    /// <summary>
+    /// TEMPORARY item-15 workaround (0–3): after each correction, how many TPPA results received
+    /// after the move's DONE to discard before one is accepted as the post-move reading. The first
+    /// comes from an exposure TPPA started while the motors were still running. 0 restores the old
+    /// behaviour. Deliberately not part of presets; every session log header prints it.
+    /// </summary>
+    public int PostMoveResultsToSkip { get => _postMoveResultsToSkip; set => Set(ref _postMoveResultsToSkip, Math.Clamp(value, 0, 3)); }
+
     // ── TPAA imaging ──────────────────────────────────────────────────────────
     private double _exposureSeconds = 3.0;
     public double ExposureSeconds { get => _exposureSeconds; set => Set(ref _exposureSeconds, value); }

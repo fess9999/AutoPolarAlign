@@ -34,11 +34,21 @@
 
 // ── Firmware identity ────────────────────────────────────────────────────────
 #define FW_NAME    "APA"
-#define FW_VERSION "1.0"
+#define FW_VERSION "1.1"   // 1.1: last backlash direction kept in EEPROM, reported by GET BACKLASH
 
 // ── EEPROM ───────────────────────────────────────────────────────────────────
 #define EEPROM_MAGIC      0xA185  // bumped: az_map default changed to -1,+1
 #define EEPROM_BASE_ADDR  0
+
+// Last move direction per axis, kept OUTSIDE FirmwareConfig (~42 bytes at EEPROM_BASE_ADDR) so
+// adding it did not change the struct layout — a layout change needs an EEPROM_MAGIC bump, which
+// resets every setting to defaults. Layout: [EEPROM_DIR_ADDR] = EEPROM_DIR_MAGIC, then one int8
+// per axis (+1 / -1 / 0 = unknown). The magic byte tells a blank EEPROM (0xFF = -1 as int8) apart.
+#define EEPROM_DIR_ADDR   64
+#define EEPROM_DIR_MAGIC  0xD1
+// Only ALT (Z) has backlash compensation in use; the AZ screws reverse on nearly every move, so
+// persisting X/Y would only spend EEPROM writes.
+#define PERSIST_DIR_MASK  (1 << AXIS_Z)
 
 // ── Motion defaults ──────────────────────────────────────────────────────────
 #define DEFAULT_SPEED   1500.0f   // steps/sec (full step DRV8825)

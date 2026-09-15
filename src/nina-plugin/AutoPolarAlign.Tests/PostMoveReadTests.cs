@@ -1,0 +1,129 @@
+using AutoPolarAlign.NinaPlugin.Alignment;
+using AutoPolarAlign.NinaPlugin.Settings;
+using AutoPolarAlign.NinaPlugin.Tppa;
+using AutoPolarAlign.Tests.Fakes;
+using Xunit;
+
+namespace AutoPolarAlign.Tests;
+
+/// <summary>
+/// Post-move read policy — the TEMPORARY item-15 workaround. TPPA starts its next exposure the
+/// moment it publishes the result a move was fired from, so the first result received after
+/// DONE measures a mount that was still moving and must not be used.
+/// </summary>
+[Collection("SettingsFile")]
+public class PostMoveReadTests
+{
+    // Coefficients pre-seeded and the precise branch selected, so each scenario is a single AZ
+    // correction of 600 steps: AZ 0.6' is above Floor (0.333') and within Ceiling (0.999'),
+    // ALT 0.1' is below Floor. A read of 0.1'/0.1' afterwards converges.
+    private static PluginSettings S(int skip)
+    {
+        var s = new PluginSettings
+        {
+            MaxIterations              = 3,
+            MaxCorrectionsPerIteration = 5,
+            FloorArcmin                = 0.333,
+            CeilingArcmin              = 0.999,
+            AggressivenessPercent      = 50,
+            DamperPercent              = 100,
+            PostMoveResultsToSkip      = skip,
+        };
+        s.Calibration.CoeffSamplesAz.Add(1000);
+        s.Calibration.CoeffSamplesAlt.Add(1000);
+        return s;
+    }
+
+    // A result received "now" — i.e. when the loop reads it, which is after the move's DONE.
+    private static Func<TppaWsResponse> Now(double az, double alt)
+        => () => new TppaAlignmentResponse { AzimuthError = az, AltitudeError = alt, TotalError = Math.Sqrt(az * az + alt * alt) };
+
+    // A result that came off the socket while the motors were still running.
+    private static Func<TppaWsResponse> DuringMove(double az, double alt)
+        => () => new TppaAlignmentResponse
+        {
+            AzimuthError = az, AltitudeError = alt, TotalError = Math.Sqrt(az * az + alt * alt),
+            ReceivedAt   = DateTime.MinValue,
+        };
+
+    private static Func<TppaWsResponse> SolveFailedNow()
+        => () => new TppaProgressResponse { Status = "Plate solve failed. Retrying... 0 s / 1 s", Progress = 0.1 };
+
+    private static (AlignmentLoop loop, FakeApaSerial serial, List<string> log)
+        Build(int skip, params Func<TppaWsResponse>[] script)
+    {
+        var serial = new FakeApaSerial();
+        var loop   = new AlignmentLoop(serial, new ScriptedTppaClient(script), S(skip));
+        var log    = new List<string>();
+        loop.Diagnostic    += log.Add;
+        loop.StatusChanged += log.Add;
+        return (loop, serial, log);
+    }
+
+    private static async Task<LoopCompletedArgs> Run(AlignmentLoop loop)
+    {
+        LoopCompletedArgs? completed = null;
+        loop.LoopCompleted += a => completed = a;
+        await loop.RunAsync(CancellationToken.None);
+        Assert.NotNull(completed);
+        return completed!;
+    }
+
+    [Fact]
+    public async Task Skip1_FirstResultAfterDoneIsNotUsed_SecondIs()
+    {
+        // Also proves the iteration-start read is never skipped: if it were, [1] would become the
+        // initial read, [2] would be skipped and the stream would run out → Error, not Converged.
+        var (loop, serial, log) = Build(1,
+            Now(0.6, 0.1),    // [0] iteration start
+            Now(0.6, 0.1),    // [1] first after DONE — overlapped exposure, still shows the old error
+            Now(0.1, 0.1));   // [2] second after DONE — the real post-move position
+
+        var result = await Run(loop);
+
+        Assert.Equal(LoopStopReason.Converged, result.Reason);
+        Assert.Equal(1, serial.TotalMoves);
+        Assert.Contains(log, s => s.Contains("SKIP 1/1"));
+        Assert.Contains(log, s => s.Contains("ACCEPT"));
+        Assert.Contains(log, s => s.Contains("skipped 1") && s.Contains("ΔAZ -0.50'"));
+    }
+
+    [Fact]
+    public async Task Skip0_FirstResultAfterDoneIsUsed()
+    {
+        // Old behaviour: the unchanged overlapped read is believed, costing a second correction.
+        var (loop, serial, log) = Build(0, Now(0.6, 0.1), Now(0.6, 0.1), Now(0.1, 0.1));
+
+        var result = await Run(loop);
+
+        Assert.Equal(LoopStopReason.Converged, result.Reason);
+        Assert.Equal(2, serial.TotalMoves);
+        Assert.DoesNotContain(log, s => s.Contains("SKIP"));
+    }
+
+    [Fact]
+    public async Task ResultReceivedBeforeDone_IsDiscarded_EvenWithSkip0()
+    {
+        var (loop, serial, log) = Build(0, Now(0.6, 0.1), DuringMove(0.6, 0.1), Now(0.1, 0.1));
+
+        var result = await Run(loop);
+
+        Assert.Equal(LoopStopReason.Converged, result.Reason);
+        Assert.Equal(1, serial.TotalMoves);
+        Assert.Contains(log, s => s.Contains("DISCARD") && s.Contains("before DONE"));
+        Assert.Contains(log, s => s.Contains("discarded-before-DONE 1"));
+    }
+
+    [Fact]
+    public async Task SolveFailureAfterDone_IsCounted_ButDoesNotUseUpTheSkip()
+    {
+        // A failed solve is not a result: skip 1 still discards exactly one successful result.
+        var (loop, serial, log) = Build(1, Now(0.6, 0.1), SolveFailedNow(), Now(0.6, 0.1), Now(0.1, 0.1));
+
+        var result = await Run(loop);
+
+        Assert.Equal(LoopStopReason.Converged, result.Reason);
+        Assert.Equal(1, serial.TotalMoves);
+        Assert.Contains(log, s => s.Contains("solve-failures-after-DONE 1") && s.Contains("skipped 1"));
+    }
+}

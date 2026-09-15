@@ -278,7 +278,7 @@ public sealed class AutoPolarAlignVM : DockableVM
 
         // ── Wire serial log to UI ──
         _serial.Logged += OnSerialLogged;
-        Presets.Logged += msg => InvokeOnUI(() => WriteToLog(msg));
+        Presets.Logged += msg => { var at = DateTime.Now; InvokeOnUI(() => WriteToLog(msg, at)); };
         _serial.TouchDetected        += OnTouchDetected;
         _serial.TouchReleased        += OnTouchReleased;
         _serial.UnexpectedDisconnect += OnUnexpectedDisconnect;
@@ -303,7 +303,13 @@ public sealed class AutoPolarAlignVM : DockableVM
             Application.Current?.Dispatcher.Invoke(action);
     }
 
-    private void OnSerialLogged(string msg) => InvokeOnUI(() => WriteToLog(msg));
+    // Every log line is stamped when its event happens, not when the UI thread gets round to
+    // writing it — the post-move analysis (item 15) lines these up with NINA's millisecond log.
+    private void OnSerialLogged(string msg)
+    {
+        var at = DateTime.Now;
+        InvokeOnUI(() => WriteToLog(msg, at));
+    }
 
     private static string LogDir => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
@@ -316,7 +322,7 @@ public sealed class AutoPolarAlignVM : DockableVM
             Directory.CreateDirectory(LogDir);
             var path = Path.Combine(LogDir, $"run_{DateTime.Now:yyyy-MM-dd_HH-mm-ss}.log");
             _runLog = new StreamWriter(path, append: false, System.Text.Encoding.UTF8) { AutoFlush = true };
-            _runLog.WriteLine($"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] NINA run started");
+            _runLog.WriteLine($"[{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff}] NINA run started");
         }
         catch { _runLog = null; }
     }
@@ -325,7 +331,7 @@ public sealed class AutoPolarAlignVM : DockableVM
     {
         try
         {
-            _runLog?.WriteLine($"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] NINA run ended");
+            _runLog?.WriteLine($"[{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff}] NINA run ended");
             _runLog?.Dispose();
         }
         catch { }
@@ -339,7 +345,7 @@ public sealed class AutoPolarAlignVM : DockableVM
             Directory.CreateDirectory(LogDir);
             var path = Path.Combine(LogDir, $"session_{DateTime.Now:yyyy-MM-dd_HH-mm-ss}.log");
             _sessionLog = new StreamWriter(path, append: false, System.Text.Encoding.UTF8) { AutoFlush = true };
-            _sessionLog.WriteLine($"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] Session started");
+            _sessionLog.WriteLine($"[{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff}] Session started");
             var presetName = Presets.SelectedPreset ?? PresetsController.DefaultPresetName;
             _sessionLog.WriteLine($"Preset: {presetName}");
             _sessionLog.WriteLine($"Parameters: {AlignPreset.From(presetName, Settings).ToJson()}");
@@ -351,11 +357,12 @@ public sealed class AutoPolarAlignVM : DockableVM
                 ? "learning…" : $"{AlignmentLoop.Median(Settings.Calibration.CoeffSamplesAz):F1} st/' (n={Settings.Calibration.CoeffSamplesAz.Count})";
             var altCoeff = Settings.Calibration.CoeffSamplesAlt.Count == 0
                 ? "learning…" : $"{AlignmentLoop.Median(Settings.Calibration.CoeffSamplesAlt):F1} st/' (n={Settings.Calibration.CoeffSamplesAlt.Count})";
-            var altBacklash = Settings.Calibration.BacklashStepSamplesAlt.Count == 0
-                ? "learning…" : $"{Settings.Calibration.BacklashStepSamplesAlt.Average():F0}st (n={Settings.Calibration.BacklashStepSamplesAlt.Count})";
+            var altBacklash = Settings.Calibration.BacklashTotalStepsAlt.Count == 0
+                ? "learning…" : $"median total dead travel {AlignmentLoop.Median(Settings.Calibration.BacklashTotalStepsAlt):F0}st (n={Settings.Calibration.BacklashTotalStepsAlt.Count})";
             _sessionLog.WriteLine($"Coeff AZ: {azCoeff}");
             _sessionLog.WriteLine($"Coeff ALT: {altCoeff}");
-            _sessionLog.WriteLine($"ALT backlash: {altBacklash}");
+            _sessionLog.WriteLine($"ALT backlash: {altBacklash}");            _sessionLog.WriteLine($"Post-move results skipped: {Settings.PostMoveResultsToSkip} (TEMPORARY item-15 workaround; 0 = off, settings.json PostMoveResultsToSkip)");
+            _sessionLog.WriteLine("Timestamps: local clock, milliseconds, stamped when each event happened — directly comparable with NINA's own log.");
         }
         catch { _sessionLog = null; }
     }
@@ -364,16 +371,16 @@ public sealed class AutoPolarAlignVM : DockableVM
     {
         try
         {
-            _sessionLog?.WriteLine($"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] Session ended");
+            _sessionLog?.WriteLine($"[{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff}] Session ended");
             _sessionLog?.Dispose();
         }
         catch { }
         _sessionLog = null;
     }
 
-    private void WriteToLog(string msg)
+    private void WriteToLog(string msg, DateTime? at = null)
     {
-        var line = $"[{DateTime.Now:HH:mm:ss}] {msg}";
+        var line = $"[{(at ?? DateTime.Now):HH:mm:ss.fff}] {msg}";
         try { _runLog?.WriteLine(line); } catch { }
         try { _sessionLog?.WriteLine(line); } catch { }
     }
@@ -463,7 +470,7 @@ public sealed class AutoPolarAlignVM : DockableVM
             RebuildTpaaAndLoop();
 
             IsConnected      = true;
-            ConnectionStatus = $"Connected — {Settings.ComPort}";
+            ConnectionStatus = $"Connected — {Settings.ComPort} (firmware {_serial.FirmwareVersion ?? "?"})";
             StatusText       = "Ready.";
         }
         catch (OperationCanceledException)
@@ -514,14 +521,16 @@ public sealed class AutoPolarAlignVM : DockableVM
         _ = _tppa?.DisposeAsync();
 
         var ws = new TppaWsClient(Settings);
-        ws.LogMessage += s => InvokeOnUI(() => WriteToLog(s));
+        ws.LogMessage += s => { var at = DateTime.Now; InvokeOnUI(() => WriteToLog(s, at)); };
         _tppa = ws;
 
         _loop = new AlignmentLoop(_serial, _tppa, Settings);
-        _loop.IterationCompleted += r    => InvokeOnUI(() => OnIteration(r));
-        _loop.LoopCompleted      += a    => InvokeOnUI(() => OnLoopCompleted(a));
-        _loop.StatusChanged      += s    => InvokeOnUI(() => { StatusText = s; WriteToLog(s); });
-        _loop.PhaseChanged       += info => InvokeOnUI(() => SetVizPhase(info));
+        _loop.IterationCompleted  += r    => InvokeOnUI(() => OnIteration(r));
+        _loop.MeasurementReceived += m    => InvokeOnUI(() => OnMeasurement(m));
+        _loop.LoopCompleted       += a    => InvokeOnUI(() => OnLoopCompleted(a));
+        _loop.StatusChanged       += s    => { var at = DateTime.Now; InvokeOnUI(() => { StatusText = s; WriteToLog(s, at); }); };
+        _loop.Diagnostic          += s    => { var at = DateTime.Now; InvokeOnUI(() => WriteToLog(s, at)); };
+        _loop.PhaseChanged        += info => InvokeOnUI(() => SetVizPhase(info));
     }
 
     private async Task StartLoopAsync()
@@ -585,8 +594,7 @@ public sealed class AutoPolarAlignVM : DockableVM
         IsMoving = true;
         try
         {
-            await _serial.MoveAsync($"JOG {axis} {sign * steps}", CancellationToken.None);
-            await RefreshPositionsAsync();
+            await _serial.MoveAsync($"JOG {axis} {sign * steps}", CancellationToken.None);            await RefreshPositionsAsync();
         }
         catch (Exception ex) { StatusText = $"Jog error: {ex.Message}"; WriteToLog($"Jog error: {ex.Message}"); }
         finally { IsMoving = false; }
@@ -771,31 +779,39 @@ public sealed class AutoPolarAlignVM : DockableVM
 
     // ── Iteration / loop events ───────────────────────────────────────────────
 
-    private void OnIteration(IterationResult r)
+    /// <summary>
+    /// Every fresh TPPA reading, in arrival order — the iteration-start 3-point measure as well
+    /// as each post-correction in-cycle read. Drives the "Polar Error" block and the error chart.
+    /// </summary>
+    /// <remarks>
+    /// These used to be driven from <see cref="OnIteration"/>, which only runs after a
+    /// <i>correction</i>. A converged run exits through the loop's top-of-iteration gate, so its
+    /// winning measurement never produced an IterationCompleted and the panel stayed frozen on the
+    /// previous reading — reported from the rig 2026-09-08, where a run that finished at 0'21.1"
+    /// displayed 1'34.4". Driving off measurements also puts the iteration-start readings on the
+    /// chart, which the old path skipped for iterations 2+ — those are exactly the points where
+    /// the inter-iteration jumps show up.
+    /// </remarks>
+    private void OnMeasurement(MeasurementInfo m)
     {
-        if (ChartPoints.Count == 0)
-        {
-            ChartPoints.Add(new ErrorChartPoint
-            {
-                AzError = r.AzErrorBefore,
-                AltError = r.AltErrorBefore,
-                TotalError = r.ErrorBefore,
-            });
-        }
+        AzError    = m.AzError;
+        AltError   = m.AltError;
+        TotalError = m.TotalError;
+        AzErrorText    = Dms.Format(m.AzError);
+        AltErrorText   = Dms.Format(m.AltError);
+        TotalErrorText = Dms.Format(m.TotalError);
+
         ChartPoints.Add(new ErrorChartPoint
         {
-            AzError = r.AzErrorAfter,
-            AltError = r.AltErrorAfter,
-            TotalError = r.ErrorAfter,
+            AzError    = m.AzError,
+            AltError   = m.AltError,
+            TotalError = m.TotalError,
         });
+    }
 
+    private void OnIteration(IterationResult r)
+    {
         CurrentIteration = r.Iteration;
-        AzError      = r.AzErrorAfter;
-        AltError     = r.AltErrorAfter;
-        TotalError   = r.ErrorAfter;
-        AzErrorText    = Dms.Format(r.AzErrorAfter);
-        AltErrorText   = Dms.Format(r.AltErrorAfter);
-        TotalErrorText = Dms.Format(r.ErrorAfter);
         InitialAzErrorText    = Dms.Format(r.InitialAzError);
         InitialAltErrorText   = Dms.Format(r.InitialAltError);
         InitialTotalErrorText = Dms.Format(r.InitialTotalError);

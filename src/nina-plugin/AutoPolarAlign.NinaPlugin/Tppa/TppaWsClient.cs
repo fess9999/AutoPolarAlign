@@ -31,6 +31,10 @@ public sealed class TppaWsClient : ITppaClient
 
     public bool SuppressLog { get; set; }
 
+    // Plate-solve failures are logged once per retry cycle, not once per countdown tick.
+    private bool   _lastProgressWasFail;
+    private double _lastProgress;
+
     private void SetStatus(TppaStatus status)
     {
         if (_status == status) return;
@@ -74,6 +78,7 @@ public sealed class TppaWsClient : ITppaClient
             {
                 var raw = await ReceiveAsync(ct);
                 if (raw is null) break;
+                var receivedAt = DateTime.Now;   // before parsing — post-move results are timed against this
 
                 if (JsonNode.Parse(raw) is not JsonObject node) continue;
 
@@ -87,9 +92,11 @@ public sealed class TppaWsClient : ITppaClient
                 {
                     if (ack.Contains("pause", StringComparison.OrdinalIgnoreCase))
                         SetStatus(TppaStatus.Paused);
+                    _lastProgressWasFail = false;
                     LogMessage?.Invoke($"[TPPA WS] Ack: \"{ack}\" (status {statusCode})");
                     writer.TryWrite(new TppaAcknowledgeResponse
                     {
+                        ReceivedAt = receivedAt,
                         Message    = ack,
                         StatusCode = statusCode,
                         Success    = success,
@@ -105,6 +112,7 @@ public sealed class TppaWsClient : ITppaClient
                 {
                     var progress = new TppaProgressResponse
                     {
+                        ReceivedAt = receivedAt,
                         Status     = response["Status"]!.GetValue<string>(),
                         Progress   = response["Progress"]?.GetValue<double>() ?? 0,
                         StatusCode = statusCode,
@@ -112,10 +120,16 @@ public sealed class TppaWsClient : ITppaClient
                         Error      = error,
                     };
                     SetStatus(progress.Progress >= 1.0 ? TppaStatus.Measuring : TppaStatus.InProgress);
-                    if (!SuppressLog
-                        && (!success || statusCode != 200 || !string.IsNullOrEmpty(error)
-                            || progress.Status.Contains("fail", StringComparison.OrdinalIgnoreCase)))
-                        LogMessage?.Invoke($"[TPPA WS] Error (status {statusCode}): {progress.Status}  raw={raw}");
+                    bool isFail = !success || statusCode != 200 || !string.IsNullOrEmpty(error)
+                                  || progress.Status.Contains("fail", StringComparison.OrdinalIgnoreCase);
+                    // TPPA sends ~10 countdown ticks per failed solve; log the first tick of each
+                    // retry cycle only (a new cycle starts when Progress drops back).
+                    if (isFail && (!_lastProgressWasFail || progress.Progress < _lastProgress))
+                        LogMessage?.Invoke(
+                            $"[TPPA WS] Plate solve failed (status {statusCode})" +
+                            $"{(SuppressLog ? " [motors moving]" : "")}: {progress.Status}");
+                    _lastProgressWasFail = isFail;
+                    _lastProgress        = progress.Progress;
                     ProgressReceived?.Invoke(progress);
                     writer.TryWrite(progress);
                     continue;
@@ -133,11 +147,13 @@ public sealed class TppaWsClient : ITppaClient
                     var az  = azDeg  * 60.0;
                     var alt = altDeg * 60.0;
                     var tot = totDeg * 60.0;
+                    _lastProgressWasFail = false;
                     LogMessage?.Invoke(
-                        $"[TPPA WS] Result (status {statusCode}): " +
+                        $"[TPPA WS] Result (status {statusCode}){(SuppressLog ? " [motors moving]" : "")}: " +
                         $"AZ {az:+0.00;-0.00}'  ALT {alt:+0.00;-0.00}'  Total {tot:F2}'  raw={raw}");
                     writer.TryWrite(new TppaAlignmentResponse
                     {
+                        ReceivedAt    = receivedAt,
                         AzimuthError  = az,
                         AltitudeError = alt,
                         TotalError    = tot,

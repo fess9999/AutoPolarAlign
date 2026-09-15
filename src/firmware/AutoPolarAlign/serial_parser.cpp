@@ -137,9 +137,31 @@ static void handleGetConfig() {
 }
 
 static void handleGetBacklash() {
+    // X:<n>|Y:<n>|Z:<n>|ZDIR:+1|-1|0|ALTDIR:UP|DOWN|NONE
+    // ZDIR is the raw Z direction compensation is judged against (remembered in EEPROM); ALTDIR is
+    // the same in MOVE ALT terms via alt_up_sign, so a client needs no sign convention.
     Serial.print(F("X:")); Serial.print(gConfig.backlash[AXIS_X]);
     Serial.print(F("|Y:")); Serial.print(gConfig.backlash[AXIS_Y]);
-    Serial.print(F("|Z:")); Serial.println(gConfig.backlash[AXIS_Z]);
+    Serial.print(F("|Z:")); Serial.print(gConfig.backlash[AXIS_Z]);
+    int8_t zdir = motorsGetLastDir(AXIS_Z);
+    Serial.print(F("|ZDIR:"));   Serial.print(zdir > 0 ? F("+1") : zdir < 0 ? F("-1") : F("0"));
+    Serial.print(F("|ALTDIR:"));
+    Serial.println(zdir == 0 ? F("NONE") : zdir == gConfig.alt_up_sign ? F("UP") : F("DOWN"));
+}
+
+static void handleSetLastDir() {
+    // SET LASTDIR X/Y/Z +1|-1|0 — override the remembered direction, e.g. after the screws were
+    // turned by hand. 0 = unknown: the next move on that axis gets no backlash compensation.
+    int8_t ax = parseAxis(2);
+    if (ax < 0 || tokenCount < 4) { replyErr(F("ARGS")); return; }
+    int8_t d;
+    if      (tokenIs(3, "+1") || tokenIs(3, "1")) d = 1;
+    else if (tokenIs(3, "-1"))                    d = -1;
+    else if (tokenIs(3, "0"))                     d = 0;
+    else { replyErr(F("ARGS")); return; }
+    if (motionIsActive()) { replyErr(F("BUSY")); return; }
+    motorsSetLastDir(ax, d);
+    replyOK();
 }
 
 // ── SET handlers ──────────────────────────────────────────────────────────────
@@ -478,6 +500,7 @@ void serialDispatch(char* buf, uint8_t len) {
     else if (tokenIs(0, "SET") && tokenIs(1, "MICROSTEP_CFG")) handleSetMicrostep();
     else if (tokenIs(0, "SET") && tokenIs(1, "AZ_MAP"))        handleSetAzMap();
     else if (tokenIs(0, "SET") && tokenIs(1, "BACKLASH"))      handleSetBacklash();
+    else if (tokenIs(0, "SET") && tokenIs(1, "LASTDIR"))       handleSetLastDir();
     else if (tokenIs(0, "SET") && tokenIs(1, "LED"))           handleSetLed();
     else if (tokenIs(0, "SET") && tokenIs(1, "MAX_APPROACH"))  handleSetMaxApproach();
     else if (tokenIs(0, "SET") && tokenIs(1, "ALT_UP_SIGN"))   handleSetAltUpSign();

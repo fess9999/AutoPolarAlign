@@ -83,7 +83,11 @@ public sealed class ApaSerial : IDisposable, IApaSerial
         // on the UI thread (which would freeze NINA during every 2-second timeout cycle).
         _ = Task.Run(() => ReadLoopAsync(_readerCts.Token), _readerCts.Token);
 
-        await Task.Delay(500, ct);
+        // Opening the port resets the Nano (DTR) and the bootloader runs for ~1–2 s before setup()
+        // prints "APA:READY". The old fixed 500 ms wait was shorter than that, so the banner arrived
+        // after the drain and was taken as the IDENTIFY reply (run logs: "→ IDENTIFY ← APA:READY") —
+        // it only passed because both start with "APA:". Wait for the banner, then ask.
+        await WaitForBootBannerAsync(TimeSpan.FromSeconds(3), ct);
         DrainQueue();
 
         // Apply a 10-second timeout so a non-responsive Arduino fails quickly.
@@ -91,9 +95,28 @@ public sealed class ApaSerial : IDisposable, IApaSerial
         timeout.CancelAfter(TimeSpan.FromSeconds(10));
 
         var reply = await QueryAsync("IDENTIFY", timeout.Token);
+        if (reply == "APA:READY") reply = await ReadLineAsync(timeout.Token);   // banner was later than 3 s after all
         bool ok = reply.StartsWith("APA:", StringComparison.Ordinal);
+        FirmwareVersion = ok ? reply["APA:".Length..] : null;
         if (ok) Current = this;
         return ok;
+    }
+
+    /// <summary>Firmware version from IDENTIFY ("1.1"), or null when not connected.</summary>
+    public string? FirmwareVersion { get; private set; }
+
+    private async Task WaitForBootBannerAsync(TimeSpan max, CancellationToken ct)
+    {
+        using var wait = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        wait.CancelAfter(max);
+        try
+        {
+            while (await ReadLineAsync(wait.Token) != "APA:READY") { }
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            // No banner within the window: the board did not reset on open. IDENTIFY still decides.
+        }
     }
 
     public void Disconnect()

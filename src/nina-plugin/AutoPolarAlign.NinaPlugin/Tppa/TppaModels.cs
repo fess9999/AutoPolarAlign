@@ -86,6 +86,13 @@ public abstract class TppaWsResponse
 {
     /// <summary>HTTP-style status code — 200 = success, anything else = error/retry.</summary>
     public int    StatusCode { get; init; } = 200;
+
+    /// <summary>
+    /// Local wall-clock time the message came off the WebSocket (set by the pump before parsing).
+    /// Same clock as NINA's own log, so it lines up with NINA's millisecond "Starting Exposure" /
+    /// "Calculated Error" entries. Defaults to construction time.
+    /// </summary>
+    public DateTime ReceivedAt { get; init; } = DateTime.Now;
     public bool   Success    { get; init; } = true;
     public string Error      { get; init; } = "";
 }
@@ -145,6 +152,9 @@ public sealed class TppaResult
     /// <summary>"UP" or "DOWN" — maps directly to MOVE ALT UP/DOWN firmware command.</summary>
     public string AltDirection  { get; init; } = "UP";
 
+    /// <summary>When the underlying TPPA message was received — see <see cref="TppaWsResponse.ReceivedAt"/>.</summary>
+    public DateTime ReceivedAt  { get; init; }
+
     /// <summary>
     /// Converts a signed <see cref="TppaAlignmentResponse"/> (positive = L / UP)
     /// into the magnitude + direction form used by the alignment algorithm.
@@ -156,5 +166,6 @@ public sealed class TppaResult
         TotalError    = r.TotalError,
         AzDirection   = r.AzimuthError  >= 0 ? "L" : "R",
         AltDirection  = r.AltitudeError >= 0 ? "DOWN" : "UP",
+        ReceivedAt    = r.ReceivedAt,
     };
 }

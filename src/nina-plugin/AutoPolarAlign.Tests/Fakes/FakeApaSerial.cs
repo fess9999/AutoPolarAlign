@@ -20,6 +20,21 @@ public sealed class FakeApaSerial : IApaSerial
 
     public List<string> SentCommands { get; } = new();
 
+    /// <summary>Every motor move in order, e.g. "ALT UP 1", "AZ L 500", "AZ L 500 ALT DOWN 300".</summary>
+    public List<string> MoveLog { get; } = new();
+
+    /// <summary>Firmware SET BACKLASH Z value: answered by GET BACKLASH, updated by SET BACKLASH Z.</summary>
+    public long BacklashZ { get; set; }
+
+    /// <summary>
+    /// The ALT direction the firmware remembers ("UP"/"DOWN"/null = none), reported as ALTDIR by
+    /// GET BACKLASH and updated by every ALT move — as firmware 1.1 keeps it in EEPROM.
+    /// </summary>
+    public string? AltDir { get; set; }
+
+    /// <summary>False simulates firmware 1.0, whose GET BACKLASH has no ZDIR / ALTDIR.</summary>
+    public bool ReportsAltDir { get; set; } = true;
+
     /// <summary>Test hook: if set, every motor move throws this instead of moving — simulates a hardware/driver fault mid-correction.</summary>
     public Exception? ThrowOnMove { get; set; }
 
@@ -34,6 +49,7 @@ public sealed class FakeApaSerial : IApaSerial
     public Task<long> MoveAzAsync(string direction, long steps, CancellationToken ct)
     {
         BeforeMove();
+        MoveLog.Add($"AZ {direction} {steps}");
         AzPos += direction == "L" ? +steps : -steps;
         AzOnlyMoves++;
         TotalMoves++;
@@ -43,6 +59,8 @@ public sealed class FakeApaSerial : IApaSerial
     public Task<long> MoveAltAsync(string direction, long steps, CancellationToken ct)
     {
         BeforeMove();
+        MoveLog.Add($"ALT {direction} {steps}");
+        if (steps > 0) AltDir = direction;
         AltPos += direction == "UP" ? +steps : -steps;
         AltOnlyMoves++;
         TotalMoves++;
@@ -53,6 +71,8 @@ public sealed class FakeApaSerial : IApaSerial
         string azDir, long azSteps, string altDir, long altSteps, CancellationToken ct)
     {
         BeforeMove();
+        MoveLog.Add($"AZ {azDir} {azSteps} ALT {altDir} {altSteps}");
+        if (altSteps > 0) AltDir = altDir;
         AzPos  += azDir  == "L"  ? +azSteps  : -azSteps;
         AltPos += altDir == "UP" ? +altSteps : -altSteps;
         BothMoves++;
@@ -75,6 +95,12 @@ public sealed class FakeApaSerial : IApaSerial
     public Task<string> SendAsync(string command, CancellationToken ct = default)
     {
         SentCommands.Add(command);
+        if (command == "GET BACKLASH")
+            return Task.FromResult(ReportsAltDir
+                ? $"X:0|Y:0|Z:{BacklashZ}|ZDIR:{AltDir switch { "UP" => "+1", "DOWN" => "-1", _ => "0" }}|ALTDIR:{AltDir ?? "NONE"}"
+                : $"X:0|Y:0|Z:{BacklashZ}");
+        if (command.StartsWith("SET BACKLASH Z ", StringComparison.Ordinal))
+            BacklashZ = long.Parse(command["SET BACKLASH Z ".Length..]);
         return Task.FromResult("OK");
     }
 }

@@ -43,6 +43,26 @@ public readonly record struct MotorPhaseInfo(string Phase, string AzDir, string 
     public static readonly MotorPhaseInfo Idle = new("Idle", "", "", 0, 0);
 }
 
+/// <summary>
+/// One fresh TPPA reading. Raised for <i>every</i> measurement the loop takes — the
+/// iteration-start 3-point measure as well as each post-correction in-cycle read —
+/// so consumers see readings in the order they actually arrived.
+/// </summary>
+/// <remarks>
+/// This exists because <see cref="AlignmentLoop.IterationCompleted"/> only fires after a
+/// <i>correction</i>. A converged run exits through the top-of-iteration gate, whose winning
+/// measurement is never followed by an IterationCompleted, so a UI driven only by that event
+/// is structurally unable to show the final result and freezes on the previous reading.
+/// <paramref name="Label"/> matches the session log ("Initial", "Iter 3", "#3.1").
+/// </remarks>
+public readonly record struct MeasurementInfo(
+    string Label,
+    double AzError,
+    double AltError,
+    double TotalError,
+    string AzDirection,
+    string AltDirection);
+
 public sealed class AlignmentLoop
 {
     private readonly IApaSerial     _arduino;
@@ -54,7 +74,7 @@ public sealed class AlignmentLoop
     private double? _stepsPerArcminAlt;
     private readonly List<double> _coeffSamplesAz     = new();
     private readonly List<double> _coeffSamplesAlt    = new();
-    private readonly List<double> _backlashStepSamplesAlt = new();
+    private readonly List<double> _backlashTotalStepsAlt  = new();
     private const int MaxSamples = 20;
 
     // Outlier clamp. A sample this far from the current estimate is almost certainly
@@ -73,12 +93,27 @@ public sealed class AlignmentLoop
 
     // ── ALT backlash tracking ─────────────────────────────────────────────────
     // AZ has no backlash tracking — MOVE AZ L/R always approaches from contact.
-    private string? _lastAltDir;   // direction used in the previous ALT move
+    // Firmware ALT state, read with GET BACKLASH at run start and then tracked through the run by
+    // the same rule the firmware uses. Firmware 1.1 remembers its last direction in EEPROM, across
+    // the reboot on every connect and across STOP — so this class need not persist anything.
+    private long?                 _fwBacklashZ;       // SET BACKLASH Z value
+    private string?               _fwAltDir;          // "UP" / "DOWN" / null = none remembered
+    private bool                  _fwReportsAltDir;   // false on firmware < 1.1 → learning off
+    private AltDeadTravelEpisode? _altEpisode;        // a reversal whose dead travel is still being measured
+    private const int    MaxEpisodeMoves  = 6;
+    private const double MaxBacklashSteps = 20000;   // firmware stores int16; observed 3000–4800
 
     public event Action<IterationResult>?   IterationCompleted;
     public event Action<LoopCompletedArgs>? LoopCompleted;
     public event Action<string>?            StatusChanged;
     public event Action<MotorPhaseInfo>?    PhaseChanged;
+    public event Action<MeasurementInfo>?   MeasurementReceived;
+
+    /// <summary>
+    /// Log-only lines (post-move timing, discarded / skipped / accepted results). Unlike
+    /// <see cref="StatusChanged"/> these are not meant for the one-line UI status.
+    /// </summary>
+    public event Action<string>?            Diagnostic;
 
     public AlignmentLoop(IApaSerial arduino, ITppaClient tppa, PluginSettings settings)
     {
@@ -87,7 +122,7 @@ public sealed class AlignmentLoop
         _settings = settings;
         _coeffSamplesAz.AddRange(settings.Calibration.CoeffSamplesAz);
         _coeffSamplesAlt.AddRange(settings.Calibration.CoeffSamplesAlt);
-        _backlashStepSamplesAlt.AddRange(settings.Calibration.BacklashStepSamplesAlt);
+        _backlashTotalStepsAlt.AddRange(settings.Calibration.BacklashTotalStepsAlt);
         _stepsPerArcminAz  = _coeffSamplesAz.Count  > 0 ? Median(_coeffSamplesAz)  : (double?)null;
         _stepsPerArcminAlt = _coeffSamplesAlt.Count > 0 ? Median(_coeffSamplesAlt) : (double?)null;
     }
@@ -96,12 +131,12 @@ public sealed class AlignmentLoop
     {
         _stepsPerArcminAz  = null;
         _stepsPerArcminAlt = null;
-        _lastAltDir        = null;
+        _altEpisode        = null;
         _rejectStreakAz    = 0;
         _rejectStreakAlt   = 0;
         _coeffSamplesAz.Clear();
         _coeffSamplesAlt.Clear();
-        _backlashStepSamplesAlt.Clear();
+        _backlashTotalStepsAlt.Clear();
         _settings.Calibration.Clear();
         // The only caller allowed to write empty calibration buffers over a populated
         // calibration.json — every other Save() is refused by the anti-clobber guard.
@@ -113,6 +148,16 @@ public sealed class AlignmentLoop
     public async Task RunAsync(CancellationToken ct)
     {
         TppaResult lastResult = default!;
+
+        DiscardLegacyBacklashSamples();
+        await ReadFirmwareAltStateAsync(ct);
+        _altEpisode = null;
+
+        Diagnostic?.Invoke(
+            $"Post-move read policy: discard TPPA results received before a move's DONE, then skip " +
+            $"{Math.Max(0, _settings.PostMoveResultsToSkip)} received after it (TEMPORARY item-15 workaround: " +
+            $"the first one comes from an exposure TPPA started while the motors were running). " +
+            $"Lines tagged [post-move #I.K].");
 
         for (int iteration = 1; iteration <= _settings.MaxIterations; iteration++)
         {
@@ -182,6 +227,7 @@ public sealed class AlignmentLoop
                 if (azSteps == 0 && altSteps == 0) break;
 
                 var before = current;
+                DateTime moveSentAt = default, moveDoneAt = default;
 
                 try
                 {
@@ -190,6 +236,7 @@ public sealed class AlignmentLoop
                         $"ALT {altDir} {altSteps}st…");
 
                     _tppa.SuppressLog = true;
+                    moveSentAt = DateTime.Now;
                     if (azSteps > 0 && altSteps > 0)
                     {
                         PhaseChanged?.Invoke(new("Both",    azDir, altDir, azSteps, altSteps));
@@ -205,6 +252,7 @@ public sealed class AlignmentLoop
                         PhaseChanged?.Invoke(new("MoveALT", "",    altDir, 0,       altSteps));
                         await _arduino.MoveAltAsync(altDir, altSteps, ct);
                     }
+                    moveDoneAt = DateTime.Now;
                     PhaseChanged?.Invoke(MotorPhaseInfo.Idle);
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
@@ -218,16 +266,20 @@ public sealed class AlignmentLoop
                     _tppa.SuppressLog = false;
                 }
 
-                string prevAltDir = _lastAltDir ?? altDir;
-                if (altSteps > 0) _lastAltDir = altDir;  // only track actual moves, not lock/threshold skips
+                // Mirrors the firmware's rule (motors.cpp motorsMove): it adds its compensation
+                // exactly when it remembers a direction and this move goes the other way. _fwAltDir
+                // was read from the firmware at run start and follows every ALT move since, so a
+                // "reversal" here is precisely a move the firmware compensated.
+                bool altReversal     = _fwReportsAltDir && altSteps > 0 && _fwAltDir is not null && _fwAltDir != altDir;
+                long altCompensation = altReversal && _fwBacklashZ > 0 ? _fwBacklashZ.Value : 0;
+                if (altSteps > 0) _fwAltDir = altDir;   // only actual moves, not lock/threshold skips
 
                 StatusChanged?.Invoke($"Iteration {iteration}.{innerCount}: measuring…");
                 try
                 {
-                    // Discard any TPPA results that arrived during the motor move so
-                    // MeasureAsync reads the next genuinely post-correction result.
-                    _tppa.DrainMessages();
-                    current    = await MeasureAsync(ct);
+                    // Not a queue drain: a drain cannot remove the result of an exposure that was
+                    // still in progress when the move finished. See MeasureAfterMoveAsync.
+                    current    = await MeasureAfterMoveAsync($"#{iteration}.{innerCount}", before, moveSentAt, moveDoneAt, ct);
                     lastResult = current;
                     LogMeasurement($"#{iteration}.{innerCount}", current);
                 }
@@ -238,17 +290,22 @@ public sealed class AlignmentLoop
                     return;
                 }
 
+                double? altCoeffUsed = _stepsPerArcminAlt;   // what altSteps was computed from, before this move updates it
                 UpdateCoefficients(before, current, azSteps, altSteps);
-                await UpdateAltBacklashAsync(before, current, altSteps, prevAltDir, altDir, ct);
+                await UpdateAltBacklashAsync(before, current, altSteps, altDir, altReversal, altCompensation, altCoeffUsed, ct);
 
                 // Per-axis overshoot detection — lock the flipped axis, keep correcting the other.
-                if (!azLocked && current.AzDirection != azDir)
+                // Only an axis we actually moved can have overshot. An axis skipped this pass
+                // (below Floor) whose reading crosses zero has not overshot — that is plate-solve
+                // noise, and wind makes it common — so it must not be locked. Same rule as
+                // the _fwAltDir update above.
+                if (!azLocked && azSteps > 0 && current.AzDirection != azDir)
                 {
                     azLocked = true;
                     StatusChanged?.Invoke(
                         $"Iteration {iteration}.{innerCount}: AZ direction flip ({azDir}→{current.AzDirection}), locked for this pass.");
                 }
-                if (!altLocked && current.AltDirection != altDir)
+                if (!altLocked && altSteps > 0 && current.AltDirection != altDir)
                 {
                     altLocked = true;
                     StatusChanged?.Invoke(
@@ -277,6 +334,13 @@ public sealed class AlignmentLoop
                     InitialAltError   = initial.AltitudeError,
                     InitialTotalError = initial.TotalError,
                 });
+
+                // An axis we skipped keeps no claim on its iteration-start direction — adopt the
+                // latest reading, so that if a later pass brings it back above Floor we correct
+                // the way it is leaning now rather than the way it leaned before the iteration.
+                // (Done after IterationCompleted so the event still reports the direction used.)
+                if (!azLocked  && azSteps  == 0) azDir  = current.AzDirection;
+                if (!altLocked && altSteps == 0) altDir = current.AltDirection;
 
                 if (IsConverged(current))
                 {
@@ -461,82 +525,185 @@ public sealed class AlignmentLoop
     // ALT backlash is detected by comparing expected vs actual error reduction
     // on direction reversals, then sent to firmware via SET BACKLASH Z.
 
+    /// <summary>
+    /// Learns the ALT screw's TOTAL dead travel from reversals and keeps the firmware's
+    /// SET BACKLASH Z compensation at the median of those totals.
+    /// </summary>
+    /// <remarks>
+    /// <para><b>What a reversal measures.</b> On a reversal the firmware adds its current
+    /// compensation C to the commanded steps (motors.cpp motorsMove). Dead travel C did not cover
+    /// eats part of the commanded steps: residual = steps − progress × coeff. The total dead travel
+    /// is therefore C + residual. Until 2026-09-10 the residual alone was averaged together with
+    /// earlier totals, which pulled the compensation DOWN each time it was exercised — the better C
+    /// got, the smaller the residual, the lower the next C (1719 → 1001 → 743 on nights that showed
+    /// ~4,100 steps of real dead travel; item 3).</para>
+    /// <para><b>Episodes.</b> Dead travel longer than one move is eaten over several consecutive
+    /// same-direction moves (four iterations on 2026-09-08), so residuals are summed from the
+    /// reversal until ALT responds (progress ≥ half the expected movement) and only then become one
+    /// sample. An episode that reverses again, or gets no response within
+    /// <see cref="MaxEpisodeMoves"/> moves, is only a lower bound and is abandoned, not sampled.</para>
+    /// <para><b>Progress is signed.</b> Shrinking error counts positive, crossing zero counts
+    /// before + after, and a GROWING error counts negative. The old |before − after| counted a
+    /// growing error as movement and under-reported the dead travel.</para>
+    /// <para>The coefficient is the one the steps were computed from, not the one this same move
+    /// just updated — otherwise the move's own contaminated sample (item 7) leaks into its residual.</para>
+    /// </remarks>
     private async Task UpdateAltBacklashAsync(
-        TppaResult before, TppaResult current,
-        long altSteps, string prevAltDir, string newAltDir,
-        CancellationToken ct)
+        TppaResult before, TppaResult current, long altSteps, string altDir,
+        bool reversal, long compensationSteps, double? coeffUsed, CancellationToken ct)
     {
-        if (prevAltDir == newAltDir) return;  // no direction reversal — nothing to sample
+        if (altSteps <= 0) return;   // ALT not driven this step — nothing to learn
 
-        if (_stepsPerArcminAlt is null)
+        if (reversal)
         {
-            StatusChanged?.Invoke("ALT backlash: direction reversed but coeff not yet learned — skipping sample.");
+            if (_altEpisode is not null)
+                StatusChanged?.Invoke(
+                    $"ALT backlash: reversed again before ALT responded — abandoning the {_altEpisode.Dir} episode " +
+                    $"(dead travel ≥ {_altEpisode.CompensationSteps + _altEpisode.ResidualSteps:F0}st, not sampled).");
+            _altEpisode = new AltDeadTravelEpisode(altDir, compensationSteps);
+        }
+        if (_altEpisode is null || _altEpisode.Dir != altDir) return;   // ordinary move, no dead travel pending
+
+        if (_fwBacklashZ is null || coeffUsed is null)
+        {
+            StatusChanged?.Invoke("ALT backlash: firmware compensation or ALT coefficient unknown — reversal not measured.");
+            _altEpisode = null;
             return;
         }
-        if (altSteps <= 0)
-        {
-            StatusChanged?.Invoke("ALT backlash: direction reversed but ALT was locked this step — skipping sample.");
-            return;
-        }
 
-        // When the correction crossed zero (overshoot), the real movement is before+after.
-        // Simple subtraction underestimates it and produces a false positive deficit.
-        bool   crossedZero = before.AltDirection != current.AltDirection;
-        double actual      = crossedZero
-            ? before.AltitudeError + current.AltitudeError
-            : Math.Abs(before.AltitudeError - current.AltitudeError);
+        bool   crossed   = before.AltDirection != current.AltDirection;
+        double progress  = crossed ? before.AltitudeError + current.AltitudeError
+                                   : before.AltitudeError - current.AltitudeError;   // negative = error grew
+        double expected  = altSteps / coeffUsed.Value;
+        double residual  = Math.Clamp(altSteps - progress * coeffUsed.Value, -altSteps, altSteps);
+        bool   responded = progress >= 0.5 * expected;
 
-        // Measure the deficit in STEPS, the unit backlash physically is (screw dead travel)
-        // and the unit SET BACKLASH Z wants. The commanded steps are known exactly; the
-        // measured arcmin is converted to the steps it accounts for using the coefficient
-        // current at sample time. Storing arcmin instead — as this did until 2026-08-31 —
-        // applied the coefficient twice with two different values (coeff-at-sample-time to
-        // derive the expected arcmin, coeff-at-send-time to convert the average back), so
-        // the same mechanical slop was sent as a different step count every time the ALT
-        // coefficient moved. On this mount that buffer spans 563–2004 st/', a 3.5x swing.
-        double actualSteps  = actual * _stepsPerArcminAlt.Value;
-        double deficitSteps = altSteps - actualSteps;
-        double expected     = altSteps / _stepsPerArcminAlt.Value;   // arcmin, for the log line only
+        var ep = _altEpisode;
+        ep.Moves++;
+        ep.CommandedSteps += altSteps;
+        ep.ResidualSteps  += residual;
 
         StatusChanged?.Invoke(
-            $"ALT backlash check ({prevAltDir}→{newAltDir}): " +
-            $"expected {Dms.Format(expected)}  actual {Dms.Format(actual)}  " +
-            $"deficit {deficitSteps:F0}st ({Dms.Format(expected - actual)})");
+            $"ALT backlash {ep.Dir} move {ep.Moves}: {altSteps}st" +
+            (ep.Moves == 1 ? $" + firmware compensation {ep.CompensationSteps}st" : "") +
+            $", expected {expected:F2}' moved {progress:+0.00;-0.00}' → residual {residual:F0}st " +
+            $"(episode {ep.ResidualSteps:F0}st){(responded ? " — ALT responded" : " — still in dead travel")}");
 
-        if (deficitSteps <= 0)
+        if (!responded)
         {
-            StatusChanged?.Invoke($"ALT backlash: actual {Dms.Format(actual)} ≥ expected {Dms.Format(expected)} — overshoot, no sample.");
+            if (ep.Moves >= MaxEpisodeMoves)
+            {
+                StatusChanged?.Invoke(
+                    $"ALT backlash: no response after {ep.Moves} moves ({ep.CommandedSteps}st) — abandoning the episode " +
+                    $"(dead travel ≥ {ep.CompensationSteps + ep.ResidualSteps:F0}st, not sampled).");
+                _altEpisode = null;
+            }
             return;
         }
+        _altEpisode = null;
 
-        AddSample(_backlashStepSamplesAlt, deficitSteps);
-        _settings.Calibration.BacklashStepSamplesAlt.Clear();
-        _settings.Calibration.BacklashStepSamplesAlt.AddRange(_backlashStepSamplesAlt);
+        double total = Math.Clamp(ep.CompensationSteps + ep.ResidualSteps, 0, MaxBacklashSteps);
+        AddSample(_backlashTotalStepsAlt, total);
+        _settings.Calibration.BacklashTotalStepsAlt.Clear();
+        _settings.Calibration.BacklashTotalStepsAlt.AddRange(_backlashTotalStepsAlt);
         _settings.Calibration.Save();
 
-        long backlashSteps = (long)_backlashStepSamplesAlt.Average();
-
+        long newCompensation = (long)Math.Round(Median(_backlashTotalStepsAlt));
         StatusChanged?.Invoke(
-            $"ALT backlash sample {_backlashStepSamplesAlt.Count}: " +
-            $"deficit {deficitSteps:F0}st → buf avg {backlashSteps}st");
+            $"ALT backlash sample {_backlashTotalStepsAlt.Count}: dead travel {total:F0}st = compensation " +
+            $"{ep.CompensationSteps}st + residual {ep.ResidualSteps:F0}st over {ep.Moves} move(s) → median {newCompensation}st");
 
+        if (newCompensation == _fwBacklashZ) return;
         try
         {
-            await _arduino.SendAsync($"SET BACKLASH Z {backlashSteps}", ct);
-            StatusChanged?.Invoke($"ALT backlash updated → {backlashSteps}st");
+            await _arduino.SendAsync($"SET BACKLASH Z {newCompensation}", ct);
+            StatusChanged?.Invoke($"ALT backlash updated {_fwBacklashZ}st → {newCompensation}st");
+            _fwBacklashZ = newCompensation;
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             StatusChanged?.Invoke($"ALT backlash update failed: {ex.Message}");
         }
     }
 
+    /// <summary>
+    /// Reads the firmware's ALT backlash state: <c>GET BACKLASH</c> → <c>X:0|Y:0|Z:743|ZDIR:+1|ALTDIR:UP</c>.
+    /// ALTDIR is what the firmware will judge this run's first ALT move against. Firmware 1.1 keeps
+    /// it in EEPROM, so it survives the reboot on every connect and STOP. Older firmware sends no
+    /// ALTDIR; the first move's compensation is then unknowable and backlash learning stays off.
+    /// </summary>
+    private async Task ReadFirmwareAltStateAsync(CancellationToken ct)
+    {
+        _fwBacklashZ     = null;
+        _fwAltDir        = null;
+        _fwReportsAltDir = false;
+        try
+        {
+            var reply = await _arduino.SendAsync("GET BACKLASH", ct);
+            foreach (var part in reply.Split('|'))
+            {
+                var kv = part.Split(':');
+                if (kv.Length != 2) continue;
+                string key = kv[0].Trim(), val = kv[1].Trim();
+                if (key == "Z" && long.TryParse(val, out var z))
+                    _fwBacklashZ = z;
+                else if (key == "ALTDIR")
+                {
+                    _fwReportsAltDir = true;
+                    _fwAltDir        = val is "UP" or "DOWN" ? val : null;   // NONE = nothing remembered yet
+                }
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            StatusChanged?.Invoke($"ALT backlash: GET BACKLASH failed ({ex.Message}) — backlash learning off this run.");
+            _fwBacklashZ = null;
+            _fwReportsAltDir = false;
+            return;
+        }
+
+        if (_fwBacklashZ is null || !_fwReportsAltDir)
+        {
+            StatusChanged?.Invoke(
+                "ALT backlash: firmware does not report its last ALT direction (needs firmware 1.1) — " +
+                "backlash learning off this run.");
+            _fwReportsAltDir = false;
+            return;
+        }
+        Diagnostic?.Invoke($"ALT backlash: firmware compensation {_fwBacklashZ}st, last ALT direction {_fwAltDir ?? "none"}");
+    }
+
+    private void DiscardLegacyBacklashSamples()
+    {
+        var legacy = _settings.Calibration.BacklashStepSamplesAlt;
+        if (legacy.Count == 0) return;
+        StatusChanged?.Invoke(
+            $"ALT backlash: discarding {legacy.Count} old samples [{string.Join(", ", legacy.Select(v => v.ToString("F0")))}] — " +
+            "they mixed totals with post-compensation residuals (item 3). Relearning totals from the next reversal.");
+        legacy.Clear();
+        _settings.Calibration.Save();
+    }
+
+    private sealed class AltDeadTravelEpisode
+    {
+        public AltDeadTravelEpisode(string dir, long compensationSteps)
+        {
+            Dir               = dir;
+            CompensationSteps = compensationSteps;
+        }
+
+        public string Dir               { get; }
+        public long   CompensationSteps { get; }   // firmware compensation added to the reversal move
+        public double ResidualSteps     { get; set; }
+        public long   CommandedSteps    { get; set; }
+        public int    Moves             { get; set; }
+    }
+
     // ── Single measurement ────────────────────────────────────────────────────
 
     /// <summary>
-    /// Starts one TPPA alignment cycle and reads <see cref="ITppaClient.Messages"/>
-    /// until the alignment result arrives, applying the measuring-phase gate
-    /// (progress ≥ 1 must precede the result).
+    /// Reads <see cref="ITppaClient.Messages"/> until the next successful alignment result and
+    /// returns it. Used for the iteration-start measurement, right after TPPA was (re)started.
     /// </summary>
     private async Task<TppaResult> MeasureAsync(CancellationToken ct)
     {
@@ -549,13 +716,115 @@ public sealed class AlignmentLoop
         throw new InvalidOperationException("TPPA stream closed before a successful alignment result arrived.");
     }
 
+    /// <summary>
+    /// Reads the TPPA result that measures a correction, discarding the ones that cannot.
+    /// </summary>
+    /// <remarks>
+    /// TPPA runs continuously and starts its next exposure within ~1 ms of publishing each
+    /// result, and the loop fires every MOVE off such a result — so the exposure that follows is
+    /// taken while the motors run. For any move shorter than one TPPA cycle (~2 s) its result
+    /// arrives after DONE, where draining the queue cannot catch it. Against NINA's millisecond
+    /// log (211 corrections, 2026-07-06 to 09-10) 57 in-cycle reads were certain overlaps, and they
+    /// reported a median ~7 % of the real movement (project memory, pending item 15).
+    /// <para>
+    /// TEMPORARY workaround: discard results received before DONE, then skip the first
+    /// <see cref="PluginSettings.PostMoveResultsToSkip"/> received after it; the next one's
+    /// exposure began after a post-DONE publish and cannot overlap the move. Every discarded,
+    /// skipped and accepted result is logged with its arrival relative to DONE, and the summary
+    /// line carries the skipped→accepted difference — the size of what the skip removed — so the
+    /// workaround can be judged from the session logs.
+    /// </para>
+    /// </remarks>
+    private async Task<TppaResult> MeasureAfterMoveAsync(
+        string label, TppaResult trigger, DateTime moveSentAt, DateTime moveDoneAt, CancellationToken ct)
+    {
+        int    skipTarget = Math.Max(0, _settings.PostMoveResultsToSkip);
+        string tag        = $"[post-move {label}]";
+        double moveSecs   = (moveDoneAt - moveSentAt).TotalSeconds;
+
+        Diagnostic?.Invoke(
+            $"{tag} trigger rx {trigger.ReceivedAt:HH:mm:ss.fff}  MOVE sent {moveSentAt:HH:mm:ss.fff}  " +
+            $"DONE {moveDoneAt:HH:mm:ss.fff} (move {moveSecs:F3} s)  skip {skipTarget}");
+
+        int    preDone = 0, skipped = 0, failures = 0;
+        bool   lastWasFail  = false;
+        double lastProgress = 0;
+        TppaAlignmentResponse? firstSkipped = null;
+
+        await foreach (var msg in _tppa.Messages.WithCancellation(ct))
+        {
+            string at = SinceDone(msg.ReceivedAt, moveDoneAt);
+
+            if (msg is TppaProgressResponse p)
+            {
+                // One count per retry cycle (TPPA sends ~10 countdown ticks per failed solve).
+                bool fail = p.Status.Contains("fail", StringComparison.OrdinalIgnoreCase);
+                if (fail && p.ReceivedAt >= moveDoneAt && (!lastWasFail || p.Progress < lastProgress))
+                {
+                    failures++;
+                    Diagnostic?.Invoke($"{tag} plate solve failed, rx {at}");
+                }
+                lastWasFail  = fail;
+                lastProgress = p.Progress;
+                continue;
+            }
+            if (msg is not TppaAlignmentResponse { StatusCode: 200 } r) continue;
+            lastWasFail = false;
+
+            if (r.ReceivedAt < moveDoneAt)
+            {
+                preDone++;
+                Diagnostic?.Invoke($"{tag} DISCARD result rx {at} (before DONE): {Signed(r)}");
+                continue;
+            }
+            if (skipped < skipTarget)
+            {
+                skipped++;
+                firstSkipped ??= r;
+                Diagnostic?.Invoke(
+                    $"{tag} SKIP {skipped}/{skipTarget} result rx {at} — exposure likely overlapped the move, NOT used: {Signed(r)}");
+                continue;
+            }
+
+            Diagnostic?.Invoke($"{tag} ACCEPT result rx {at}: {Signed(r)}");
+            string delta = firstSkipped is null ? "" :
+                $"  skipped→accepted ΔAZ {r.AzimuthError - firstSkipped.AzimuthError:+0.00;-0.00}' " +
+                $"ΔALT {r.AltitudeError - firstSkipped.AltitudeError:+0.00;-0.00}'";
+            Diagnostic?.Invoke(
+                $"{tag} summary: move {moveSecs:F3} s  discarded-before-DONE {preDone}  " +
+                $"solve-failures-after-DONE {failures}  skipped {skipped}  accepted {at}{delta}");
+            return TppaResult.From(r);
+        }
+
+        throw new InvalidOperationException("TPPA stream closed before a successful alignment result arrived.");
+    }
+
+    private static string SinceDone(DateTime t, DateTime done)
+    {
+        double s = (t - done).TotalSeconds;
+        return $"{t:HH:mm:ss.fff} (DONE{(s < 0 ? "-" : "+")}{Math.Abs(s):F3} s)";
+    }
+
+    private static string Signed(TppaAlignmentResponse r)
+        => $"AZ {r.AzimuthError:+0.00;-0.00}'  ALT {r.AltitudeError:+0.00;-0.00}'";
+
     // ── Measurement logging ───────────────────────────────────────────────────
 
+    /// <summary>
+    /// Writes one reading to the session log and publishes it as <see cref="MeasurementReceived"/>.
+    /// Both measurement sites (the iteration-start 3-point measure and the in-cycle read after a
+    /// correction) route through here, so the event and the log can never disagree.
+    /// </summary>
     private void LogMeasurement(string label, TppaResult r)
-        => StatusChanged?.Invoke(
+    {
+        StatusChanged?.Invoke(
             $"[{label}]  AZ {Dms.Format(r.AzimuthError)} {r.AzDirection}  " +
             $"ALT {Dms.Format(r.AltitudeError)} {r.AltDirection}  " +
             $"Total {Dms.Format(r.TotalError)}");
+
+        MeasurementReceived?.Invoke(new MeasurementInfo(
+            label, r.AzimuthError, r.AltitudeError, r.TotalError, r.AzDirection, r.AltDirection));
+    }
 
     // ── Post-PA homing ────────────────────────────────────────────────────────
 

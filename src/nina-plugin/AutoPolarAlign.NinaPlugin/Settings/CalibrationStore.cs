@@ -41,17 +41,24 @@ public class CalibrationStore
 
     public List<double> CoeffSamplesAz          { get; set; } = new();
     public List<double> CoeffSamplesAlt         { get; set; } = new();
-    // ALT backlash is mechanical dead travel — a step quantity, not an angular one.
-    public List<double> BacklashStepSamplesAlt  { get; set; } = new();
+    // ALT backlash is mechanical dead travel — a step quantity, not an angular one. One entry
+    // per measured reversal: the TOTAL dead travel (firmware compensation + residual), 2026-09-10.
+    public List<double> BacklashTotalStepsAlt   { get; set; } = new();
 
+    // Superseded 2026-09-10. It mixed totals with post-compensation residuals, so its average
+    // drifted down every time it was used (item 3). Still read — including by the settings.json
+    // migration — only so AlignmentLoop can discard it once, with a log line.
+    public List<double> BacklashStepSamplesAlt  { get; set; } = new();
     [JsonIgnore]
     public bool IsEmpty =>
-        CoeffSamplesAz.Count == 0 && CoeffSamplesAlt.Count == 0 && BacklashStepSamplesAlt.Count == 0;
+        CoeffSamplesAz.Count == 0 && CoeffSamplesAlt.Count == 0
+        && BacklashTotalStepsAlt.Count == 0 && BacklashStepSamplesAlt.Count == 0;
 
     public void Clear()
     {
         CoeffSamplesAz.Clear();
         CoeffSamplesAlt.Clear();
+        BacklashTotalStepsAlt.Clear();
         BacklashStepSamplesAlt.Clear();
     }
 
