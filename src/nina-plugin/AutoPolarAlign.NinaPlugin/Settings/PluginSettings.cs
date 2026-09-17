@@ -1,4 +1,5 @@
 ﻿using System.ComponentModel;
+using System.Globalization;
 using System.IO;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
@@ -116,7 +117,7 @@ public class PluginSettings : INotifyPropertyChanged
             {
                 // Refuse rather than silently invent a second level: keep what is in force and
                 // say why. Re-raising LevelsText reverts the editor to the live value.
-                LevelsError = $"Needs at least {MinLevels} levels — keeping {string.Join(" ", LevelsArcsec)}. " +
+                LevelsError = $"Needs at least {MinLevels} levels — keeping {LevelsText}. " +
                               "With one level there is no band below the target, so a single implausible " +
                               "correction would be accepted as converged.";
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(LevelsText)));
@@ -134,12 +135,33 @@ public class PluginSettings : INotifyPropertyChanged
         }
     }
 
-    /// <summary>UI-facing editor form: space-separated integer arcseconds, e.g. "40 90 900".</summary>
+    /// <summary>
+    /// UI-facing editor form: space-separated levels in the largest whole unit each one allows,
+    /// e.g. "40 90 15m". See <see cref="ParseLevels"/> for what it accepts back.
+    /// </summary>
     [JsonIgnore]
     public string LevelsText
     {
-        get => string.Join(" ", LevelsArcsec);
-        set => LevelsArcsec = ParseLevels(value);
+        get => string.Join(" ", LevelsArcsec.Select(FormatLevel));
+        set
+        {
+            var levels = ParseLevels(value, out var rejected);
+
+            // A list with an unreadable token in it is refused whole, even when the readable ones
+            // would have been enough. Applying the good half would leave a configuration nobody
+            // chose, and the point of showing the error is that the user fixes the typo.
+            if (rejected.Count > 0)
+            {
+                LevelsError =
+                    $"Could not read {string.Join(", ", rejected.Select(t => $"\"{t}\""))} — keeping {LevelsText}. " +
+                    "Levels are e.g. 40 (arcsec), 1.5 (arcmin), 90m, 2d — separated by spaces, since " +
+                    "a comma is a decimal point here.";
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(LevelsText)));
+                return;
+            }
+
+            LevelsArcsec = levels;   // the too-few-levels check lives in that setter
+        }
     }
 
     /// <summary>The levels in arcminutes, the unit the loop and TPPA work in.</summary>
@@ -154,18 +176,83 @@ public class PluginSettings : INotifyPropertyChanged
     public double FloorArcmin => LevelsArcsec[0] / 60.0;
 
     /// <summary>
-    /// Whitespace-separated arcseconds → a normalised level list. Unparseable tokens are
-    /// ignored. The result may be too short to be usable — that is the caller's to judge,
-    /// so a typo cannot quietly become a working configuration.
+    /// Parses the editor's level list. Each token carries its own unit:
+    /// <list type="bullet">
+    /// <item><c>40s</c> <c>40"</c> — arcseconds</item>
+    /// <item><c>1.5m</c> <c>1.5'</c> — arcminutes</item>
+    /// <item><c>2d</c> <c>2°</c> — degrees</item>
+    /// <item><c>40</c> — a bare <b>integer</b> is arcseconds</item>
+    /// <item><c>1.5</c> — a bare <b>decimal</b> is arcminutes</item>
+    /// </list>
+    /// so <c>40 1.5 90m 2d</c> is 40", 90", 90' and 2°. Both <c>.</c> and <c>,</c> are decimal
+    /// separators, which is why a comma cannot also separate tokens — use spaces (or <c>;</c>).
+    /// Values are rounded to whole arcseconds, well below anything TPPA can resolve.
+    /// <para>
+    /// Whether a bare token is "decimal" is judged on how it was <i>written</i>, not its value:
+    /// <c>2.0</c> is 2 arcminutes, <c>2</c> is 2 arcseconds. The rule is then visible in the text
+    /// rather than hidden in the arithmetic.
+    /// </para>
+    /// Unparseable tokens are ignored, and the result may be too short to be usable — that is the
+    /// caller's to judge, so a typo cannot quietly become a working configuration.
     /// </summary>
-    public static List<int> ParseLevels(string? text)
+    public static List<int> ParseLevels(string? text) => ParseLevels(text, out _);
+
+    /// <inheritdoc cref="ParseLevels(string?)"/>
+    /// <param name="rejected">
+    /// Tokens that could not be read, or that came out zero or negative. They are reported rather
+    /// than dropped: silently ignoring one would leave the user running a level list they did not
+    /// type — <c>40 90 oops 900</c> would become <c>40 90 15m</c> with nothing said.
+    /// </param>
+    public static List<int> ParseLevels(string? text, out List<string> rejected)
     {
         var parsed = new List<int>();
-        foreach (var tok in (text ?? "").Split(new[] { ' ', '\t', ',', ';' }, StringSplitOptions.RemoveEmptyEntries))
-            if (int.TryParse(tok.Trim(), out var v))
-                parsed.Add(v);
+        rejected = new List<string>();
+
+        foreach (var raw in (text ?? "").Split(new[] { ' ', '\t', '\r', '\n', ';' }, StringSplitOptions.RemoveEmptyEntries))
+        {
+            var tok = raw.Trim();
+            if (tok.Length == 0) continue;
+
+            double toArcsec = 0;   // 0 = no explicit unit yet
+            switch (tok[^1])
+            {
+                case 's' or 'S' or '"':  toArcsec = 1;    tok = tok[..^1]; break;
+                case 'm' or 'M' or '\'': toArcsec = 60;   tok = tok[..^1]; break;
+                case 'd' or 'D' or '°':  toArcsec = 3600; tok = tok[..^1]; break;
+            }
+
+            if (toArcsec == 0)
+                toArcsec = tok.Contains('.') || tok.Contains(',') ? 60 : 1;
+
+            if (!double.TryParse(tok.Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var v))
+            {
+                rejected.Add(raw.Trim());
+                continue;
+            }
+
+            // Also catches a value so small it rounds away: 0.4s is not a level, it is a typo.
+            int arcsec = (int)Math.Round(v * toArcsec);
+            if (arcsec <= 0)
+            {
+                rejected.Add(raw.Trim());
+                continue;
+            }
+
+            parsed.Add(arcsec);
+        }
+
         return NormaliseLevels(parsed);
     }
+
+    /// <summary>
+    /// Renders one level in the largest unit that keeps it whole, so the editor shows
+    /// <c>40 90 15m 2d</c> rather than <c>40 90 900 7200</c>. Round-trips through
+    /// <see cref="ParseLevels"/> exactly.
+    /// </summary>
+    public static string FormatLevel(int arcsec)
+        => arcsec % 3600 == 0 ? $"{arcsec / 3600}d"
+         : arcsec % 60   == 0 ? $"{arcsec / 60}m"
+         : arcsec.ToString(CultureInfo.InvariantCulture);
 
     /// <summary>Positive, sorted, deduplicated, at most <see cref="MaxLevels"/>. May be empty.</summary>
     public static List<int> NormaliseLevels(IEnumerable<int>? levels)
@@ -202,7 +289,7 @@ public class PluginSettings : INotifyPropertyChanged
             double ratio  = (double)levels[i + 1] / levels[i];
             int    needed = (int)Math.Ceiling(Math.Log(ratio) / Math.Log(1.0 / keep));
             anyOverCap |= needed > maxCorrectionsPerIteration;
-            bands.Add($"{levels[i]}\"→{levels[i + 1]}\" ({ratio:F1}x) ≈{needed}");
+            bands.Add($"{FormatLevel(levels[i])}→{FormatLevel(levels[i + 1])} ({ratio:F1}x) ≈{needed}");
         }
 
         var text = $"Corrections to cross each band at {aggressivenessPercent}%, entering at the top of it: " +

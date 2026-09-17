@@ -26,7 +26,7 @@
     <sys:String x:Key="TipSlewAz">Azimuth TPPA slews to for its three measurement points. East and West presets differ mainly in this.</sys:String>
     <sys:String x:Key="TipSlewAlt">Altitude TPPA slews to for its three measurement points.</sys:String>
 
-    <sys:String x:Key="TipLevels">Error levels in arcseconds, ascending, space separated (e.g. 40 90 900). An axis entering an iteration between two levels is corrected until it drops below the next one down; that crossing ends its work for the iteration and the run takes a fresh 3-point measurement. The lowest level is the convergence threshold; anything above the highest is the open-ended top band. 2 to 6 levels; they are sorted and deduplicated for you.</sys:String>
+    <sys:String x:Key="TipLevels">Error levels, space separated, in any order — e.g. "40 90 15m" or "40 1.5 90m 2d".&#10;&#10;Units: 40s / 40" = arcseconds, 1.5m / 1.5' = arcminutes, 2d / 2° = degrees. With no suffix, a whole number is arcseconds and a decimal is arcminutes, so 40 is 40" but 1.5 is 1.5'. Either . or , works as the decimal point (which is why a comma cannot separate values — use spaces).&#10;&#10;An axis entering an iteration between two levels is corrected until it drops below the next one down; that crossing ends its work for the iteration and the run takes a fresh 3-point measurement. The lowest level is the convergence threshold; anything above the highest is the open-ended top band.&#10;&#10;2 to 6 levels. They are sorted, deduplicated and rounded to whole arcseconds, then shown back in the largest unit that keeps each one whole.</sys:String>
     <sys:String x:Key="TipMaxIterations">Hard cap on outer iterations — each one is a full TPPA stop / start / 3-point measure, roughly 50–60 s. Reaching it ends the run as "MaxIterations" rather than converged.</sys:String>
     <sys:String x:Key="TipProbeSteps">Steps commanded on an axis whose coefficient is not yet learned, to measure how far it actually moves. Only used with an empty calibration buffer; an axis already below the lowest level is never probed.</sys:String>
     <sys:String x:Key="TipAggressiveness">What fraction of the remaining error each correction aims to close, in every band. Below 100% it is what stops a correction overshooting through zero. 50% halves the error per correction.</sys:String>
@@ -136,7 +136,7 @@
                     <StackPanel Grid.Row="0" Grid.Column="1" Grid.ColumnSpan="2" Orientation="Horizontal">
                         <TextBox Width="160" ToolTip="{StaticResource TipLevels}"
                                  Text="{Binding Settings.LevelsText, UpdateSourceTrigger=LostFocus}"/>
-                        <TextBlock Text="arcseconds, ascending" Style="{StaticResource OptLbl}" Margin="4,0,0,0"/>
+                        <TextBlock Text="plain = arcsec, 1.5 = arcmin, s/m/d" Style="{StaticResource OptLbl}" Margin="4,0,0,0"/>
                     </StackPanel>
                     <TextBlock Grid.Row="1" Grid.Column="0" Text="Max iterations:" Style="{StaticResource OptLbl}" ToolTip="{StaticResource TipMaxIterations}"/>
                     <TextBox   Grid.Row="1" Grid.Column="1" ToolTip="{StaticResource TipMaxIterations}" Text="{Binding Settings.MaxIterations}"/>
