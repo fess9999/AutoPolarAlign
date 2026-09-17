@@ -58,39 +58,48 @@ public class LevelsTests
         Assert.Equal(new[] { 40 / 60.0, 90 / 60.0, 900 / 60.0 }, s.LevelsArcmin);
     }
 
-    // ── Rule 11: is every bounded band actually crossable? ────────────────────
+    // ── Rule 11, as a sizing hint ─────────────────────────────────────────────
 
     [Fact]
-    public void ValidateLevels_SilentWhenEveryBandIsReachable()
+    public void DescribeBands_ReportsCorrectionsPerBand()
     {
-        // 40→90 is 2.25x (2 corrections at 50%), 90→900 is 10x (4) — both within a cap of 5.
-        Assert.Null(PluginSettings.ValidateLevels(new[] { 40, 90, 900 }, 50, 5));
+        // 40→90 is 2.25x → 2 corrections at 50%; 90→900 is 10x → 4.
+        var hint = PluginSettings.DescribeBands(new[] { 40, 90, 900 }, 50, 5);
+
+        Assert.NotNull(hint);
+        Assert.Matches(@"40""→90"" \(2\.\dx\) ≈2", hint);
+        Assert.Contains("90\"→900\" (10.0x) ≈4", hint);
+        Assert.DoesNotContain("not a stall", hint);   // nothing here exceeds the cap
     }
 
     [Fact]
-    public void ValidateLevels_WarnsWhenABandNeedsMoreCorrectionsThanTheCap()
+    public void DescribeBands_OverTheCap_SaysItIsNotAStall()
     {
-        // The same levels at the OLD effective rate (Aggressiveness 50 × Damper 70 = 35%):
-        // the 10x band needs ceil(log 10 / log(1/0.65)) = 6 corrections, more than the cap of 5.
-        // An axis would burn the cap every iteration and the run would die at MaxIterations.
-        var warning = PluginSettings.ValidateLevels(new[] { 40, 90, 900 }, 35, 5);
+        // The same levels at the OLD effective rate (Aggressiveness 50 × Damper 70 = 35%): the
+        // 10x band needs 6 corrections against a cap of 5. That is NOT a failure — the iteration
+        // ends at the cap and the next one carries on from the improved error, so the band simply
+        // takes two iterations to cross. The hint says so rather than crying wolf.
+        var hint = PluginSettings.DescribeBands(new[] { 40, 90, 900 }, 35, 5);
 
-        Assert.NotNull(warning);
-        Assert.Contains("90\"→900\"", warning);
-        Assert.Contains("MaxCorrectionsPerIteration", warning);
+        Assert.NotNull(hint);
+        Assert.Contains("≈6", hint);
+        Assert.Contains("not a stall", hint);
     }
 
     [Fact]
-    public void ValidateLevels_IgnoresTheUnboundedTopBand()
+    public void DescribeBands_OnlyBoundedBands_AreDescribed()
     {
-        // Only consecutive pairs are checked. Starting far above the top level is fine — it
-        // just costs extra iterations, which is the intended behaviour, not a misconfiguration.
-        Assert.Null(PluginSettings.ValidateLevels(new[] { 40, 60 }, 50, 5));
+        // The top band is open-ended, so there is nothing to size: two levels, one band.
+        var hint = PluginSettings.DescribeBands(new[] { 40, 60 }, 50, 5);
+
+        Assert.NotNull(hint);
+        Assert.Contains("40\"→60\"", hint);
+        Assert.Equal(2, hint!.Split('→').Length);   // one arrow = one band described
     }
 
     [Fact]
-    public void ValidateLevels_SingleLevel_HasNoBandToCheck()
+    public void DescribeBands_SingleLevel_HasNoBandToDescribe()
     {
-        Assert.Null(PluginSettings.ValidateLevels(new[] { 40 }, 10, 1));
+        Assert.Null(PluginSettings.DescribeBands(new[] { 40 }, 10, 1));
     }
 }

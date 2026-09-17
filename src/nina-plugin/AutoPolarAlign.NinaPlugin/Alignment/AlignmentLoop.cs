@@ -156,8 +156,8 @@ public sealed class AlignmentLoop
         Diagnostic?.Invoke(
             $"Levels (arcsec): {string.Join(" ", _settings.LevelsArcsec)}  ·  Aggressiveness {_settings.AggressivenessPercent}%  ·  " +
             $"MaxCorrectionsPerIteration {_settings.MaxCorrectionsPerIteration}  ·  MaxIterations {_settings.MaxIterations}");
-        if (_settings.LevelsWarning is string levelsWarning)
-            StatusChanged?.Invoke($"Level check: {levelsWarning}");
+        if (_settings.LevelsHint is string levelsHint)
+            Diagnostic?.Invoke(levelsHint);
 
         Diagnostic?.Invoke(
             $"Post-move read policy: discard TPPA results received before a move's DONE, then skip " +

@@ -130,16 +130,17 @@
                     <TextBlock Grid.Row="5" Grid.Column="0" Text="Max steps:" Style="{StaticResource OptLbl}"
                                ToolTip="Hard cap on steps sent per correction (both axes)."/>
                     <TextBox   Grid.Row="5" Grid.Column="1" Text="{Binding Settings.MaxSteps}"/>
-                    <!-- Rule-11 check: a band too wide for the aggressiveness and correction cap can
-                         never be crossed, and the run would die at MaxIterations with no explanation. -->
+                    <!-- Band sizing hint, not a warning: exhausting the correction cap is not a
+                         stall — the iteration ends and the next one carries on from the improved
+                         error, so a wide band just costs an extra iteration to cross. -->
                     <TextBlock Grid.Row="6" Grid.Column="0" Grid.ColumnSpan="3" TextWrapping="Wrap" FontSize="10"
-                               Foreground="#DDAA33" Margin="0,2,0,0"
-                               Text="{Binding Settings.LevelsWarning}">
+                               Foreground="#888888" Margin="0,2,0,0"
+                               Text="{Binding Settings.LevelsHint}">
                         <TextBlock.Style>
                             <Style TargetType="TextBlock">
                                 <Setter Property="Visibility" Value="Visible"/>
                                 <Style.Triggers>
-                                    <DataTrigger Binding="{Binding Settings.LevelsWarning}" Value="{x:Null}">
+                                    <DataTrigger Binding="{Binding Settings.LevelsHint}" Value="{x:Null}">
                                         <Setter Property="Visibility" Value="Collapsed"/>
                                     </DataTrigger>
                                 </Style.Triggers>

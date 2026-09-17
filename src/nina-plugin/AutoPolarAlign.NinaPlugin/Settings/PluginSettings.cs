@@ -84,7 +84,7 @@ public class PluginSettings : INotifyPropertyChanged
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(LevelsArcsec)));
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(LevelsText)));
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(LevelsArcmin)));
-            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(LevelsWarning)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(LevelsHint)));
             Save();
         }
     }
@@ -134,45 +134,52 @@ public class PluginSettings : INotifyPropertyChanged
     }
 
     /// <summary>
-    /// Rule 11: bands, aggressiveness and the correction cap are coupled. Crossing a band of
-    /// ratio r takes ceil(log r / log(1/(1-aggr))) corrections at a fixed fraction-of-error
-    /// correction, so a band that needs more than <see cref="MaxCorrectionsPerIteration"/> can
-    /// never be crossed — the axis burns the cap every iteration and the run dies at
-    /// MaxIterations with nothing in the log to explain it. Only bounded bands are checked; the
-    /// top band is open-ended and merely costs extra iterations, which is correct behaviour.
+    /// Rule 11, as a sizing hint rather than a warning. Crossing a band of ratio r takes
+    /// ceil(log r / log(1/(1-aggr))) corrections, which is the useful number when spacing levels
+    /// against the aggressiveness.
+    /// <para>
+    /// It is deliberately NOT an error. Exhausting <see cref="MaxCorrectionsPerIteration"/> is not
+    /// a stall: the iteration simply ends, and the next one re-measures and carries on from the
+    /// improved error, so a band needing more corrections than the cap just costs one extra
+    /// iteration to cross. Note also that the count assumes an error entering at the very TOP of
+    /// the band, which for a wide top band never happens — a 2°20' start reaches 90" in ~11
+    /// corrections at 35%, not the 26 that crossing the whole 90"–6000000" span would take.
+    /// </para>
     /// </summary>
-    /// <returns>A warning, or null when every bounded band is reachable.</returns>
-    public static string? ValidateLevels(IReadOnlyList<int> levels, int aggressivenessPercent, int maxCorrectionsPerIteration)
+    /// <returns>A per-band summary, or null when there is no bounded band to describe.</returns>
+    public static string? DescribeBands(IReadOnlyList<int> levels, int aggressivenessPercent, int maxCorrectionsPerIteration)
     {
         if (levels is null || levels.Count < 2) return null;
         double keep = 1.0 - Math.Clamp(aggressivenessPercent, 1, 99) / 100.0;
-        var offenders = new List<string>();
+        var    bands = new List<string>();
+        bool   anyOverCap = false;
 
         for (int i = 0; i + 1 < levels.Count; i++)
         {
             double ratio  = (double)levels[i + 1] / levels[i];
             int    needed = (int)Math.Ceiling(Math.Log(ratio) / Math.Log(1.0 / keep));
-            if (needed > maxCorrectionsPerIteration)
-                offenders.Add($"{levels[i]}\"→{levels[i + 1]}\" ({ratio:F1}x) needs {needed}");
+            anyOverCap |= needed > maxCorrectionsPerIteration;
+            bands.Add($"{levels[i]}\"→{levels[i + 1]}\" ({ratio:F1}x) ≈{needed}");
         }
 
-        if (offenders.Count == 0) return null;
-        return $"At {aggressivenessPercent}% aggressiveness these bands need more than " +
-               $"MaxCorrectionsPerIteration ({maxCorrectionsPerIteration}) corrections to cross, so an axis " +
-               $"can stall in them: {string.Join("; ", offenders)}. Widen aggressiveness, raise the cap, " +
-               $"or space the levels more closely.";
+        var text = $"Corrections to cross each band at {aggressivenessPercent}%, entering at the top of it: " +
+                   string.Join(", ", bands) + ".";
+        if (anyOverCap)
+            text += $" A band needing more than Max corrections/iter ({maxCorrectionsPerIteration}) is not a stall — " +
+                    "it just takes an extra iteration to cross.";
+        return text;
     }
 
-    /// <summary>Live rule-11 warning for the current settings, or null. Bound by the Options page.</summary>
+    /// <summary>Live band sizing hint for the current settings. Bound by the Options page.</summary>
     [JsonIgnore]
-    public string? LevelsWarning => ValidateLevels(LevelsArcsec, AggressivenessPercent, MaxCorrectionsPerIteration);
+    public string? LevelsHint => DescribeBands(LevelsArcsec, AggressivenessPercent, MaxCorrectionsPerIteration);
 
     private int _maxCorrectionsPerIteration = 5;
     /// <summary>Cap on inner-loop TPAA cycles per outer iteration.</summary>
     public int MaxCorrectionsPerIteration
     {
         get => _maxCorrectionsPerIteration;
-        set { Set(ref _maxCorrectionsPerIteration, value); PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(LevelsWarning))); }
+        set { Set(ref _maxCorrectionsPerIteration, value); PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(LevelsHint))); }
     }
 
     private int _aggressivenessPercent = 50;
@@ -185,7 +192,7 @@ public class PluginSettings : INotifyPropertyChanged
     public int AggressivenessPercent
     {
         get => _aggressivenessPercent;
-        set { Set(ref _aggressivenessPercent, Math.Clamp(value, 1, 100)); PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(LevelsWarning))); }
+        set { Set(ref _aggressivenessPercent, Math.Clamp(value, 1, 100)); PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(LevelsHint))); }
     }
 
     private int _postMoveResultsToSkip = 1;
