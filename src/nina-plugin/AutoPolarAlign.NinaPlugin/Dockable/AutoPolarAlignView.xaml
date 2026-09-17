@@ -196,8 +196,7 @@
                         </Grid>
                         <local:ErrorChartControl Grid.Row="1"
                             ItemsSource="{Binding ChartPoints}"
-                            Floor="{Binding Settings.FloorArcmin}"
-                            Ceiling="{Binding Settings.CeilingArcmin}"
+                            Levels="{Binding Settings.LevelsArcmin}"
                             ZoomFactor="{Binding ChartZoom, Mode=TwoWay}"
                             ToolTip="Mouse wheel to zoom"/>
                     </Grid>

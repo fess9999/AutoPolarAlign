@@ -154,6 +154,12 @@ public sealed class AlignmentLoop
         _altEpisode = null;
 
         Diagnostic?.Invoke(
+            $"Levels (arcsec): {string.Join(" ", _settings.LevelsArcsec)}  ·  Aggressiveness {_settings.AggressivenessPercent}%  ·  " +
+            $"MaxCorrectionsPerIteration {_settings.MaxCorrectionsPerIteration}  ·  MaxIterations {_settings.MaxIterations}");
+        if (_settings.LevelsWarning is string levelsWarning)
+            StatusChanged?.Invoke($"Level check: {levelsWarning}");
+
+        Diagnostic?.Invoke(
             $"Post-move read policy: discard TPPA results received before a move's DONE, then skip " +
             $"{Math.Max(0, _settings.PostMoveResultsToSkip)} received after it (TEMPORARY item-15 workaround: " +
             $"the first one comes from an exposure TPPA started while the motors were running). " +
@@ -180,8 +186,17 @@ public sealed class AlignmentLoop
                 return;
             }
 
-            // ── Convergence gate ──────────────────────────────────────────────
-            if (IsConverged(initial) && WithinCeiling(initial))
+            // ── Per-axis band assignment, fixed for this iteration ────────────
+            // Each axis has one job: get below the next level down. Band 1 (already under
+            // the lowest level) is converged and takes no corrections. See alg2.md.
+            var levels = _settings.LevelsArcmin;
+            var az     = AxisState.For("AZ",  initial.AzimuthError,  initial.AzDirection,  levels);
+            var alt    = AxisState.For("ALT", initial.AltitudeError, initial.AltDirection, levels);
+
+            // Convergence can be granted by the iteration-start reading alone (alg2 rule 6) —
+            // without it a run that arrives already aligned, or one restarted after a sign
+            // change put it under the lowest level, would have no way to finish.
+            if (az.Converged && alt.Converged)
             {
                 LoopCompleted?.Invoke(new LoopCompletedArgs
                 {
@@ -193,36 +208,19 @@ public sealed class AlignmentLoop
                 return;
             }
 
-            string azDir  = initial.AzDirection;   // "L" or "R" — direct from TPAA
-            string altDir = initial.AltDirection;  // "UP" or "DOWN"
+            StatusChanged?.Invoke($"Iteration {iteration}: {az.Describe()}, {alt.Describe()}");
 
-            // Per-axis branch selection, fixed for this iteration from the iteration-start
-            // reading. An axis above Ceiling is corrected aggressively (Aggressiveness% of
-            // its error, then this whole iteration is torn down and re-measured fresh —
-            // avoids committing fully to a possibly noisy/stale iteration-start measurement).
-            // An axis at or below Ceiling is corrected precisely (100%, all the way to zero)
-            // and may keep looping within this iteration. Either way Damper then scales the
-            // resulting step count, to guard against overshoot from coefficient/plate-solve noise.
-            bool azAggressive  = initial.AzimuthError  > _settings.CeilingArcmin;
-            bool altAggressive = initial.AltitudeError > _settings.CeilingArcmin;
-            bool anyAggressive = azAggressive || altAggressive;
+            var current    = initial;
+            int innerCount = 0;
 
-            double azTargetPercent  = (azAggressive  ? _settings.AggressivenessPercent : 100.0) * _settings.DamperPercent / 100.0;
-            double altTargetPercent = (altAggressive ? _settings.AggressivenessPercent : 100.0) * _settings.DamperPercent / 100.0;
-
-            var  current    = initial;
-            int  innerCount = 0;
-            bool azLocked   = false;   // true after AZ overshoots; skip AZ for remainder of iteration
-            bool altLocked  = false;   // true after ALT overshoots; skip ALT for remainder of iteration
-
-            // ── Inner loop: correct each axis independently until threshold ────
-            while (innerCount < _settings.MaxCorrectionsPerIteration)
+            // ── Inner loop: correct each axis until it crosses its own target level ───
+            while (innerCount < _settings.MaxCorrectionsPerIteration && !(az.Done && alt.Done))
             {
                 ct.ThrowIfCancellationRequested();
                 innerCount++;
 
-                long azSteps  = azLocked  ? 0 : ComputeSteps(current.AzimuthError,  _stepsPerArcminAz,  _settings.MaxSteps, azTargetPercent);
-                long altSteps = altLocked ? 0 : ComputeSteps(current.AltitudeError, _stepsPerArcminAlt, _settings.MaxSteps, altTargetPercent);
+                long azSteps  = az.Done  ? 0 : ComputeSteps(current.AzimuthError,  _stepsPerArcminAz,  _settings.MaxSteps);
+                long altSteps = alt.Done ? 0 : ComputeSteps(current.AltitudeError, _stepsPerArcminAlt, _settings.MaxSteps);
 
                 if (azSteps == 0 && altSteps == 0) break;
 
@@ -232,25 +230,25 @@ public sealed class AlignmentLoop
                 try
                 {
                     StatusChanged?.Invoke(
-                        $"Iteration {iteration}.{innerCount}: AZ {azDir} {azSteps}st, " +
-                        $"ALT {altDir} {altSteps}st…");
+                        $"Iteration {iteration}.{innerCount}: AZ {az.Dir} {azSteps}st, " +
+                        $"ALT {alt.Dir} {altSteps}st…");
 
                     _tppa.SuppressLog = true;
                     moveSentAt = DateTime.Now;
                     if (azSteps > 0 && altSteps > 0)
                     {
-                        PhaseChanged?.Invoke(new("Both",    azDir, altDir, azSteps, altSteps));
-                        await _arduino.MoveBothAsync(azDir, azSteps, altDir, altSteps, ct);
+                        PhaseChanged?.Invoke(new("Both",    az.Dir, alt.Dir, azSteps, altSteps));
+                        await _arduino.MoveBothAsync(az.Dir, azSteps, alt.Dir, altSteps, ct);
                     }
                     else if (azSteps > 0)
                     {
-                        PhaseChanged?.Invoke(new("MoveAZ",  azDir, "",     azSteps, 0));
-                        await _arduino.MoveAzAsync(azDir, azSteps, ct);
+                        PhaseChanged?.Invoke(new("MoveAZ",  az.Dir, "",      azSteps, 0));
+                        await _arduino.MoveAzAsync(az.Dir, azSteps, ct);
                     }
                     else
                     {
-                        PhaseChanged?.Invoke(new("MoveALT", "",    altDir, 0,       altSteps));
-                        await _arduino.MoveAltAsync(altDir, altSteps, ct);
+                        PhaseChanged?.Invoke(new("MoveALT", "",     alt.Dir, 0,       altSteps));
+                        await _arduino.MoveAltAsync(alt.Dir, altSteps, ct);
                     }
                     moveDoneAt = DateTime.Now;
                     PhaseChanged?.Invoke(MotorPhaseInfo.Idle);
@@ -270,9 +268,9 @@ public sealed class AlignmentLoop
                 // exactly when it remembers a direction and this move goes the other way. _fwAltDir
                 // was read from the firmware at run start and follows every ALT move since, so a
                 // "reversal" here is precisely a move the firmware compensated.
-                bool altReversal     = _fwReportsAltDir && altSteps > 0 && _fwAltDir is not null && _fwAltDir != altDir;
+                bool altReversal     = _fwReportsAltDir && altSteps > 0 && _fwAltDir is not null && _fwAltDir != alt.Dir;
                 long altCompensation = altReversal && _fwBacklashZ > 0 ? _fwBacklashZ.Value : 0;
-                if (altSteps > 0) _fwAltDir = altDir;   // only actual moves, not lock/threshold skips
+                if (altSteps > 0) _fwAltDir = alt.Dir;   // only actual moves, not skipped axes
 
                 StatusChanged?.Invoke($"Iteration {iteration}.{innerCount}: measuring…");
                 try
@@ -292,25 +290,16 @@ public sealed class AlignmentLoop
 
                 double? altCoeffUsed = _stepsPerArcminAlt;   // what altSteps was computed from, before this move updates it
                 UpdateCoefficients(before, current, azSteps, altSteps);
-                await UpdateAltBacklashAsync(before, current, altSteps, altDir, altReversal, altCompensation, altCoeffUsed, ct);
+                await UpdateAltBacklashAsync(before, current, altSteps, alt.Dir, altReversal, altCompensation, altCoeffUsed, ct);
 
-                // Per-axis overshoot detection — lock the flipped axis, keep correcting the other.
-                // Only an axis we actually moved can have overshot. An axis skipped this pass
-                // (below Floor) whose reading crosses zero has not overshot — that is plate-solve
-                // noise, and wind makes it common — so it must not be locked. Same rule as
-                // the _fwAltDir update above.
-                if (!azLocked && azSteps > 0 && current.AzDirection != azDir)
-                {
-                    azLocked = true;
-                    StatusChanged?.Invoke(
-                        $"Iteration {iteration}.{innerCount}: AZ direction flip ({azDir}→{current.AzDirection}), locked for this pass.");
-                }
-                if (!altLocked && altSteps > 0 && current.AltDirection != altDir)
-                {
-                    altLocked = true;
-                    StatusChanged?.Invoke(
-                        $"Iteration {iteration}.{innerCount}: ALT direction flip ({altDir}→{current.AltDirection}), locked for this pass.");
-                }
+                // Judge each axis against its own target level (alg2 rules 5, 6, 8, 9). An axis
+                // that crosses its target — or changes sign, or moves up a level, or jumps two
+                // bands at once — is done for this iteration; the other keeps correcting.
+                string label = $"Iteration {iteration}.{innerCount}";
+                ClassifyAxis(az,  before.AzimuthError,  before.AzDirection,
+                                  current.AzimuthError, current.AzDirection, azSteps,  label);
+                ClassifyAxis(alt, before.AltitudeError, before.AltDirection,
+                                  current.AltitudeError, current.AltDirection, altSteps, label);
 
                 IterationCompleted?.Invoke(new IterationResult
                 {
@@ -326,8 +315,8 @@ public sealed class AlignmentLoop
                                         : 1.0,
                     CoeffAz           = _stepsPerArcminAz,
                     CoeffAlt          = _stepsPerArcminAlt,
-                    AzDirection       = azDir,
-                    AltDirection      = altDir,
+                    AzDirection       = az.Dir,
+                    AltDirection      = alt.Dir,
                     AzSteps           = azSteps,
                     AltSteps          = altSteps,
                     InitialAzError    = initial.AzimuthError,
@@ -335,43 +324,16 @@ public sealed class AlignmentLoop
                     InitialTotalError = initial.TotalError,
                 });
 
-                // An axis we skipped keeps no claim on its iteration-start direction — adopt the
-                // latest reading, so that if a later pass brings it back above Floor we correct
-                // the way it is leaning now rather than the way it leaned before the iteration.
-                // (Done after IterationCompleted so the event still reports the direction used.)
-                if (!azLocked  && azSteps  == 0) azDir  = current.AzDirection;
-                if (!altLocked && altSteps == 0) altDir = current.AltDirection;
-
-                if (IsConverged(current))
+                if (az.Converged && alt.Converged)
                 {
-                    if (WithinCeiling(initial))
+                    LoopCompleted?.Invoke(new LoopCompletedArgs
                     {
-                        LoopCompleted?.Invoke(new LoopCompletedArgs
-                        {
-                            Reason     = LoopStopReason.Converged,
-                            FinalError = current.TotalError,
-                            Iterations = iteration
-                        });
-                        await HomeScrewsAsync(ct);
-                        return;
-                    }
-                    StatusChanged?.Invoke(
-                        $"Iteration {iteration}.{innerCount}: " +
-                        $"AZ {Dms.Format(current.AzimuthError)} ALT {Dms.Format(current.AltitudeError)} below floor " +
-                        $"but iter-start AZ {Dms.Format(initial.AzimuthError)} ALT {Dms.Format(initial.AltitudeError)} " +
-                        $"above ceiling ({_settings.CeilingArcmin:F2}') — one more pass.");
-                    break;
-                }
-
-                // At least one axis started this iteration above Ceiling — take exactly one
-                // correction, then re-measure fresh next iteration instead of continuing to
-                // correct within this same (possibly stale/noisy) TPPA session.
-                if (anyAggressive)
-                {
-                    StatusChanged?.Invoke(
-                        $"Iteration {iteration}.{innerCount}: iter-start error above ceiling — corrected " +
-                        $"(AZ {Dms.Format(current.AzimuthError)} ALT {Dms.Format(current.AltitudeError)}), starting a fresh iteration.");
-                    break;
+                        Reason     = LoopStopReason.Converged,
+                        FinalError = current.TotalError,
+                        Iterations = iteration
+                    });
+                    await HomeScrewsAsync(ct);
+                    return;
                 }
             }
 
@@ -393,27 +355,125 @@ public sealed class AlignmentLoop
         await HomeScrewsAsync(ct);
     }
 
-    // ── Convergence helpers ───────────────────────────────────────────────────
+    // ── Bands (alg2) ──────────────────────────────────────────────────────────
 
-    private bool IsConverged(TppaResult r)
-        => r.AzimuthError < _settings.FloorArcmin
-        && r.AltitudeError < _settings.FloorArcmin;
+    /// <summary>
+    /// One axis's state for a single outer iteration: which band its iteration-start reading
+    /// fell in, the level it must get below, and whether it is finished.
+    /// </summary>
+    /// <remarks>
+    /// Bands over ascending <paramref name="levels"/> (arcmin): band 1 is below levels[0] — the
+    /// converged band; band k (2..N) spans [levels[k-2], levels[k-1]); band N+1 is everything
+    /// above the top level and is unbounded. An axis in band k must reach below levels[k-2],
+    /// which is <see cref="Target"/> — the same expression for the top band, whose target is the
+    /// top level itself.
+    /// </remarks>
+    private sealed class AxisState
+    {
+        private AxisState(string name, string dir, int band, double target, double[] levels)
+        {
+            Name = name; Dir = dir; Band = band; Target = target; Levels = levels;
+        }
 
-    // Returns true when the iteration's starting error was already within Ceiling on both
-    // axes, meaning the current correction is a fine-tune rather than a first big swing.
-    private bool WithinCeiling(TppaResult iterStart)
-        => iterStart.AzimuthError  <= _settings.CeilingArcmin
-        && iterStart.AltitudeError <= _settings.CeilingArcmin;
+        public string   Name      { get; }
+        public double[] Levels    { get; }
+        public string   Dir       { get; set; }
+        public int      Band      { get; }
+        public double   Target    { get; }
+        public bool     Done      { get; set; }
+        public bool     Converged { get; set; }
+
+        public static AxisState For(string name, double error, string dir, double[] levels)
+        {
+            int band = BandOf(error, levels);
+            var a = new AxisState(name, dir, band, band >= 2 ? levels[band - 2] : 0.0, levels)
+            {
+                Converged = band == 1,
+            };
+            a.Done = a.Converged;
+            return a;
+        }
+
+        public static int BandOf(double error, double[] levels)
+        {
+            for (int i = 0; i < levels.Length; i++)
+                if (error < levels[i]) return i + 1;
+            return levels.Length + 1;
+        }
+
+        /// <summary>
+        /// Rule 8's threshold — the level below this axis's target. Landing under it means a
+        /// whole band was skipped, which is either a bad reading or a badly wrong coefficient,
+        /// so it must not be allowed to grant convergence. Null in band 2, where the target is
+        /// already the lowest level and a skip is impossible.
+        /// </summary>
+        public double? SkipThreshold => Band >= 3 ? Levels[Band - 3] : (double?)null;
+
+        public string Describe()
+            => Converged
+                ? $"{Name} converged at start"
+                : $"{Name} band {Band} → target {Dms.Format(Target)}";
+    }
+
+    /// <summary>
+    /// Applies alg2 rules 5, 6, 8 and 9 to one axis's correction, setting Done/Converged and
+    /// logging which rule fired. Order matters: a sign change or an upward crossing is judged
+    /// before a downward one, and a skipped band before the target itself.
+    /// </summary>
+    private void ClassifyAxis(AxisState a, double beforeError, string beforeDir,
+                              double afterError, string afterDir, long steps, string label)
+    {
+        if (a.Done || steps <= 0) return;   // an axis nobody moved cannot have crossed anything
+
+        if (beforeDir != afterDir)
+        {
+            a.Done = true;
+            StatusChanged?.Invoke(
+                $"{label}: {a.Name} changed sign ({beforeDir}→{afterDir}) at {Dms.Format(afterError)} — " +
+                "done for this iteration, re-measuring.");
+            return;
+        }
+
+        if (AxisState.BandOf(afterError, a.Levels) > a.Band)
+        {
+            a.Done = true;
+            StatusChanged?.Invoke(
+                $"{label}: {a.Name} got worse ({Dms.Format(beforeError)} → {Dms.Format(afterError)}), " +
+                "crossing a level upward — done for this iteration, re-measuring.");
+            return;
+        }
+
+        if (a.SkipThreshold is double skip && afterError < skip)
+        {
+            a.Done = true;
+            StatusChanged?.Invoke(
+                $"{label}: {a.Name} {Dms.Format(afterError)} cleared its target {Dms.Format(a.Target)} but skipped " +
+                $"the level below it ({Dms.Format(skip)}) — not converged, re-measuring.");
+            return;
+        }
+
+        if (afterError < a.Target)
+        {
+            a.Done      = true;
+            a.Converged = a.Band == 2;
+            StatusChanged?.Invoke(a.Converged
+                ? $"{label}: {a.Name} {Dms.Format(afterError)} is below the lowest level ({Dms.Format(a.Target)}) — converged."
+                : $"{label}: {a.Name} {Dms.Format(afterError)} crossed {Dms.Format(a.Target)} — done for this iteration.");
+        }
+    }
 
     // ── Step computation ──────────────────────────────────────────────────────
 
-    private long ComputeSteps(double errorArcmin, double? coeff, long maxSteps, double correctionPercent)
+    private long ComputeSteps(double errorArcmin, double? coeff, long maxSteps)
     {
-        if (coeff is null) return _settings.ProbeSteps;
+        // Floor before probe, deliberately. The old order probed any axis with an unknown
+        // coefficient however well aligned it already was: on 2026-09-15 ALT sat at 0' 9.2"
+        // and a 15000-step probe drove it to 38' 56.7", costing that run and most of the next.
         if (errorArcmin < _settings.FloorArcmin) return 0;
-        var raw = (long)(errorArcmin * coeff.Value * correctionPercent / 100.0);
+        if (coeff is null) return _settings.ProbeSteps;
+        var raw = (long)(errorArcmin * coeff.Value * _settings.AggressivenessPercent / 100.0);
         if (raw > maxSteps)
-            StatusChanged?.Invoke($"Step cap: {raw:N0} → {maxSteps:N0}  (coeff={coeff.Value:F0}, error={errorArcmin:F2}', corr={correctionPercent:F0}%)");
+            StatusChanged?.Invoke($"Step cap: {raw:N0} → {maxSteps:N0}  (coeff={coeff.Value:F0}, error={errorArcmin:F2}', aggr={_settings.AggressivenessPercent}%)");
         return Math.Clamp(raw, 1L, maxSteps);
     }
 

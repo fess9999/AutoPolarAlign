@@ -55,61 +55,138 @@ public class PluginSettings : INotifyPropertyChanged
     private int _probeSteps = 5000;
     public int ProbeSteps { get => _probeSteps; set => Set(ref _probeSteps, value); }
 
-    // ── Convergence algorithm ─────────────────────────────────────────────────
-    private double _floorArcmin = 0.5;   // 30 arcsec — practical precision limit of TPPA
-    /// <summary>Per-axis error below which a correction is considered complete.</summary>
-    public double FloorArcmin
+    // ── Convergence algorithm (alg2: level-based correction) ──────────────────
+    // An axis entering an iteration between two levels has one job: get below the next
+    // level down. Crossing it ends that axis's work for the iteration; crossing the
+    // lowest level converges it. See alg2.md.
+    public static readonly int[] DefaultLevelsArcsec = { 40, 90, 900 };
+
+    /// <summary>Hard cap on level count — each one draws a reference line on the error chart.</summary>
+    public const int MaxLevels = 6;
+
+    private List<int>? _levelsArcsec;
+
+    /// <summary>
+    /// Error levels in arcseconds, ascending. <c>levels[0]</c> is the convergence threshold
+    /// (the old Floor) and <c>levels[1]</c> the old Ceiling; anything above the last one is the
+    /// unbounded top band. Always normalised — positive, sorted, deduped, at most
+    /// <see cref="MaxLevels"/>. Null on a pre-alg2 settings file, which triggers migration
+    /// from Floor/Ceiling in <see cref="MigrateLevels"/>.
+    /// </summary>
+    public List<int> LevelsArcsec
     {
-        get => _floorArcmin;
+        get => _levelsArcsec ??= new List<int>(DefaultLevelsArcsec);
         set
         {
-            if (_floorArcmin == value) return;
-            _floorArcmin = value;
-            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(FloorArcmin)));
-            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(FloorArcsec)));
+            var normalised = NormaliseLevels(value);
+            if (_levelsArcsec is not null && _levelsArcsec.SequenceEqual(normalised)) return;
+            _levelsArcsec = normalised;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(LevelsArcsec)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(LevelsText)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(LevelsArcmin)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(LevelsWarning)));
             Save();
         }
     }
 
-    /// <summary>UI-facing "Tolerance" field (arcsec) — editable form of <see cref="FloorArcmin"/>.</summary>
+    /// <summary>UI-facing editor form: space-separated integer arcseconds, e.g. "40 90 900".</summary>
     [JsonIgnore]
-    public double FloorArcsec
+    public string LevelsText
     {
-        get => FloorArcmin * 60.0;
-        set => FloorArcmin = value / 60.0;
+        get => string.Join(" ", LevelsArcsec);
+        set => LevelsArcsec = ParseLevels(value);
     }
 
-    private double _ceilingArcmin = 1.0;
+    /// <summary>The levels in arcminutes, the unit the loop and TPPA work in.</summary>
+    [JsonIgnore]
+    public double[] LevelsArcmin => LevelsArcsec.Select(v => v / 60.0).ToArray();
+
     /// <summary>
-    /// Per-axis error above which an axis is corrected aggressively rather than precisely
-    /// this iteration (see <see cref="AggressivenessPercent"/>), and above which a starting
-    /// iteration reading disqualifies an otherwise-below-Floor result from being declared
-    /// converged (one more outer iteration is fired to confirm instead). Independent of
-    /// Floor — no longer derived as a multiple of it.
+    /// Convergence threshold in arcmin — the lowest level. Also the gate below which
+    /// <c>ComputeSteps</c> returns 0 and a coefficient sample is too small to trust.
     /// </summary>
-    public double CeilingArcmin { get => _ceilingArcmin; set => Set(ref _ceilingArcmin, value); }
+    [JsonIgnore]
+    public double FloorArcmin => LevelsArcsec[0] / 60.0;
+
+    /// <summary>
+    /// Whitespace-separated arcseconds → a normalised level list. Unparseable tokens are
+    /// ignored; an input that yields nothing falls back to the defaults, so the loop can
+    /// always rely on at least one level existing.
+    /// </summary>
+    public static List<int> ParseLevels(string? text)
+    {
+        var parsed = new List<int>();
+        foreach (var tok in (text ?? "").Split(new[] { ' ', '\t', ',', ';' }, StringSplitOptions.RemoveEmptyEntries))
+            if (int.TryParse(tok.Trim(), out var v))
+                parsed.Add(v);
+        return NormaliseLevels(parsed);
+    }
+
+    public static List<int> NormaliseLevels(IEnumerable<int>? levels)
+    {
+        var clean = (levels ?? Enumerable.Empty<int>())
+            .Where(v => v > 0)
+            .Distinct()
+            .OrderBy(v => v)
+            .Take(MaxLevels)
+            .ToList();
+        return clean.Count > 0 ? clean : new List<int>(DefaultLevelsArcsec);
+    }
+
+    /// <summary>
+    /// Rule 11: bands, aggressiveness and the correction cap are coupled. Crossing a band of
+    /// ratio r takes ceil(log r / log(1/(1-aggr))) corrections at a fixed fraction-of-error
+    /// correction, so a band that needs more than <see cref="MaxCorrectionsPerIteration"/> can
+    /// never be crossed — the axis burns the cap every iteration and the run dies at
+    /// MaxIterations with nothing in the log to explain it. Only bounded bands are checked; the
+    /// top band is open-ended and merely costs extra iterations, which is correct behaviour.
+    /// </summary>
+    /// <returns>A warning, or null when every bounded band is reachable.</returns>
+    public static string? ValidateLevels(IReadOnlyList<int> levels, int aggressivenessPercent, int maxCorrectionsPerIteration)
+    {
+        if (levels is null || levels.Count < 2) return null;
+        double keep = 1.0 - Math.Clamp(aggressivenessPercent, 1, 99) / 100.0;
+        var offenders = new List<string>();
+
+        for (int i = 0; i + 1 < levels.Count; i++)
+        {
+            double ratio  = (double)levels[i + 1] / levels[i];
+            int    needed = (int)Math.Ceiling(Math.Log(ratio) / Math.Log(1.0 / keep));
+            if (needed > maxCorrectionsPerIteration)
+                offenders.Add($"{levels[i]}\"→{levels[i + 1]}\" ({ratio:F1}x) needs {needed}");
+        }
+
+        if (offenders.Count == 0) return null;
+        return $"At {aggressivenessPercent}% aggressiveness these bands need more than " +
+               $"MaxCorrectionsPerIteration ({maxCorrectionsPerIteration}) corrections to cross, so an axis " +
+               $"can stall in them: {string.Join("; ", offenders)}. Widen aggressiveness, raise the cap, " +
+               $"or space the levels more closely.";
+    }
+
+    /// <summary>Live rule-11 warning for the current settings, or null. Bound by the Options page.</summary>
+    [JsonIgnore]
+    public string? LevelsWarning => ValidateLevels(LevelsArcsec, AggressivenessPercent, MaxCorrectionsPerIteration);
 
     private int _maxCorrectionsPerIteration = 5;
     /// <summary>Cap on inner-loop TPAA cycles per outer iteration.</summary>
-    public int MaxCorrectionsPerIteration { get => _maxCorrectionsPerIteration; set => Set(ref _maxCorrectionsPerIteration, value); }
+    public int MaxCorrectionsPerIteration
+    {
+        get => _maxCorrectionsPerIteration;
+        set { Set(ref _maxCorrectionsPerIteration, value); PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(LevelsWarning))); }
+    }
 
     private int _aggressivenessPercent = 50;
     /// <summary>
-    /// Correction target (1–100%) used for an axis whose iteration-start error is above
-    /// Ceiling: what fraction of the current error to close per correction, e.g. 50% leaves
-    /// roughly half the error remaining before the iteration is torn down and re-measured
-    /// fresh. An axis whose iteration-start error is at or below Ceiling always targets 100%
-    /// (all the way to zero) regardless of this setting.
+    /// Correction target (1–100%): what fraction of the remaining error each correction aims
+    /// to close. Applied in every band — alg2 has one inner loop, not an aggressive and a
+    /// precise branch, and the old Damper multiplier folded into this single number.
+    /// Below 100% it is what keeps a correction from overshooting into a sign change.
     /// </summary>
-    public int AggressivenessPercent { get => _aggressivenessPercent; set => Set(ref _aggressivenessPercent, Math.Clamp(value, 1, 100)); }
-
-    private int _damperPercent = 70;
-    /// <summary>
-    /// Multiplier (1–100%) applied to every computed step count, on top of whatever
-    /// correction target Aggressiveness selected, to guard against overshoot from
-    /// coefficient/plate-solve noise.
-    /// </summary>
-    public int DamperPercent { get => _damperPercent; set => Set(ref _damperPercent, Math.Clamp(value, 1, 100)); }
+    public int AggressivenessPercent
+    {
+        get => _aggressivenessPercent;
+        set { Set(ref _aggressivenessPercent, Math.Clamp(value, 1, 100)); PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(LevelsWarning))); }
+    }
 
     private int _postMoveResultsToSkip = 1;
     /// <summary>
@@ -166,6 +243,39 @@ public class PluginSettings : INotifyPropertyChanged
     [JsonPropertyName("CoeffSamplesAlt")]        public List<double>? LegacyCoeffSamplesAlt    { get; set; }
     [JsonPropertyName("BacklashStepSamplesAlt")] public List<double>? LegacyBacklashStepSamplesAlt { get; set; }
 
+    // Pre-alg2 keys, read once to seed LevelsArcsec and then nulled so they vanish from the
+    // file (JsonOpts drops nulls). DamperPercent needs no property at all — deleting it is
+    // enough, since STJ ignores unknown keys on read and simply stops writing the key.
+    [JsonPropertyName("FloorArcmin")]   public double? LegacyFloorArcmin   { get; set; }
+    [JsonPropertyName("CeilingArcmin")] public double? LegacyCeilingArcmin { get; set; }
+
+    /// <summary>
+    /// Seeds <see cref="LevelsArcsec"/> from a pre-alg2 file's Floor and Ceiling, then drops both
+    /// keys. A 15' level is appended deliberately: migrating to Floor+Ceiling alone (N=2) would
+    /// ask a single TPPA session to drive an arbitrarily large error all the way down to Floor on
+    /// in-cycle reads, which is more aggressive than anything the old code did. See alg2.md.
+    /// </summary>
+    private void MigrateLevels()
+    {
+        bool hasLegacy = LegacyFloorArcmin is not null || LegacyCeilingArcmin is not null;
+
+        if (_levelsArcsec is null && hasLegacy)
+        {
+            var seed = new List<int>();
+            if (LegacyFloorArcmin   is > 0) seed.Add((int)Math.Round(LegacyFloorArcmin.Value   * 60.0));
+            if (LegacyCeilingArcmin is > 0) seed.Add((int)Math.Round(LegacyCeilingArcmin.Value * 60.0));
+            seed.Add(900);
+            _levelsArcsec = NormaliseLevels(seed);
+            JsonFile.Log($"Load() migrated Floor/Ceiling to alg2 levels: {string.Join(" ", _levelsArcsec)} (arcsec)");
+        }
+
+        if (hasLegacy)
+        {
+            LegacyFloorArcmin = LegacyCeilingArcmin = null;
+            Save();
+        }
+    }
+
     // ── Persistence ───────────────────────────────────────────────────────────
     public static PluginSettings Load()
     {
@@ -195,6 +305,7 @@ public class PluginSettings : INotifyPropertyChanged
                     JsonFile.TryCommitTmp(SettingsPath);
                 }
 
+                settings.MigrateLevels();
                 settings.AttachCalibration();
                 return settings;
             }

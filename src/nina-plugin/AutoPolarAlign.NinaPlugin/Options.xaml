@@ -110,31 +110,42 @@
                         <RowDefinition Height="28"/><RowDefinition Height="28"/>
                         <RowDefinition Height="28"/><RowDefinition Height="28"/>
                         <RowDefinition Height="28"/><RowDefinition Height="28"/>
-                        <RowDefinition Height="28"/>
+                        <RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
-                    <TextBlock Grid.Row="0" Grid.Column="0" Text="Floor:" Style="{StaticResource OptLbl}"
-                               ToolTip="Per-axis error below which a correction is considered complete."/>
-                    <TextBox   Grid.Row="0" Grid.Column="1" Text="{Binding Settings.FloorArcsec}"/>
-                    <TextBlock Grid.Row="0" Grid.Column="2" Text="arcsec" Style="{StaticResource OptLbl}" Margin="4,0,0,0"/>
+                    <TextBlock Grid.Row="0" Grid.Column="0" Text="Levels:" Style="{StaticResource OptLbl}"
+                               ToolTip="Error levels in arcseconds, ascending, space separated (e.g. 40 90 900). An axis entering an iteration between two levels is corrected until it drops below the next one down, then the run re-measures. The lowest level is the convergence threshold; anything above the highest is the open-ended top band. At least 2 levels, at most 6."/>
+                    <TextBox   Grid.Row="0" Grid.Column="1" Grid.ColumnSpan="2" HorizontalAlignment="Stretch" Margin="0,0,60,0"
+                               Text="{Binding Settings.LevelsText, UpdateSourceTrigger=LostFocus}"/>
                     <TextBlock Grid.Row="1" Grid.Column="0" Text="Max iterations:" Style="{StaticResource OptLbl}"/>
                     <TextBox   Grid.Row="1" Grid.Column="1" Text="{Binding Settings.MaxIterations}"/>
                     <TextBlock Grid.Row="2" Grid.Column="0" Text="Probe steps:" Style="{StaticResource OptLbl}"/>
                     <TextBox   Grid.Row="2" Grid.Column="1" Text="{Binding Settings.ProbeSteps}"/>
-                    <TextBlock Grid.Row="3" Grid.Column="0" Text="Ceiling:" Style="{StaticResource OptLbl}"
-                               ToolTip="Per-axis error above which that axis is corrected aggressively (see Aggressiveness) rather than precisely this iteration, and above which a starting reading disqualifies an otherwise-converged result (one more iteration is fired to confirm). Independent of Floor."/>
-                    <TextBox   Grid.Row="3" Grid.Column="1" Text="{Binding Settings.CeilingArcmin}"/>
-                    <TextBlock Grid.Row="3" Grid.Column="2" Text="arcmin" Style="{StaticResource OptLbl}" Margin="4,0,0,0"/>
-                    <TextBlock Grid.Row="4" Grid.Column="0" Text="Aggressiveness:" Style="{StaticResource OptLbl}"
-                               ToolTip="Correction target for an axis whose iteration-start error is above Ceiling: what fraction of the current error to close per correction (e.g. 50% leaves roughly half the error remaining before the iteration is torn down and re-measured fresh). An axis at or below Ceiling always targets 100% regardless of this setting."/>
-                    <TextBox   Grid.Row="4" Grid.Column="1" Text="{Binding Settings.AggressivenessPercent}"/>
-                    <TextBlock Grid.Row="4" Grid.Column="2" Text="% of error closed (1–100)" Style="{StaticResource OptLbl}" Margin="4,0,0,0"/>
-                    <TextBlock Grid.Row="5" Grid.Column="0" Text="Damper:" Style="{StaticResource OptLbl}"
-                               ToolTip="Multiplier applied to every computed step count, on top of Aggressiveness, to guard against overshoot from coefficient/plate-solve noise."/>
-                    <TextBox   Grid.Row="5" Grid.Column="1" Text="{Binding Settings.DamperPercent}"/>
-                    <TextBlock Grid.Row="5" Grid.Column="2" Text="% of steps sent (1–100)" Style="{StaticResource OptLbl}" Margin="4,0,0,0"/>
-                    <TextBlock Grid.Row="6" Grid.Column="0" Text="Max steps:" Style="{StaticResource OptLbl}"
+                    <TextBlock Grid.Row="3" Grid.Column="0" Text="Aggressiveness:" Style="{StaticResource OptLbl}"
+                               ToolTip="What fraction of the remaining error each correction aims to close, in every band. Below 100% it is what stops a correction overshooting into a sign change."/>
+                    <TextBox   Grid.Row="3" Grid.Column="1" Text="{Binding Settings.AggressivenessPercent}"/>
+                    <TextBlock Grid.Row="3" Grid.Column="2" Text="% of error closed (1–100)" Style="{StaticResource OptLbl}" Margin="4,0,0,0"/>
+                    <TextBlock Grid.Row="4" Grid.Column="0" Text="Max corrections/iter:" Style="{StaticResource OptLbl}"
+                               ToolTip="Cap on corrections taken inside one TPPA session before the run re-measures."/>
+                    <TextBox   Grid.Row="4" Grid.Column="1" Text="{Binding Settings.MaxCorrectionsPerIteration}"/>
+                    <TextBlock Grid.Row="5" Grid.Column="0" Text="Max steps:" Style="{StaticResource OptLbl}"
                                ToolTip="Hard cap on steps sent per correction (both axes)."/>
-                    <TextBox   Grid.Row="6" Grid.Column="1" Text="{Binding Settings.MaxSteps}"/>
+                    <TextBox   Grid.Row="5" Grid.Column="1" Text="{Binding Settings.MaxSteps}"/>
+                    <!-- Rule-11 check: a band too wide for the aggressiveness and correction cap can
+                         never be crossed, and the run would die at MaxIterations with no explanation. -->
+                    <TextBlock Grid.Row="6" Grid.Column="0" Grid.ColumnSpan="3" TextWrapping="Wrap" FontSize="10"
+                               Foreground="#DDAA33" Margin="0,2,0,0"
+                               Text="{Binding Settings.LevelsWarning}">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="Visibility" Value="Visible"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding Settings.LevelsWarning}" Value="{x:Null}">
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
                 </Grid>
 
             </StackPanel>

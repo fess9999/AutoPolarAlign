@@ -1,22 +1,35 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace AutoPolarAlign.NinaPlugin.Settings;
 
 public class AlignPreset
 {
-    private static readonly JsonSerializerOptions JsonOpts = new() { WriteIndented = true };
+    private static readonly JsonSerializerOptions JsonOpts = new()
+    {
+        WriteIndented = true,
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+    };
 
     public string Name { get; set; } = "";
 
     // ── Alignment loop ────────────────────────────────────────────────────────
     public int    MaxIterations              { get; set; } = 10;
     public int    ProbeSteps                 { get; set; } = 5000;
-    public double FloorArcmin                { get; set; } = 0.167;
-    public double CeilingArcmin              { get; set; } = 1.0;
     public int    MaxCorrectionsPerIteration { get; set; } = 5;
     public int    AggressivenessPercent      { get; set; } = 50;
-    public int    DamperPercent              { get; set; } = 70;
     public long   MaxSteps                   { get; set; } = 100_000;
+
+    /// <summary>
+    /// alg2 error levels, ascending arcseconds. Null in a pre-alg2 preset file, where
+    /// <see cref="LegacyFloorArcmin"/>/<see cref="LegacyCeilingArcmin"/> seed it instead.
+    /// </summary>
+    public List<int>? LevelsArcsec { get; set; }
+
+    // Pre-alg2 keys. Read for migration, never written back (null + WhenWritingNull).
+    // DamperPercent is simply gone: unknown keys are ignored on read and dropped on write.
+    [JsonPropertyName("FloorArcmin")]   public double? LegacyFloorArcmin   { get; set; }
+    [JsonPropertyName("CeilingArcmin")] public double? LegacyCeilingArcmin { get; set; }
 
     // ── TPAA imaging ──────────────────────────────────────────────────────────
     public double ExposureSeconds   { get; set; } = 3;
@@ -32,11 +45,9 @@ public class AlignPreset
         Name                      = name,
         MaxIterations             = s.MaxIterations,
         ProbeSteps                = s.ProbeSteps,
-        FloorArcmin               = s.FloorArcmin,
-        CeilingArcmin             = s.CeilingArcmin,
+        LevelsArcsec              = new List<int>(s.LevelsArcsec),
         MaxCorrectionsPerIteration = s.MaxCorrectionsPerIteration,
         AggressivenessPercent     = s.AggressivenessPercent,
-        DamperPercent             = s.DamperPercent,
         MaxSteps                  = s.MaxSteps,
         ExposureSeconds           = s.ExposureSeconds,
         Gain                      = s.Gain,
@@ -51,11 +62,9 @@ public class AlignPreset
     {
         s.MaxIterations             = MaxIterations;
         s.ProbeSteps                = ProbeSteps;
-        s.FloorArcmin               = FloorArcmin;
-        s.CeilingArcmin             = CeilingArcmin;
+        s.LevelsArcsec              = EffectiveLevels();
         s.MaxCorrectionsPerIteration = MaxCorrectionsPerIteration;
         s.AggressivenessPercent     = AggressivenessPercent;
-        s.DamperPercent             = DamperPercent;
         s.MaxSteps                  = MaxSteps;
         s.ExposureSeconds           = ExposureSeconds;
         s.Gain                      = Gain;
@@ -64,6 +73,23 @@ public class AlignPreset
         s.TpaaAltitudeDeg           = TpaaAltitudeDeg;
         s.TpaaTimeoutSeconds        = TpaaTimeoutSeconds;
         s.TpaaFilterName            = TpaaFilterName;
+    }
+
+    /// <summary>
+    /// This preset's levels, seeding them from a pre-alg2 preset's Floor/Ceiling when the file
+    /// predates the array. Same shape as <c>PluginSettings.MigrateLevels</c>, including the
+    /// appended 15' level — see alg2.md for why N=2 is not an acceptable migration target.
+    /// </summary>
+    public List<int> EffectiveLevels()
+    {
+        if (LevelsArcsec is { Count: > 0 }) return PluginSettings.NormaliseLevels(LevelsArcsec);
+
+        var seed = new List<int>();
+        if (LegacyFloorArcmin   is > 0) seed.Add((int)Math.Round(LegacyFloorArcmin.Value   * 60.0));
+        if (LegacyCeilingArcmin is > 0) seed.Add((int)Math.Round(LegacyCeilingArcmin.Value * 60.0));
+        if (seed.Count == 0) return PluginSettings.NormaliseLevels(null);
+        seed.Add(900);
+        return PluginSettings.NormaliseLevels(seed);
     }
 
     public string ToJson() => JsonSerializer.Serialize(this, JsonOpts);

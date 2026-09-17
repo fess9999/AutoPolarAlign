@@ -120,6 +120,56 @@ public class PluginSettingsPersistenceTests
     }
 
     [Fact]
+    public void Load_MigratesFloorAndCeilingToAlg2Levels()
+    {
+        // The same real pre-alg2 file: Floor 0.41667' (25") and Ceiling 1.5' (90") become the
+        // first two levels, and a 15' level is appended. Migrating to those two alone (N=2)
+        // would ask one TPPA session to drive an arbitrarily large error all the way down to
+        // Floor on in-cycle reads — more aggressive than anything the old code did. See alg2.md.
+        WithStateFiles(LegacySettingsJson, calibrationJson: null, () =>
+        {
+            var loaded = PluginSettings.Load();
+
+            Assert.Equal(new[] { 25, 90, 900 }, loaded.LevelsArcsec);
+            Assert.Equal(25 / 60.0, loaded.FloorArcmin, 6);
+
+            // The old keys are gone from the file, and Damper with them.
+            var settingsText = File.ReadAllText(SettingsPath);
+            Assert.DoesNotContain("FloorArcmin",   settingsText);
+            Assert.DoesNotContain("CeilingArcmin", settingsText);
+            Assert.DoesNotContain("DamperPercent", settingsText);
+            Assert.Contains("LevelsArcsec", settingsText);
+
+            // Unrelated scalars survive the migration.
+            Assert.Equal(70, SettingsFromDisk().AggressivenessPercent);
+        });
+    }
+
+    [Fact]
+    public void Load_KeepsExistingLevels_AndDoesNotResurrectFloorAndCeiling()
+    {
+        // A file that already has levels must not be re-migrated by stale Floor/Ceiling keys
+        // left in it — otherwise an edited level array would silently revert.
+        const string withLevels = """
+        {
+          "ComPort": "COM15",
+          "LevelsArcsec": [30, 120, 1200],
+          "FloorArcmin": 0.4166666666666667,
+          "CeilingArcmin": 1.5,
+          "AggressivenessPercent": 70
+        }
+        """;
+
+        WithStateFiles(withLevels, calibrationJson: null, () =>
+        {
+            var loaded = PluginSettings.Load();
+
+            Assert.Equal(new[] { 30, 120, 1200 }, loaded.LevelsArcsec);
+            Assert.DoesNotContain("FloorArcmin", File.ReadAllText(SettingsPath));
+        });
+    }
+
+    [Fact]
     public void Load_PrefersCalibrationFile_AndDropsStaleLegacyKeys()
     {
         // calibration.json already exists (post-migration), but an old settings.json is

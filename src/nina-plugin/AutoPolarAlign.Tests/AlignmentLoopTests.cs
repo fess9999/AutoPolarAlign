@@ -1,4 +1,4 @@
-﻿using AutoPolarAlign.NinaPlugin.Alignment;
+using AutoPolarAlign.NinaPlugin.Alignment;
 using AutoPolarAlign.NinaPlugin.Settings;
 using AutoPolarAlign.NinaPlugin.Tppa;
 using AutoPolarAlign.Tests.Fakes;
@@ -11,32 +11,34 @@ namespace AutoPolarAlign.Tests;
 [Collection("SettingsFile")]
 public class AlignmentLoopTests
 {
-    // ── Shared settings ───────────────────────────────────────────────────────
+    // ── Shared settings (alg2) ────────────────────────────────────────────────
     //
-    //  floor        = 0.333'  (20 arcsec)
-    //  ceiling      = 0.999'  (same numeric gate the old convergenceN=3.0 derived,
-    //                          now set directly instead of as a Floor multiple)
-    //  probeSteps   = 5000
-    //  damperPercent = 100    (disabled — isolates Aggressiveness/Ceiling behavior;
-    //                          see DamperPercent_* tests for the damper itself)
+    //  levels = 20" 60" 600"  →  0.333'  1.0'  10.0'
+    //
+    //      band 1 : err < 0.333'              converged
+    //      band 2 : 0.333' ≤ err < 1.0'       target 0.333'
+    //      band 3 : 1.0'   ≤ err < 10.0'      target 1.0',  skips below 0.333'
+    //      band 4 : err ≥ 10.0'               target 10.0', skips below 1.0'   (unbounded)
+    //
+    //  aggressiveness = 100 by default, so a correction aims at the whole remaining
+    //  error and the scripted readings alone decide where it lands. Tests that assert
+    //  exact step counts set it explicitly.
+
+    private static readonly int[] TestLevels = { 20, 60, 600 };
 
     private static PluginSettings S(
         int    maxIterations         = 10,
         int    maxCorrectionsPerIter = 5,
         int    probeSteps            = 5000,
-        double floorArcmin           = 0.333,
-        double ceilingArcmin         = 0.999,
-        int    aggressivenessPercent = 50,
-        int    damperPercent         = 100,
+        int[]? levelsArcsec          = null,
+        int    aggressivenessPercent = 100,
         int    postMoveSkip          = 0) => new()   // 0: these scripts give one result per measurement; see PostMoveReadTests
     {
         MaxIterations              = maxIterations,
         MaxCorrectionsPerIteration = maxCorrectionsPerIter,
         ProbeSteps                 = probeSteps,
-        FloorArcmin                = floorArcmin,
-        CeilingArcmin              = ceilingArcmin,
+        LevelsArcsec               = new List<int>(levelsArcsec ?? TestLevels),
         AggressivenessPercent      = aggressivenessPercent,
-        DamperPercent              = damperPercent,
         PostMoveResultsToSkip      = postMoveSkip,
     };
 
@@ -83,15 +85,25 @@ public class AlignmentLoopTests
     private static bool LogContains(List<string> log, string fragment)
         => log.Any(s => s.Contains(fragment, StringComparison.OrdinalIgnoreCase));
 
+    // Counts readings, which is how a test tells "converged on this correction" from
+    // "went round again and converged at the next iteration's gate" — both report the
+    // same Iterations number.
+    private static List<MeasurementInfo> Readings(AlignmentLoop loop)
+    {
+        var m = new List<MeasurementInfo>();
+        loop.MeasurementReceived += r => m.Add(r);
+        return m;
+    }
+
     // ══════════════════════════════════════════════════════════════════════════
-    // 1. ALREADY-CONVERGED / OUTER GATE
+    // 1. ALREADY CONVERGED (rule 6, initial-reading path)
     // ══════════════════════════════════════════════════════════════════════════
 
     [Fact]
     public async Task AlreadyConverged_SkipsProbeAndMoves_ReturnsConverged()
     {
-        // Both axes below threshold at startup — outer gate fires on iteration 1,
-        // no probe, no motor moves.
+        // Both axes in band 1 at startup — converged on the iteration-start reading
+        // alone, no probe, no motor moves.
         var (loop, serial) = Build(S(), new[] { R(0.10, 0.10) });
 
         var result = await RunLoop(loop);
@@ -102,18 +114,19 @@ public class AlignmentLoopTests
     }
 
     // ══════════════════════════════════════════════════════════════════════════
-    // 2. PROBE
+    // 2. FIRST-STEP COEFFICIENT LEARNING (the probe)
     // ══════════════════════════════════════════════════════════════════════════
 
     [Fact]
     public async Task Probe_NoMeasurableMovement_ReturnsError()
     {
-        // TPPA reports no change after probe → coefficients never learned → error.
+        // Nothing ever moves, so no axis crosses anything and the inner loop keeps
+        // correcting until the scripted readings run out → stream closes → Error.
         var (loop, _) = Build(S(), new[]
         {
-            R(5.0, 2.0),   // [0] initial — not converged, coeffs null → uses ProbeSteps
-            R(5.0, 2.0),   // [1] first correction — no change, coeffs still null
-            R(5.0, 2.0),   // [2] second correction — queue exhausted → stream closes → error
+            R(5.0, 2.0),   // [0] initial — both band 3, coeffs null → ProbeSteps
+            R(5.0, 2.0),   // [1] 1.1 — no change
+            R(5.0, 2.0),   // [2] 1.2 — no change; 1.3's measure exhausts the queue
         });
 
         var result = await RunLoop(loop);
@@ -122,18 +135,20 @@ public class AlignmentLoopTests
     }
 
     [Fact]
-    public async Task Probe_TooSmall_DoublesStepsOnRetry_Converges()
+    public async Task Probe_NoMovementThenMovement_LearnsCoefficientAndConverges()
     {
-        // First probe yields no movement (below the 1' learn floor).
-        // Second inner step gets a measurable change (≥ 1') → coefficient learned → converges.
+        // First probe moves nothing (below the learn floor), the second does → coefficients
+        // learned. Each axis then finishes its band and the run re-measures.
         var serial = new FakeApaSerial();
         var tppa   = new SequentialTppaClient(new[]
         {
-            R(5.0, 2.0),   // [0] initial
-            R(5.0, 2.0),   // [1] step 1 post — no change → coeff skipped (0' < 1')
-            R(3.5, 0.8),   // [2] step 2 post — azMoved=1.5', altMoved=1.2' → coefficients learned
-            R(0.2, 0.1),   // [3] step 3 post — correction; gate fails (AZ iter-start=5.0>0.999)
-            R(0.2, 0.1),   // [4] iter-2 initial → gate: both ≤ 0.999 → converge
+            R(5.0, 2.0),   // [0] initial: both band 3 → target 1.0'
+            R(5.0, 2.0),   // [1] 1.1 — no change → coeff sample skipped (0' < 0.333')
+            R(3.5, 0.8),   // [2] 1.2 — az moved 1.5', alt moved 1.2' → coefficients learned.
+                           //     ALT crossed 1.0' (and not below 0.333') → done, not converged
+            R(0.9, 0.8),   // [3] 1.3 (AZ only) — AZ crossed 1.0' → done. Both done → iteration 2
+            R(0.9, 0.8),   // [4] iter-2 initial: both band 2 → target 0.333'
+            R(0.1, 0.1),   // [5] 2.1 — both below 0.333' → converged
         });
         var loop = new AlignmentLoop(serial, tppa, S());
 
@@ -147,60 +162,78 @@ public class AlignmentLoopTests
     }
 
     [Fact]
-    public async Task Probe_AzCrossesZero_UsesZeroCrossingFormula()
+    public async Task Probe_LearnedCoefficientMatchesExpectedArithmetic()
     {
-        // AZ direction flips during the iter-1 probe (error crosses zero).
-        // Correct formula: azMoved = before + after (NOT before − after).
-        // With before=5.0 L and after=4.0 R: correct coeff = 5000/(5.0+4.0) = 556.
-        // Wrong formula (subtraction) would give coeff = 5000/(5.0−4.0) = 5000.
-        // Iter-1 start is outside the gate, so this single probe step is also where the
-        // flip happens; AZ=4.0 is still above threshold → not converged → breaks. Iter-2
-        // (still outside gate) then corrects using the learned coefficients; iter-3
-        // converges.
-        var (log, loop, _) = BuildLogged(S(), new[]
+        // Probe: before=R(3.0,2.0), after=R(1.5,0.8), probeSteps=5000
+        //   azMoved  = 1.5' → coeff_az  = 5000/1.5 = 3333
+        //   altMoved = 1.2' → coeff_alt = 5000/1.2 = 4167
+        var (loop, _) = Build(S(), new[]
         {
-            R(5.0, 2.0),                    // [0] iter-1 initial: outside gate
-            R(4.0, 1.0, azDir: "R"),        // [1] iter-1 probe result: AZ flips (L→R) here → coeff_az=5000/(5.0+4.0)=556;
-                                             //     coeff_alt=5000/1.0=5000. Not converged (AZ=4.0 above threshold). Breaks.
-            R(4.0, 1.0, azDir: "R"),        // [2] iter-2 initial (fresh remeasure): still outside gate
-            R(0.2, 0.1, azDir: "R"),        // [3] iter-2 correction: below threshold; gate fails (iter-start AZ=4.0>0.999) → one more pass
-            R(0.2, 0.1, azDir: "R"),        // [4] iter-3 initial → converge
+            R(3.0, 2.0),   // [0] initial: both band 3 → target 1.0'
+            R(1.5, 0.8),   // [1] 1.1 probe result — the pair asserted below.
+                           //     ALT crossed 1.0' → done; AZ still above it
+            R(0.9, 0.8),   // [2] 1.2 (AZ only) — AZ crossed → iteration 2
+            R(0.9, 0.8),   // [3] iter-2 initial: both band 2
+            R(0.1, 0.1),   // [4] 2.1 → converged
         });
 
-        double? coeffAz = null;
-        loop.IterationCompleted += r => { if (r.CoeffAz is not null) coeffAz = r.CoeffAz; };
+        // First sample only — later corrections add their own and move the median.
+        double? coeffAz = null, coeffAlt = null;
+        loop.IterationCompleted += r =>
+        {
+            coeffAz  ??= r.CoeffAz;
+            coeffAlt ??= r.CoeffAlt;
+        };
 
-        var result = await RunLoop(loop);
+        await RunLoop(loop);
 
-        Assert.Equal(LoopStopReason.Converged, result.Reason);
         Assert.NotNull(coeffAz);
-        // Zero-crossing formula: coeff ≈ 556. Wrong formula (subtraction) would give ≈ 5000.
-        Assert.True(coeffAz < 1200,
-            $"CoeffAz={coeffAz:F0} — expected zero-crossing formula (≈556), not simple subtraction (≈5000)");
+        Assert.InRange(coeffAz!.Value,  2_500, 4_000);   // probe → 3333
+        Assert.NotNull(coeffAlt);
+        Assert.InRange(coeffAlt!.Value, 3_500, 5_000);   // probe → 4167
+    }
+
+    [Fact]
+    public async Task NearAlignedAxis_OnEmptyBuffer_IsNeverProbed()
+    {
+        // REGRESSION (2026-09-15, pending item 6): with an empty coefficient buffer the old
+        // ComputeSteps returned ProbeSteps before it ever looked at the floor, so an axis that
+        // was already aligned got the full probe — ALT sat at 0' 9.2" and 15000 steps drove it
+        // to 38' 56.7", costing that run and most of the next. Under alg2 such an axis is in
+        // band 1, converged at the iteration-start reading, and is never commanded at all.
+        var (loop, serial) = Build(S(probeSteps: 15000), new[]
+        {
+            R(2.0, 0.15),   // [0] initial: AZ band 3 → target 1.0'; ALT band 1 → converged, 0 steps
+            R(0.9, 0.15),   // [1] 1.1 (AZ only) — AZ crossed 1.0' → iteration 2
+            R(0.9, 0.15),   // [2] iter-2 initial: AZ band 2 → target 0.333'
+            R(0.1, 0.15),   // [3] 2.1 (AZ only) — AZ converged; ALT still converged → done
+        });
+
+        var result = await RunLoop(loop);
+
+        Assert.Equal(LoopStopReason.Converged, result.Reason);
+        Assert.Equal(0, serial.AltPos);
+        Assert.Equal(0, serial.AltOnlyMoves);
+        Assert.Equal(0, serial.BothMoves);
     }
 
     // ══════════════════════════════════════════════════════════════════════════
-    // 3. CEILING GATE — no direction flip
+    // 3. BANDS — rule 5 (correct until the next level down)
     // ══════════════════════════════════════════════════════════════════════════
-    //
-    //  ceiling = 0.999'  (set directly here, matching the old convergenceN=3.0 × 0.333)
-    //  The gate fails when ANY iter-start axis error > ceiling.
 
     [Fact]
-    public async Task Ceiling_BothAxesExceedCeiling_RequiresExtraIteration()
+    public async Task TopBand_CorrectsRepeatedlyUntilItCrossesThenRemeasures()
     {
-        // Iter-1 start (AZ=5.0, ALT=3.0) is outside the gate, so it takes exactly one
-        // halfway probe correction then breaks to a fresh iteration. Iter-2 start
-        // (AZ=4.5, ALT=2.5) is still outside the gate, so its one correction — using the
-        // now-learned coefficients — lands below threshold but gate still fails → one
-        // more pass. Iter-3 start is within threshold and gate → converges immediately.
-        var (log, loop, _) = BuildLogged(S(), new[]
+        // The whole point of alg2: several corrections inside ONE TPPA session while the
+        // error is large, instead of one correction per ~50 s restart. Two corrections here
+        // share iteration 1; only the level crossing ends it.
+        var (loop, serial) = Build(S(), new[]
         {
-            R(5.0, 3.0),   // [0] iter-1 initial: outside gate
-            R(4.5, 2.5),   // [1] iter-1 probe result: AZ Δ=0.5→coeff=10000, ALT Δ=0.5→coeff=10000; breaks (outside gate)
-            R(4.5, 2.5),   // [2] iter-2 initial (fresh remeasure): still outside gate
-            R(0.2, 0.2),   // [3] iter-2 correction: below threshold; gate fails (iter-start AZ=4.5>0.999) → one more pass
-            R(0.2, 0.2),   // [4] iter-3 initial → IsConverged+gate passes → converge
+            R(5.0, 4.0),   // [0] initial: both band 3 → target 1.0'
+            R(3.0, 2.5),   // [1] 1.1 — neither crossed; stay in the same iteration
+            R(0.9, 0.8),   // [2] 1.2 — both crossed 1.0' → done, not converged → iteration 2
+            R(0.9, 0.8),   // [3] iter-2 initial: both band 2 → target 0.333'
+            R(0.1, 0.1),   // [4] 2.1 → both converged
         });
 
         int corrections = 0;
@@ -209,86 +242,20 @@ public class AlignmentLoopTests
         var result = await RunLoop(loop);
 
         Assert.Equal(LoopStopReason.Converged, result.Reason);
-        Assert.Equal(2, corrections);   // iter-1 probe + iter-2 correction
-        Assert.True(LogContains(log, "one more pass"));
+        Assert.Equal(3, corrections);        // 1.1, 1.2, 2.1
+        Assert.Equal(2, result.Iterations);  // only two TPPA restarts
     }
 
     [Fact]
-    public async Task Ceiling_OnlyAzExceedsCeiling_RequiresExtraIteration()
+    public async Task BottomBand_ConvergesInInnerLoop()
     {
-        // Iter-1 start: AZ=2.0 > 0.999, ALT=0.5 ≤ 0.999 → gate fails (AZ alone is enough).
-        var (log, loop, _) = BuildLogged(S(), new[]
+        // Band 2 on both axes: the target IS the lowest level, so crossing it converges
+        // without another iteration (rule 6).
+        var (loop, _) = Build(S(), new[]
         {
-            R(2.0, 0.5),    // [0] iter-1 initial: outside gate (AZ alone exceeds it)
-            R(1.5, 0.1),    // [1] iter-1 probe result: AZ Δ=0.5→coeff=10000, ALT Δ=0.4→coeff=12500; not converged; breaks
-            R(1.5, 0.1),    // [2] iter-2 initial (fresh remeasure): AZ still exceeds gate
-            R(0.2, 0.05),   // [3] iter-2 correction (AZ-only; ALT already below threshold): below threshold; AZ iter-start=1.5 > gate → one more pass
-            R(0.2, 0.05),   // [4] iter-3 initial → converge
-        });
-
-        var result = await RunLoop(loop);
-
-        Assert.Equal(LoopStopReason.Converged, result.Reason);
-        Assert.True(LogContains(log, "one more pass"));
-    }
-
-    [Fact]
-    public async Task Ceiling_OnlyAltExceedsCeiling_RequiresExtraIteration()
-    {
-        // Iter-1 start: AZ=0.5 ≤ 0.999, ALT=2.0 > 0.999 → gate fails (ALT alone is enough).
-        var (log, loop, _) = BuildLogged(S(), new[]
-        {
-            R(0.5, 2.0),    // [0] iter-1 initial: outside gate (ALT alone exceeds it)
-            R(0.1, 1.5),    // [1] iter-1 probe result: AZ Δ=0.4→coeff=12500, ALT Δ=0.5→coeff=10000; not converged; breaks
-            R(0.1, 1.5),    // [2] iter-2 initial (fresh remeasure): ALT still exceeds gate
-            R(0.05, 0.2),   // [3] iter-2 correction (ALT-only; AZ already below threshold): below threshold; ALT iter-start=1.5 > gate → one more pass
-            R(0.05, 0.2),   // [4] iter-3 initial → converge
-        });
-
-        var result = await RunLoop(loop);
-
-        Assert.Equal(LoopStopReason.Converged, result.Reason);
-        Assert.True(LogContains(log, "one more pass"));
-    }
-
-    [Fact]
-    public async Task Ceiling_BothWithinCeiling_ConvergesImmediately()
-    {
-        // Iter-1 start within gate on both axes → gate passes → converge in inner loop.
-        var (log, loop, _) = BuildLogged(S(), new[]
-        {
-            R(0.8, 0.5),   // [0] initial
-            R(0.8, 0.5),   // [1] probe pre
-            R(0.6, 0.4),   // [2] probe post (AZ Δ=0.2→coeff_az=25000, ALT Δ=0.1→coeff_alt=50000)
-            R(0.6, 0.4),   // [3] re-measure — iter-1 start: both ≤ 0.999
-            R(0.1, 0.1),   // [4] correction → below threshold; gate passes → converge
-        });
-
-        var result = await RunLoop(loop);
-
-        Assert.Equal(LoopStopReason.Converged, result.Reason);
-        Assert.False(LogContains(log, "one more pass"));
-    }
-
-    // ══════════════════════════════════════════════════════════════════════════
-    // 4. DIRECTION FLIP SCENARIOS
-    // ══════════════════════════════════════════════════════════════════════════
-
-    [Fact]
-    public async Task DirectionFlip_AboveThreshold_StartsNewIteration_ThenConverges()
-    {
-        // Iter-1 start (AZ=3.0) is outside the gate, so its one probe correction is also
-        // where the AZ direction flip happens (L→R) — it lands above threshold, so the
-        // iteration breaks via the "outside gate" path, not premature convergence.
-        // Iter-2 start is within gate but AZ is still above threshold, so it takes one
-        // more (AZ-only, since ALT is already below threshold) correction to converge.
-        var (log, loop, _) = BuildLogged(S(), new[]
-        {
-            R(3.0, 2.0),                    // [0] iter-1 initial: outside gate
-            R(0.5, 0.1, azDir: "R"),        // [1] iter-1 probe result: AZ flips (L→R) here; coeff_az/coeff_alt learned;
-                                             //     AZ=0.5 still above threshold → not converged; breaks (outside gate)
-            R(0.5, 0.1, azDir: "R"),        // [2] iter-2 initial (fresh remeasure): within gate, AZ still above threshold
-            R(0.1, 0.1, azDir: "R"),        // [3] iter-2 correction (AZ-only) → converges (within threshold and gate)
+            R(0.5, 0.4),   // [0] initial: both band 2 → target 0.333'
+            R(0.4, 0.3),   // [1] 1.1 — ALT converged; AZ still above
+            R(0.1, 0.3),   // [2] 1.2 (AZ only) — AZ converged → run ends
         });
 
         int corrections = 0;
@@ -297,107 +264,172 @@ public class AlignmentLoopTests
         var result = await RunLoop(loop);
 
         Assert.Equal(LoopStopReason.Converged, result.Reason);
-        Assert.Equal(2, corrections);   // iter-1 flip probe + iter-2 correction
-        Assert.True(LogContains(log, "direction flip"));
-        Assert.False(LogContains(log, "one more pass"));
+        Assert.Equal(2, corrections);
+        Assert.Equal(1, result.Iterations);
     }
 
     [Fact]
-    public async Task DirectionFlip_BelowThreshold_LargeIterStart_RequiresExtraIteration()
+    public async Task MixedBands_EachAxisWorksToItsOwnTarget()
     {
-        // THE KEY SCENARIO: iter-1 start (AZ=5.0, ALT=3.0) is outside the gate. Its single
-        // probe correction both flips direction on each axis AND lands below threshold —
-        // The ceiling gate must still reject here (iter-start was large) and fire another
-        // iteration, rather than accepting this as real convergence. Iter-2 start is
-        // within threshold and gate → converges immediately.
+        // AZ starts in band 3 (target 1.0'), ALT in band 2 (target 0.333'). Different
+        // targets, one shared inner loop, each finishing when its own level is crossed.
         var (log, loop, _) = BuildLogged(S(), new[]
         {
-            R(5.0, 3.0),                               // [0] iter-1 initial: outside gate
-            R(0.1, 0.1, azDir: "R", altDir: "DOWN"),   // [1] iter-1 probe result: both axes flip AND land below
-                                                        //     threshold; iter-start was large → gate fails → one more pass
-            R(0.1, 0.1, azDir: "R", altDir: "DOWN"),   // [2] iter-2 initial → within threshold and gate → converge
-        });
-
-        int corrections = 0;
-        loop.IterationCompleted += _ => corrections++;
-
-        var result = await RunLoop(loop);
-
-        Assert.Equal(LoopStopReason.Converged, result.Reason);
-        Assert.Equal(1, corrections);   // single probe correction (flip + below threshold happen together)
-        Assert.True(LogContains(log, "direction flip"));
-        Assert.True(LogContains(log, "one more pass"));
-    }
-
-    [Fact]
-    public async Task DirectionFlip_BelowThreshold_SmallIterStart_ConvergesInFlipHandler()
-    {
-        // Overshoot lands below threshold AND iter-start is small (within gate).
-        // Must converge directly in the inner loop — no extra iteration needed.
-        var (log, loop, _) = BuildLogged(S(), new[]
-        {
-            R(0.8, 0.5),                               // [0] initial
-            R(0.6, 0.3),                               // [1] probe: coeff=25000 each
-            R(0.1, 0.1, azDir: "R", altDir: "DOWN"),   // [2] step 2: both flip, below threshold
-                                                        //  gate: AZ=0.6 ≤ 0.999, ALT=0.3 ≤ 0.999 → PASS → converge
+            R(2.0, 0.5),   // [0] initial: AZ band 3, ALT band 2
+            R(1.5, 0.2),   // [1] 1.1 — ALT crossed 0.333' → converged; AZ still above 1.0'
+            R(0.9, 0.2),   // [2] 1.2 (AZ only) — AZ crossed 1.0' → done, NOT converged
+            R(0.9, 0.2),   // [3] iter-2 initial: AZ band 2, ALT band 1 → both need only AZ
+            R(0.2, 0.2),   // [4] 2.1 (AZ only) — AZ converged → run ends
         });
 
         var result = await RunLoop(loop);
 
         Assert.Equal(LoopStopReason.Converged, result.Reason);
-        Assert.True(LogContains(log, "direction flip"));
-        Assert.False(LogContains(log, "one more pass"));
+        Assert.True(LogContains(log, "crossed"));
     }
 
+    // ══════════════════════════════════════════════════════════════════════════
+    // 4. RULE 8 — a skipped level must not grant convergence
+    // ══════════════════════════════════════════════════════════════════════════
+
     [Fact]
-    public async Task DirectionFlip_AzOnly_AltContinues()
+    public async Task SkippedLevel_DoesNotGrantConvergence()
     {
-        // AZ flips while ALT stays in same direction. Both land below threshold;
-        // iter-start is within gate → converges immediately in inner loop.
+        // The "lucky correction": one correction takes AZ from band 3 straight past band 2
+        // and below the lowest level. Either the reading or the coefficient is wrong, so the
+        // run must re-measure rather than declare victory. This is the 2026-09-08 shape, where
+        // a run "converged" at 27.3" on a reading that had flipped sign and halved with the
+        // mount untouched.
         var (log, loop, _) = BuildLogged(S(), new[]
         {
-            R(0.9, 0.5),                   // [0] initial: both ≤ gate (0.9 ≤ 0.999)
-            R(0.8, 0.4),                   // [1] probe: coeff_az=50000, coeff_alt=50000
-            R(0.1, 0.3, azDir: "R"),       // [2] step 2: AZ direction flip; AZ=0.1<thresh, ALT=0.3<thresh
-            // Both below threshold, iter-start ≤ gate → converge
+            R(5.0, 0.1),   // [0] initial: AZ band 3 → target 1.0' (skips below 0.333'); ALT band 1
+            R(0.1, 0.1),   // [1] 1.1 — cleared 1.0' but also 0.333' → done, NOT converged
+            R(0.1, 0.1),   // [2] iter-2 initial: both band 1 → converged at the gate
         });
 
-        var result = await RunLoop(loop);
+        var readings = Readings(loop);
+        var result   = await RunLoop(loop);
 
         Assert.Equal(LoopStopReason.Converged, result.Reason);
-        Assert.True(LogContains(log, "direction flip"));
+        Assert.True(LogContains(log, "skipped"));
+        // Three readings proves it went round again: converging on [1] would have stopped at two.
+        Assert.Equal(3, readings.Count);
     }
 
+    // ══════════════════════════════════════════════════════════════════════════
+    // 5. RULE 9 — sign change and upward level crossing
+    // ══════════════════════════════════════════════════════════════════════════
+
     [Fact]
-    public async Task DirectionFlip_OnSkippedAxis_DoesNotLockIt()
+    public async Task SignChange_EndsIterationForThatAxisOnly()
     {
-        // REGRESSION (live run 2026-09-07, session_2026-09-07_23-49-13.log #5.1): ALT was below
-        // Floor so it was commanded 0 steps, yet its reading crossed zero and the loop logged
-        // "ALT direction flip (UP→DOWN), locked for this pass". An axis we never moved cannot
-        // have overshot — that is plate-solve noise, and 20 m/s wind that night made it routine.
-        // The bogus lock is invisible while the axis stays below Floor (it computes 0 steps
-        // either way) and only bites when a later pass puts it back above Floor, as here.
+        // AZ overshoots through zero; ALT is untouched by that and keeps correcting in the
+        // same iteration. (Under the old code this was a per-axis "lock"; the level rules
+        // subsume it — an overshoot has by definition crossed every band below it.)
         var (log, loop, serial) = BuildLogged(S(), new[]
         {
-            R(5.0, 3.0),                    // [0] iter-1 initial: both > ceiling → aggressive; coeffs null → probe 5000/5000
-            R(4.0, 2.0),                    // [1] 1.1 post: both moved 1.0' → coeffs learned; one shot, then fresh iteration
-            R(0.9, 0.2),                    // [2] iter-2 initial: both ≤ ceiling → precise, inner loop may repeat.
-                                            //     2.1 → AZ 4500st, ALT 0st (0.2' < floor 0.333')
-            R(0.5, 0.2, altDir: "DOWN"),    // [3] 2.1 post: ALT crosses zero on the axis we did NOT move.
-                                            //     2.2 → AZ only, ALT still below floor
-            R(0.4, 0.6, altDir: "DOWN"),    // [4] 2.2 post: ALT back above floor and genuinely needs DOWN.
-                                            //     2.3 → AZ + ALT 3000st DOWN  (0st if it was wrongly locked)
-            R(0.2, 0.2, altDir: "DOWN"),    // [5] 2.3 post: both below floor, iter-start within ceiling → converged
+            R(2.0, 2.0),                 // [0] initial: both band 3 → target 1.0'
+            R(1.5, 1.5, azDir: "R"),     // [1] 1.1 — AZ changed sign → done. ALT still above 1.0'
+            R(1.5, 0.9, azDir: "R"),     // [2] 1.2 (ALT only) — ALT crossed → both done → iteration 2
+            R(1.5, 0.9, azDir: "R"),     // [3] iter-2 initial: AZ band 3, ALT band 2
+            R(0.9, 0.2, azDir: "R"),     // [4] 2.1 — AZ crossed 1.0'; ALT converged
+            R(0.9, 0.2, azDir: "R"),     // [5] iter-3 initial: AZ band 2, ALT band 1
+            R(0.2, 0.2, azDir: "R"),     // [6] 3.1 (AZ only) — AZ converged → run ends
         });
 
         var result = await RunLoop(loop);
 
         Assert.Equal(LoopStopReason.Converged, result.Reason);
-        Assert.False(LogContains(log, "ALT direction flip"));
-        // AltPos 5000 = the iter-1 probe alone, i.e. ALT was locked out and never corrected.
-        Assert.True(serial.AltPos < 5000,
-            $"ALT was locked by a flip on a pass where it moved 0 steps, so the later " +
-            $"above-floor correction never happened (AltPos={serial.AltPos}).");
+        Assert.True(LogContains(log, "changed sign"));
+        Assert.Equal(1, serial.AltOnlyMoves);   // ALT carried on after AZ was done
+    }
+
+    [Fact]
+    public async Task SignChange_UsesZeroCrossingFormulaForTheCoefficient()
+    {
+        // before = 5.0' L, after = 4.0' R → the axis moved 9.0', not 1.0'.
+        // Correct: coeff = 5000/(5.0+4.0) = 556. Simple subtraction would give 5000 and the
+        // loop would then under-correct by ~9x for the rest of the run.
+        var (loop, _) = Build(S(), new[]
+        {
+            R(5.0, 0.1),                 // [0] initial: AZ band 3; ALT band 1 → converged
+            R(4.0, 0.1, azDir: "R"),     // [1] 1.1 — AZ crossed zero → done → iteration 2
+            R(4.0, 0.1, azDir: "R"),     // [2] iter-2 initial: AZ band 3
+            R(0.9, 0.1, azDir: "R"),     // [3] 2.1 — AZ crossed 1.0' → iteration 3
+            R(0.9, 0.1, azDir: "R"),     // [4] iter-3 initial: AZ band 2
+            R(0.2, 0.1, azDir: "R"),     // [5] 3.1 — AZ converged → run ends
+        });
+
+        double? firstCoeffAz = null;
+        loop.IterationCompleted += r => firstCoeffAz ??= r.CoeffAz;
+
+        var result = await RunLoop(loop);
+
+        Assert.Equal(LoopStopReason.Converged, result.Reason);
+        Assert.NotNull(firstCoeffAz);
+        Assert.InRange(firstCoeffAz!.Value, 400, 800);   // 556, not 5000
+    }
+
+    [Fact]
+    public async Task SignChange_BelowLowestLevel_DoesNotConverge()
+    {
+        // RULE 9 BEATS RULE 6, deliberately. A correction from 0.5' that lands at 0.2' on the
+        // OTHER side of zero is below the lowest level, but it got there by overshooting — the
+        // one reading least worth trusting. The run spends a restart and certifies it with a
+        // fresh 3-point measure instead.
+        var (log, loop, _) = BuildLogged(S(), new[]
+        {
+            R(0.5, 0.1),                 // [0] initial: AZ band 2 → target 0.333'; ALT band 1
+            R(0.2, 0.1, azDir: "R"),     // [1] 1.1 — |0.2'| < 0.333' BUT the sign changed → not converged
+            R(0.2, 0.1, azDir: "R"),     // [2] iter-2 initial: both band 1 → converged at the gate
+        });
+
+        var readings = Readings(loop);
+        var result   = await RunLoop(loop);
+
+        Assert.Equal(LoopStopReason.Converged, result.Reason);
+        Assert.True(LogContains(log, "changed sign"));
+        Assert.Equal(3, readings.Count);   // two would mean it converged on the overshoot
+    }
+
+    [Fact]
+    public async Task MovedUpALevel_EndsIterationForThatAxis()
+    {
+        // The error got worse across a level boundary — something is wrong (dead travel
+        // releasing, a bad reading), so re-measure rather than push on into it.
+        var (log, loop, _) = BuildLogged(S(), new[]
+        {
+            R(0.5, 0.1),   // [0] initial: AZ band 2 → target 0.333'; ALT band 1
+            R(1.5, 0.1),   // [1] 1.1 — AZ went UP into band 3 → done, not converged
+            R(0.4, 0.1),   // [2] iter-2 initial: AZ band 2 again
+            R(0.1, 0.1),   // [3] 2.1 — AZ converged → run ends
+        });
+
+        var result = await RunLoop(loop);
+
+        Assert.Equal(LoopStopReason.Converged, result.Reason);
+        Assert.True(LogContains(log, "got worse"));
+    }
+
+    [Fact]
+    public async Task ConvergedAxis_IsNotReclassifiedByAReadingItDidNotCause()
+    {
+        // REGRESSION in spirit (live run 2026-09-07 #5.1): an axis that is not being commanded
+        // must not be judged on a reading it had no part in. ALT is converged at the gate and
+        // commanded 0 steps all iteration; its reading then wanders well above the lowest level
+        // in 20 m/s wind. That must not un-converge it, nor drag the run into another pass.
+        var (loop, serial) = Build(S(), new[]
+        {
+            R(0.9, 0.1),   // [0] initial: AZ band 2 → target 0.333'; ALT band 1 → converged
+            R(0.5, 1.5),   // [1] 1.1 (AZ only) — ALT's reading jumps; ALT was never moved
+            R(0.2, 1.5),   // [2] 1.2 (AZ only) — AZ converged → both converged → run ends
+        });
+
+        var result = await RunLoop(loop);
+
+        Assert.Equal(LoopStopReason.Converged, result.Reason);
+        Assert.Equal(0, serial.AltPos);
+        Assert.Equal(2, serial.AzOnlyMoves);
     }
 
     [Fact]
@@ -405,14 +437,14 @@ public class AlignmentLoopTests
     {
         // REGRESSION (reported from the rig 2026-09-08, session_2026-09-08_21-38-03.log): the run
         // converged at 0'21.1" but the dockable kept showing 1'34.4" — the #1.1 in-cycle reading,
-        // one measurement stale. A converged run exits through the top-of-iteration gate, so the
-        // winning measurement is never followed by an IterationCompleted; a UI driven only by that
-        // event is structurally unable to display the final result. MeasurementReceived closes it.
+        // one measurement stale. A run that converges at the iteration-start gate never follows
+        // that winning measurement with an IterationCompleted, so a UI driven only by that event
+        // is structurally unable to display the final result. MeasurementReceived closes it.
         var (loop, _) = Build(S(), new[]
         {
-            R(1.6,  0.1),   // [0] iter-1 initial: AZ > ceiling → aggressive; ALT below floor → 0 steps
-            R(1.57, 0.1),   // [1] 1.1 post: barely moved — the reading the panel used to freeze on
-            R(0.1,  0.1),   // [2] iter-2 initial: below floor and within ceiling → converged at the gate
+            R(1.6, 0.1),   // [0] initial: AZ band 3 → target 1.0'; ALT band 1
+            R(0.9, 0.1),   // [1] 1.1 — AZ crossed 1.0' → done, not converged → iteration 2
+            R(0.1, 0.1),   // [2] iter-2 initial: both band 1 → converged at the gate
         });
 
         var measurements = new List<MeasurementInfo>();
@@ -430,180 +462,143 @@ public class AlignmentLoopTests
         Assert.Equal(0.1, measurements[^1].AltError, 3);
 
         // …and that reading is one IterationCompleted never carried: its last after-value is the
-        // stale 1.57. Without MeasurementReceived the UI has no path to the converged number.
+        // stale 0.9. Without MeasurementReceived the UI has no path to the converged number.
         Assert.Single(iterations);
-        Assert.Equal(1.57, iterations[^1].AzErrorAfter, 3);
+        Assert.Equal(0.9, iterations[^1].AzErrorAfter, 3);
     }
 
     // ══════════════════════════════════════════════════════════════════════════
-    // 5. BELOW-THRESHOLD CORRECTION (one or more inner steps land in tolerance)
+    // 6. STEP ARITHMETIC — one aggressiveness, every band
     // ══════════════════════════════════════════════════════════════════════════
     //
-    // These tests verify the IsConverged+Ceiling gate in the inner loop.
+    // These seed Calibration.CoeffSamplesAz/Alt directly (the constructor reads them) instead
+    // of running a probe, so the commanded step counts are deterministic.
 
     [Fact]
-    public async Task BelowThreshold_SmallIterStart_ConvergesInSingleInnerStep()
+    public async Task Aggressiveness_ScalesEveryCorrection()
     {
-        // Probe then one correction brings both axes below threshold; gate passes →
-        // converges without a third inner step.
-        var (loop, _) = Build(S(), new[]
+        // 0.6' × coeff(1000) × 50% = 300 steps per axis. (Under the old design this band was
+        // the "precise" one and would have been corrected at 100% × Damper instead.)
+        var settings = S(aggressivenessPercent: 50);
+        settings.Calibration.CoeffSamplesAz.Add(1000);
+        settings.Calibration.CoeffSamplesAlt.Add(1000);
+
+        var (loop, serial) = Build(settings, new[]
         {
-            R(0.5, 0.4),   // [0] initial
-            R(0.4, 0.3),   // [1] probe: coeff=50000 each
-            R(0.04, 0.04), // [2] correction → below threshold; gate passes → converge
-        });
-
-        int corrections = 0;
-        loop.IterationCompleted += _ => corrections++;
-
-        var result = await RunLoop(loop);
-
-        Assert.Equal(LoopStopReason.Converged, result.Reason);
-        Assert.Equal(2, corrections);   // probe step + correction step
-    }
-
-    [Fact]
-    public async Task BelowThreshold_LargeIterStart_RequiresExtraOuterIteration()
-    {
-        // Iter-1 start (AZ=2.0, ALT=1.5) is outside the gate. Its single probe correction
-        // lands both axes below threshold directly, but iter-start was large → gate fails
-        // → one more pass. Iter-2 start is within threshold and gate → converges.
-        var (log, loop, _) = BuildLogged(S(), new[]
-        {
-            R(2.0, 1.5),   // [0] iter-1 initial: outside gate
-            R(0.04, 0.04), // [1] iter-1 probe result: lands below threshold directly; iter-start large → gate fails → one more pass
-            R(0.04, 0.04), // [2] iter-2 initial → within threshold and gate → converge
+            R(0.6, 0.6),   // [0] initial: both band 2 → target 0.333'
+            R(0.1, 0.1),   // [1] 1.1 → both converged
         });
 
         var result = await RunLoop(loop);
 
         Assert.Equal(LoopStopReason.Converged, result.Reason);
-        Assert.True(LogContains(log, "one more pass"));
+        Assert.Equal(1, serial.BothMoves);
+        Assert.Equal(300, serial.AzPos);
+        // R(...) altDir defaults to "UP", but SequentialTppaClient round-trips it through a
+        // signed raw value and TppaResult.From() re-derives AltDirection using the real
+        // (inverted) TPPA convention — so this comes back as "DOWN" and moves AltPos negative.
+        Assert.Equal(-300, serial.AltPos);
     }
 
-    // ══════════════════════════════════════════════════════════════════════════
-    // 5b. COEFFICIENT PERSISTENCE BETWEEN RUNS
-    // ══════════════════════════════════════════════════════════════════════════
-
     [Fact]
-    public async Task Coefficients_PreservedBetweenRuns_NoProbingOnSecondRun()
+    public async Task MixedBands_BothAxesUseTheSameAggressiveness()
     {
-        // Re-using the same AlignmentLoop instance without ResetCoefficients() skips
-        // the cold-start probe on the second run — coefficients are already known.
-        // Use initial within gate (≤0.999) so Run 1 converges within iter 1.
-        var serial = new FakeApaSerial();
-        var tppa   = new SequentialTppaClient(new[]
+        // AZ in band 3, ALT in band 2 — different targets, but the SAME 50%:
+        //   AZ  2.0' × 1000 × 50% = 1000 steps
+        //   ALT 0.5' × 1000 × 50% =  250 steps
+        // The old per-axis branch gave the lower axis 100% × Damper here; alg2 has one rate.
+        var settings = S(aggressivenessPercent: 50);
+        settings.Calibration.CoeffSamplesAz.Add(1000);
+        settings.Calibration.CoeffSamplesAlt.Add(1000);
+
+        var (loop, serial) = Build(settings, new[]
         {
-            // ── Run 1 (probe required) ──
-            R(0.9, 0.7),   // [0] initial: within gate (0.9≤0.999, 0.7≤0.999)
-            R(0.8, 0.6),   // [1] probe → learns coefficients. BothMoves=1.
-            R(0.1, 0.1),   // [2] correction → converged (gate passes). BothMoves=2.
-            // ── Run 2 (no probe — coefficients preserved) ──
-            R(0.9, 0.5),   // [3] initial: not converged, within gate
-            R(0.1, 0.1),   // [4] step 1 (computed steps, not ProbeSteps) → converged. BothMoves=3.
+            R(2.0, 0.5),   // [0] initial: AZ band 3 → target 1.0'; ALT band 2 → target 0.333'
+            R(0.9, 0.2),   // [1] 1.1 — AZ crossed 1.0' (not below 0.333'); ALT converged
+            R(0.1, 0.1),   // [2] iter-2 initial: both band 1 → converged at the gate
         });
-        var loop = new AlignmentLoop(serial, tppa, S());
 
-        var run1 = await RunLoop(loop);
-        Assert.Equal(LoopStopReason.Converged, run1.Reason);
-        int bothAfterRun1 = serial.BothMoves;   // 2: probe + correction
+        var result = await RunLoop(loop);
 
-        var run2 = await RunLoop(loop);
-        Assert.Equal(LoopStopReason.Converged, run2.Reason);
-        // Run 2 must have added exactly 1 BothMove (correction only, no probe move)
-        Assert.Equal(1, serial.BothMoves - bothAfterRun1);
-        Assert.Equal(2, serial.HomeAzCalls);   // one HOME AZ per completed run
+        Assert.Equal(LoopStopReason.Converged, result.Reason);
+        Assert.Equal(1, serial.BothMoves);
+        Assert.Equal(1000, serial.AzPos);
+        Assert.Equal(-250, serial.AltPos);
     }
 
     // ══════════════════════════════════════════════════════════════════════════
-    // 6. SINGLE-AXIS CORRECTION
+    // 7. MOVE DISPATCH
     // ══════════════════════════════════════════════════════════════════════════
 
     [Fact]
-    public async Task OnlyAzNeedsCorrection_AltBelowNoiseFloor_UsesMoveAzOnly()
+    public async Task OnlyAzNeedsCorrection_AltConverged_UsesMoveAzOnly()
     {
-        // Iter-1 (outside gate): probe → coeff null → ProbeSteps for both axes → MoveBothAsync.
-        // After probe, both coefficients are learned; not converged (AZ still above threshold)
-        // → breaks to iter-2. Iter-2 (still outside gate): ALT=0.3 already below threshold
-        // → altSteps=0 → MoveAzAsync only.
         var (loop, serial) = Build(S(), new[]
         {
-            R(3.0, 1.5),   // [0] iter-1 initial: outside gate
-            R(1.5, 0.3),   // [1] iter-1 probe result: azMoved=1.5'→coeff_az=3333; altMoved=1.2'→coeff_alt=4167. BothMoves=1. Breaks (outside gate).
-            R(1.5, 0.3),   // [2] iter-2 initial (fresh remeasure): still outside gate
-            R(0.1, 0.25),  // [3] iter-2 correction (AZ-only, ALT already <threshold): below threshold; gate fails (iter-start AZ=1.5>0.999) → one more pass
-            R(0.1, 0.25),  // [4] iter-3 initial → outer gate converges
+            R(3.0, 0.2),   // [0] initial: AZ band 3; ALT band 1 → converged
+            R(1.5, 0.2),   // [1] 1.1 — AZ still above 1.0'
+            R(0.9, 0.2),   // [2] 1.2 — AZ crossed → iteration 2
+            R(0.9, 0.2),   // [3] iter-2 initial: AZ band 2
+            R(0.1, 0.2),   // [4] 2.1 — AZ converged → run ends
         });
 
         await RunLoop(loop);
 
-        Assert.Equal(1, serial.AzOnlyMoves);
+        Assert.Equal(3, serial.AzOnlyMoves);
         Assert.Equal(0, serial.AltOnlyMoves);
-        Assert.Equal(1, serial.BothMoves);   // probe step
+        Assert.Equal(0, serial.BothMoves);
     }
 
     [Fact]
-    public async Task OnlyAltNeedsCorrection_AzBelowNoiseFloor_UsesMoveAltOnly()
+    public async Task OnlyAltNeedsCorrection_AzConverged_UsesMoveAltOnly()
     {
-        // Iter-1 (outside gate): probe → coeff null → ProbeSteps for both axes → MoveBothAsync.
-        // After probe, both coefficients are learned; not converged (ALT still above threshold)
-        // → breaks to iter-2. Iter-2 (still outside gate): AZ=0.2 already below threshold
-        // → azSteps=0 → MoveAltAsync only.
         var (loop, serial) = Build(S(), new[]
         {
-            R(1.5, 3.0),   // [0] iter-1 initial: outside gate
-            R(0.2, 1.5),   // [1] iter-1 probe result: azMoved=1.3'→coeff_az=3846; altMoved=1.5'→coeff_alt=3333. BothMoves=1. Breaks (outside gate).
-            R(0.2, 1.5),   // [2] iter-2 initial (fresh remeasure): still outside gate
-            R(0.15, 0.1),  // [3] iter-2 correction (ALT-only, AZ already <threshold): below threshold; gate fails (iter-start ALT=1.5>0.999) → one more pass
-            R(0.15, 0.1),  // [4] iter-3 initial → outer gate converges
+            R(0.2, 3.0),   // [0] initial: ALT band 3; AZ band 1 → converged
+            R(0.2, 1.5),   // [1] 1.1
+            R(0.2, 0.9),   // [2] 1.2 — ALT crossed → iteration 2
+            R(0.2, 0.9),   // [3] iter-2 initial: ALT band 2
+            R(0.2, 0.1),   // [4] 2.1 — ALT converged → run ends
         });
 
         await RunLoop(loop);
 
         Assert.Equal(0, serial.AzOnlyMoves);
-        Assert.Equal(1, serial.AltOnlyMoves);
-        Assert.Equal(1, serial.BothMoves);   // probe step
+        Assert.Equal(3, serial.AltOnlyMoves);
+        Assert.Equal(0, serial.BothMoves);
     }
-
-    // ══════════════════════════════════════════════════════════════════════════
-    // 7. INNER-LOOP MECHANICS
-    // ══════════════════════════════════════════════════════════════════════════
 
     [Fact]
     public async Task BothAxes_MovedSimultaneously_WhenBothNeedCorrection()
     {
-        // When both axes need correction, MoveBothAsync must be used for each step.
-        // Iter-1 start is outside the gate; its probe moves both axes but the resulting
-        // deltas stay below the coefficient-learning floor, so coefficients stay null and
-        // it's not converged → breaks to iter-2. Iter-2 start is within gate; its first
-        // step still uses ProbeSteps (coefficients still null) → both axes move again,
-        // then converges.
         var (loop, serial) = Build(S(), new[]
         {
-            R(1.0, 0.5),   // [0] iter-1 initial: outside gate (1.0>0.999) → probe both axes
-            R(0.9, 0.4),   // [1] iter-1 probe result: deltas <threshold on both → coeffs stay null; not converged; breaks
-            R(0.9, 0.4),   // [2] iter-2 initial (fresh remeasure): within gate (0.9≤0.999)
-            R(0.1, 0.1),   // [3] iter-2 correction: coeffs still null → probe both axes again → converges
+            R(0.9, 0.8),   // [0] initial: both band 2
+            R(0.5, 0.4),   // [1] 1.1 — both still above 0.333'
+            R(0.1, 0.1),   // [2] 1.2 — both converged
         });
 
         await RunLoop(loop);
 
-        Assert.Equal(2, serial.BothMoves);   // iter-1 probe + iter-2 probe
+        Assert.Equal(2, serial.BothMoves);
         Assert.Equal(0, serial.AzOnlyMoves);
         Assert.Equal(0, serial.AltOnlyMoves);
     }
 
+    // ══════════════════════════════════════════════════════════════════════════
+    // 8. INNER / OUTER LOOP CAPS
+    // ══════════════════════════════════════════════════════════════════════════
+
     [Fact]
     public async Task MultipleInnerCorrections_AllWithinOneOuterIteration()
     {
-        // Probe + three corrections all within outer iter 1 — iter-start within gate (0.9≤0.999).
         var (loop, _) = Build(S(), new[]
         {
-            R(0.9, 0.8),   // [0] initial: both ≤ gate=0.999
-            R(0.8, 0.6),   // [1] probe: learns coefficients
-            R(0.5, 0.4),   // [2] correction 1 — above threshold
-            R(0.35, 0.34), // [3] correction 2 — still above (0.35>0.333, 0.34>0.333)
-            R(0.1,  0.1),  // [4] correction 3 — below threshold, gate passes → converge
+            R(0.9, 0.8),   // [0] initial: both band 2 → target 0.333'
+            R(0.7, 0.6),   // [1] 1.1
+            R(0.5, 0.45),  // [2] 1.2
+            R(0.4, 0.35),  // [3] 1.3
+            R(0.1, 0.1),   // [4] 1.4 → both converged
         });
 
         int corrections = 0;
@@ -612,24 +607,20 @@ public class AlignmentLoopTests
         var result = await RunLoop(loop);
 
         Assert.Equal(LoopStopReason.Converged, result.Reason);
-        Assert.Equal(4, corrections);   // probe + 3 corrections
-        Assert.Equal(1, result.Iterations);
+        Assert.Equal(4, corrections);
+        Assert.Equal(1, result.Iterations);   // no restart needed at all
     }
 
     [Fact]
     public async Task MaxCorrectionsPerIteration_Exceeded_StartsNextOuterIteration()
     {
-        // MaxCorrectionsPerIteration=2; inner needs 3 — outer iter 1 caps at 2,
-        // outer iter 2 finishes with 1 more correction.
         var (log, loop, _) = BuildLogged(S(maxCorrectionsPerIter: 2), new[]
         {
-            R(1.0, 0.8),   // [0] initial
-            R(1.0, 0.8),   // [1] probe pre
-            R(0.8, 0.6),   // [2] probe post (coeff=25000)
-            R(0.8, 0.6),   // [3] re-measure
-            R(0.5,  0.4),  // [4] 1.1 — above threshold
-            R(0.35, 0.34), // [5] 1.2 — above threshold; cap reached → break to iter 2
-            R(0.1,  0.1),  // [6] 2.1 — below threshold, gate passes → converge
+            R(0.9, 0.8),   // [0] initial: both band 2
+            R(0.8, 0.7),   // [1] 1.1
+            R(0.7, 0.6),   // [2] 1.2 — cap reached → iteration 2
+            R(0.7, 0.6),   // [3] iter-2 initial
+            R(0.1, 0.1),   // [4] 2.1 → converged
         });
 
         var result = await RunLoop(loop);
@@ -638,22 +629,16 @@ public class AlignmentLoopTests
         Assert.True(LogContains(log, "MaxCorrectionsPerIteration"));
     }
 
-    // ══════════════════════════════════════════════════════════════════════════
-    // 8. MAX ITERATIONS
-    // ══════════════════════════════════════════════════════════════════════════
-
     [Fact]
     public async Task MaxIterations_Reached_ReturnsMaxIterationsReason()
     {
-        // Error stays above threshold throughout — hits the iteration cap.
+        // Nothing ever crosses its target — the outer cap ends the run.
         var (loop, _) = Build(S(maxIterations: 2, maxCorrectionsPerIter: 1), new[]
         {
-            R(2.0, 1.0),   // [0] initial
-            R(2.0, 1.0),   // [1] probe pre
-            R(1.5, 0.8),   // [2] probe post
-            R(1.5, 0.8),   // [3] re-measure
-            R(0.5, 0.4),   // [4] iter-1 correction — above threshold
-            R(0.4, 0.35),  // [5] iter-2 correction — still above threshold
+            R(5.0, 4.0),   // [0] iter-1 initial: both band 3 → target 1.0'
+            R(4.5, 3.5),   // [1] 1.1 — cap → iteration 2
+            R(4.5, 3.5),   // [2] iter-2 initial
+            R(4.0, 3.0),   // [3] 2.1 — cap → MaxIterations
         });
 
         var result = await RunLoop(loop);
@@ -663,7 +648,7 @@ public class AlignmentLoopTests
     }
 
     // ══════════════════════════════════════════════════════════════════════════
-    // 9. HOME SCREWS (HomeScrewsAsync)
+    // 9. HOME SCREWS
     // ══════════════════════════════════════════════════════════════════════════
 
     [Fact]
@@ -681,11 +666,8 @@ public class AlignmentLoopTests
     {
         var (loop, serial) = Build(S(maxIterations: 1, maxCorrectionsPerIter: 1), new[]
         {
-            R(2.0, 1.0),
-            R(2.0, 1.0),
-            R(1.5, 0.8),
-            R(1.5, 0.8),
-            R(0.5, 0.4),
+            R(5.0, 4.0),
+            R(4.5, 3.5),
         });
 
         var result = await RunLoop(loop);
@@ -697,10 +679,10 @@ public class AlignmentLoopTests
     [Fact]
     public async Task HomeScrews_NotCalledAfterError()
     {
-        // Probe failure → Error exit → HomeAzAsync must NOT be called.
+        // Stream exhaustion → Error exit → HomeAzAsync must NOT be called.
         var (loop, serial) = Build(S(), new[]
         {
-            R(5.0, 2.0),   // initial — coeffs null, queue exhausts on second correction → error
+            R(5.0, 2.0),
             R(5.0, 2.0),
             R(5.0, 2.0),
         });
@@ -712,31 +694,77 @@ public class AlignmentLoopTests
     }
 
     // ══════════════════════════════════════════════════════════════════════════
-    // 10. ALT BACKLASH DETECTION
+    // 10. COEFFICIENT PERSISTENCE AND OUTLIER HANDLING
     // ══════════════════════════════════════════════════════════════════════════
 
-    // Moved to AltBacklashTests (2026-09-10). The test that lived here encoded the old learner —
-    // one averaged deficit per reversal — which item 3 replaced with totals summed per episode.
+    [Fact]
+    public async Task Coefficients_PreservedBetweenRuns_NoProbingOnSecondRun()
+    {
+        // Re-using the same AlignmentLoop instance without ResetAll() skips the cold-start
+        // probe on the second run — the coefficients are already known.
+        var serial = new FakeApaSerial();
+        var tppa   = new SequentialTppaClient(new[]
+        {
+            // ── Run 1 (probe required) ──
+            R(0.9, 0.8),   // [0] initial: both band 2
+            R(0.5, 0.4),   // [1] 1.1 probe → moved 0.4' each → coefficients learned. BothMoves=1
+            R(0.1, 0.1),   // [2] 1.2 → converged. BothMoves=2
+            // ── Run 2 (no probe — coefficients preserved) ──
+            R(0.9, 0.5),   // [3] initial: both band 2
+            R(0.1, 0.1),   // [4] 1.1 (computed steps, not ProbeSteps) → converged. BothMoves=3
+        });
+        var loop = new AlignmentLoop(serial, tppa, S());
 
-    // ══════════════════════════════════════════════════════════════════════════
-    // 10b. COEFFICIENT OUTLIER HANDLING (median + clamp, 2026-08-31)
-    // ══════════════════════════════════════════════════════════════════════════
+        var run1 = await RunLoop(loop);
+        Assert.Equal(LoopStopReason.Converged, run1.Reason);
+        int bothAfterRun1 = serial.BothMoves;
+
+        var run2 = await RunLoop(loop);
+        Assert.Equal(LoopStopReason.Converged, run2.Reason);
+        Assert.Equal(1, serial.BothMoves - bothAfterRun1);
+        Assert.Equal(2, serial.HomeAzCalls);   // one HOME AZ per completed run
+    }
+
+    [Fact]
+    public async Task Coefficients_Reset_ForcesReprobeOnNextRun()
+    {
+        var serial = new FakeApaSerial();
+        var tppa   = new SequentialTppaClient(new[]
+        {
+            // ── Run 1 ──
+            R(0.9, 0.8),
+            R(0.5, 0.4),   // probe → learns. BothMoves=1
+            R(0.1, 0.1),   // converged. BothMoves=2
+            // ── Run 2 (after reset — must probe again) ──
+            R(0.9, 0.8),
+            R(0.5, 0.4),   // probe again. BothMoves=3
+            R(0.1, 0.1),   // converged. BothMoves=4
+        });
+        var loop = new AlignmentLoop(serial, tppa, S());
+
+        await RunLoop(loop);
+        int bothAfterRun1 = serial.BothMoves;
+
+        loop.ResetAll();
+        await RunLoop(loop);
+
+        Assert.Equal(2, serial.BothMoves - bothAfterRun1);
+    }
 
     [Fact]
     public async Task Coeff_ActiveValueIsMedian_NotMean()
     {
-        // Buffer [1000, 1000, 1000, 9000]: median 1000, mean 3000. Both axes start
-        // within Ceiling → precise branch at 100% × Damper(100), so the commanded steps
-        // read the active coefficient straight back out:
+        // Buffer [1000, 1000, 1000, 9000]: median 1000, mean 3000. At 100% aggressiveness the
+        // commanded steps read the active coefficient straight back out:
         //   median → 0.6' × 1000 = 600 steps      mean → 0.6' × 3000 = 1800 steps
-        var settings = S(ceilingArcmin: 0.999, damperPercent: 100);
+        var settings = S();
         settings.Calibration.CoeffSamplesAz.AddRange(new[] { 1000.0, 1000.0, 1000.0, 9000.0 });
         settings.Calibration.CoeffSamplesAlt.Add(1000);
 
         var (loop, serial) = Build(settings, new[]
         {
-            R(0.6, 0.6),   // [0] iter-1 initial: both precise
-            R(0.1, 0.1),   // [1] correction lands below floor → converges
+            R(0.6, 0.6),   // [0] initial: both band 2
+            R(0.1, 0.1),   // [1] 1.1 → converged
         });
 
         var result = await RunLoop(loop);
@@ -749,17 +777,17 @@ public class AlignmentLoopTests
     public async Task Coeff_ImplausibleSample_IsRejectedAndBufferUnchanged()
     {
         // The real failure shape: a large commanded move followed by a barely-moved
-        // measurement (plate-solve noise on the "before" reading) yields a wildly
-        // inflated sample. 10000 steps ÷ 0.5' moved = 20000 st/', 20x the current 1000.
-        var settings = S(ceilingArcmin: 0.999, aggressivenessPercent: 50, damperPercent: 100);
+        // measurement (plate-solve noise on the "before" reading) yields a wildly inflated
+        // sample. 10000 steps ÷ 0.5' moved = 20000 st/', 20x the current 1000.
+        var settings = S(maxCorrectionsPerIter: 1, aggressivenessPercent: 50);
         settings.Calibration.CoeffSamplesAz.Add(1000);
         settings.Calibration.CoeffSamplesAlt.Add(1000);
 
         var (log, loop, _) = BuildLogged(settings, new[]
         {
-            R(20.0, 0.1),   // [0] iter-1 initial: AZ aggressive (ALT below floor → no ALT move)
-            R(19.5, 0.1),   // [1] 10000 steps moved only 0.5' → c = 20000 → rejected
-            R(0.1,  0.1),   // [2] iter-2 initial → converges
+            R(20.0, 0.1),   // [0] initial: AZ band 4 → target 10.0'; ALT band 1
+            R(19.5, 0.1),   // [1] 1.1 — 10000 steps moved only 0.5' → c = 20000 → rejected; cap → iteration 2
+            R(0.1,  0.1),   // [2] iter-2 initial → converged at the gate
         });
 
         await RunLoop(loop);
@@ -772,9 +800,9 @@ public class AlignmentLoopTests
     [Fact]
     public async Task Coeff_ThreeConsecutiveRejections_ForcesAcceptance()
     {
-        // Lock-out escape: if the mechanism genuinely changes, every new sample looks
-        // like an outlier. Three rejections in a row and the next one is taken.
-        var settings = S(ceilingArcmin: 0.999, aggressivenessPercent: 50, damperPercent: 100);
+        // Lock-out escape: if the mechanism genuinely changes, every new sample looks like an
+        // outlier. Three rejections in a row and the next one is taken.
+        var settings = S(maxCorrectionsPerIter: 1, aggressivenessPercent: 50);
         settings.Calibration.CoeffSamplesAz.Add(1000);
         settings.Calibration.CoeffSamplesAlt.Add(1000);
 
@@ -786,7 +814,7 @@ public class AlignmentLoopTests
             R(19.0, 0.1),   // [3] c =  9750/0.5 = 19500 → reject #2
             R(19.0, 0.1),   // [4] iter-3 initial
             R(18.5, 0.1),   // [5] c =  9500/0.5 = 19000 → third in a row → accepted
-            R(0.1,  0.1),   // [6] iter-4 initial → converges
+            R(0.1,  0.1),   // [6] iter-4 initial → converged
         });
 
         await RunLoop(loop);
@@ -797,152 +825,21 @@ public class AlignmentLoopTests
     }
 
     // ══════════════════════════════════════════════════════════════════════════
-    // 11. COEFFICIENT PERSISTENCE
-    // ══════════════════════════════════════════════════════════════════════════
-
-    [Fact]
-    public async Task Coefficients_Reset_ForcesReprobeOnNextRun()
-    {
-        // ResetCoefficients() clears learned values → next RunAsync must probe again.
-        // Use initial within gate so each run converges within iter 1.
-        var serial = new FakeApaSerial();
-        var tppa   = new SequentialTppaClient(new[]
-        {
-            // ── Run 1 (probe required) ──
-            R(0.8, 0.6),   // initial: within gate
-            R(0.7, 0.5),   // probe → learns coeff. BothMoves=1.
-            R(0.1, 0.1),   // correction → converged. BothMoves=2.
-            // ── Run 2 (after reset — must probe again) ──
-            R(0.8, 0.6),   // initial
-            R(0.7, 0.5),   // probe again (coeff reset). BothMoves=3.
-            R(0.1, 0.1),   // correction → converged. BothMoves=4.
-        });
-        var loop = new AlignmentLoop(serial, tppa, S());
-
-        await RunLoop(loop);
-        int bothAfterRun1 = serial.BothMoves;  // 2: probe + correction
-
-        loop.ResetAll();
-        await RunLoop(loop);
-        int bothInRun2 = serial.BothMoves - bothAfterRun1;  // must be 2: probe + correction again
-        Assert.Equal(2, bothInRun2);
-    }
-
-    [Fact]
-    public async Task Probe_LearnedCoefficientMatchesExpectedArithmetic()
-    {
-        // Probe: before=R(3.0,2.0), after=R(1.5,0.8), probeSteps=5000
-        //   azMoved=1.5' → coeff_az = 5000/1.5 = 3333
-        //   altMoved=1.2' → coeff_alt = 5000/1.2 = 4167
-        // Iter-1 start is outside the gate, so it takes exactly one probe step (this
-        // single before/after pair) then breaks to a fresh iteration — the coefficients
-        // learned from that one probe are what's asserted below.
-        var (loop, _) = Build(S(), new[]
-        {
-            R(3.0, 2.0),   // [0] iter-1 initial: outside gate
-            R(1.5, 0.8),   // [1] iter-1 probe result: azMoved=1.5' → coeff_az=3333; altMoved=1.2' → coeff_alt=4167; breaks (outside gate)
-            R(0.1, 0.1),   // [2] iter-2 initial → within threshold and gate → converge
-        });
-
-        double? coeffAz = null, coeffAlt = null;
-        loop.IterationCompleted += r =>
-        {
-            if (r.CoeffAz  is not null) coeffAz  = r.CoeffAz;
-            if (r.CoeffAlt is not null) coeffAlt = r.CoeffAlt;
-        };
-
-        await RunLoop(loop);
-
-        Assert.NotNull(coeffAz);
-        Assert.InRange(coeffAz!.Value,  2_500, 4_000);   // probe → 3333
-
-        Assert.NotNull(coeffAlt);
-        Assert.InRange(coeffAlt!.Value, 3_500, 5_000);   // probe → 4167
-    }
-
-    // ══════════════════════════════════════════════════════════════════════════
-    // 12. FLOOR/CEILING REFACTOR — per-axis branch selection + Damper
-    // ══════════════════════════════════════════════════════════════════════════
-    //
-    // These seed Calibration.CoeffSamplesAz/Alt directly (constructor reads them) instead of running
-    // a probe, so the resulting step counts are deterministic and can be asserted exactly.
-
-    [Fact]
-    public async Task MixedAxis_CeilingSelectsPerAxisBranch_AggressiveAxisGetsScaledTarget()
-    {
-        // AZ starts above Ceiling (2.0 > 0.999) → aggressive branch: target% = Aggressiveness(50) × Damper(60) / 100 = 30%.
-        //   steps = 2.0' × coeff(1000) × 30% = 600
-        // ALT starts at/below Ceiling (0.5 ≤ 0.999) → precise branch: target% = 100 × Damper(60) / 100 = 60%.
-        //   steps = 0.5' × coeff(1000) × 60% = 300
-        // Because AZ is aggressive, the whole iteration takes exactly this one correction
-        // (for both axes, even the precise one) then tears down for a fresh iteration —
-        // iter-2's initial reading is already converged, ending the run.
-        var settings = S(ceilingArcmin: 0.999, aggressivenessPercent: 50, damperPercent: 60);
-        settings.Calibration.CoeffSamplesAz.Add(1000);
-        settings.Calibration.CoeffSamplesAlt.Add(1000);
-
-        var (loop, serial) = Build(settings, new[]
-        {
-            R(2.0, 0.5),   // [0] iter-1 initial: AZ aggressive, ALT precise (mixed)
-            R(1.0, 0.2),   // [1] iter-1 single correction result: not converged → breaks to fresh iteration
-            R(0.1, 0.1),   // [2] iter-2 initial → within floor and ceiling → converge
-        });
-
-        var result = await RunLoop(loop);
-
-        Assert.Equal(LoopStopReason.Converged, result.Reason);
-        Assert.Equal(1, serial.BothMoves);
-        Assert.Equal(600, serial.AzPos);    // AZ "L" → +steps
-        // R(...) altDir defaults to "UP", but SequentialTppaClient round-trips it through a
-        // signed raw value and TppaResult.From() re-derives AltDirection using the real
-        // (inverted) TPPA convention — so this comes back as "DOWN" and moves AltPos negative.
-        Assert.Equal(-300, serial.AltPos);
-    }
-
-    [Fact]
-    public async Task DamperPercent_ScalesStepsInPreciseBranch()
-    {
-        // Both axes start at/below Ceiling (0.6 ≤ 0.999) → precise branch, target% = 100.
-        // Damper=50 still scales the resulting steps: 0.6' × coeff(1000) × 50% = 300 per axis.
-        var settings = S(ceilingArcmin: 0.999, damperPercent: 50);
-        settings.Calibration.CoeffSamplesAz.Add(1000);
-        settings.Calibration.CoeffSamplesAlt.Add(1000);
-
-        var (loop, serial) = Build(settings, new[]
-        {
-            R(0.6, 0.6),   // [0] initial: both within ceiling → precise branch
-            R(0.1, 0.1),   // [1] correction result → converges (within floor and ceiling)
-        });
-
-        var result = await RunLoop(loop);
-
-        Assert.Equal(LoopStopReason.Converged, result.Reason);
-        Assert.Equal(1, serial.BothMoves);
-        Assert.Equal(300, serial.AzPos);
-        // R(...) altDir defaults to "UP", but SequentialTppaClient round-trips it through a
-        // signed raw value and TppaResult.From() re-derives AltDirection using the real
-        // (inverted) TPPA convention — so this comes back as "DOWN" and moves AltPos negative.
-        Assert.Equal(-300, serial.AltPos);
-    }
-
-    // ══════════════════════════════════════════════════════════════════════════
-    // 13. CANCELLATION & MOTOR ERROR
+    // 11. CANCELLATION & MOTOR ERROR
     // ══════════════════════════════════════════════════════════════════════════
 
     [Fact]
     public async Task Cancelled_DuringInnerLoop_PropagatesAndDoesNotHome()
     {
         // Simulates a user clicking Stop mid-correction: the token is cancelled the instant
-        // the probe move fires, so the very next MeasureAsync (SequentialTppaClient's
-        // ct.ThrowIfCancellationRequested() before dequeuing the next item) throws.
-        // AlignmentLoop's catch clauses explicitly exclude OperationCanceledException, so it
-        // propagates all the way out of RunAsync uninterrupted — no LoopCompleted event fires,
-        // and neither HomeScrewsAsync call site is ever reached.
+        // the probe move fires, so the very next measurement throws. AlignmentLoop's catch
+        // clauses explicitly exclude OperationCanceledException, so it propagates all the way
+        // out of RunAsync — no LoopCompleted fires, and no HomeScrewsAsync call site is reached.
         using var cts = new CancellationTokenSource();
         var serial = new FakeApaSerial { CancelOnMove = cts };
         var tppa = new SequentialTppaClient(new[]
         {
-            R(5.0, 3.0),   // [0] iter-1 initial: outside ceiling → probe correction
+            R(5.0, 3.0),   // [0] initial: both band 3 → a correction fires
             R(4.5, 2.5),   // [1] never reached — cancellation fires before this is dequeued
         });
         var loop = new AlignmentLoop(serial, tppa, S());
@@ -959,12 +856,12 @@ public class AlignmentLoopTests
     [Fact]
     public async Task MotorError_DuringInnerCorrection_ReturnsErrorAndDoesNotHome()
     {
-        // Arduino throws (e.g. driver fault, serial disconnect) on the probe move itself —
-        // caught by AlignmentLoop's move try/catch → Error exit, HOME AZ must NOT be called.
+        // Arduino throws (driver fault, serial disconnect) on the move itself — caught by
+        // AlignmentLoop's move try/catch → Error exit, HOME AZ must NOT be called.
         var serial = new FakeApaSerial { ThrowOnMove = new InvalidOperationException("driver fault") };
         var tppa   = new SequentialTppaClient(new[]
         {
-            R(5.0, 3.0),   // [0] iter-1 initial: outside ceiling → attempts probe correction, throws on move
+            R(5.0, 3.0),   // [0] initial: both band 3 → attempts a correction, throws on the move
         });
         var loop = new AlignmentLoop(serial, tppa, S());
 

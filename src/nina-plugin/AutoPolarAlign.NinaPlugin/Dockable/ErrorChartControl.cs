@@ -21,15 +21,14 @@ public sealed class ErrorChartControl : FrameworkElement
             typeof(ErrorChartControl),
             new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender, OnItemsSourceChanged));
 
-    public static readonly DependencyProperty FloorProperty =
-        DependencyProperty.Register(nameof(Floor), typeof(double),
+    /// <summary>
+    /// The alg2 level thresholds in arcminutes, ascending. One dashed reference line is drawn
+    /// per level; the lowest is the convergence threshold and is drawn in its own colour.
+    /// </summary>
+    public static readonly DependencyProperty LevelsProperty =
+        DependencyProperty.Register(nameof(Levels), typeof(double[]),
             typeof(ErrorChartControl),
-            new FrameworkPropertyMetadata(0.5, FrameworkPropertyMetadataOptions.AffectsRender));
-
-    public static readonly DependencyProperty CeilingProperty =
-        DependencyProperty.Register(nameof(Ceiling), typeof(double),
-            typeof(ErrorChartControl),
-            new FrameworkPropertyMetadata(1.0, FrameworkPropertyMetadataOptions.AffectsRender));
+            new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
 
     // >1 zooms in (shrinks the Y range, more detail on small errors); <1 zooms out.
     // Two-way so mouse-wheel zoom on the chart itself pushes the new value back to the VM.
@@ -48,16 +47,10 @@ public sealed class ErrorChartControl : FrameworkElement
         set => SetValue(ItemsSourceProperty, value);
     }
 
-    public double Floor
+    public double[]? Levels
     {
-        get => (double)GetValue(FloorProperty);
-        set => SetValue(FloorProperty, value);
-    }
-
-    public double Ceiling
-    {
-        get => (double)GetValue(CeilingProperty);
-        set => SetValue(CeilingProperty, value);
+        get => (double[]?)GetValue(LevelsProperty);
+        set => SetValue(LevelsProperty, value);
     }
 
     public double ZoomFactor
@@ -86,8 +79,8 @@ public sealed class ErrorChartControl : FrameworkElement
     private void OnCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
         => InvalidateVisual();
 
-    private static readonly Pen AzPen, AltPen, TotalPen, FloorPen, CeilingPen, GridPen, AxisPen, BorderPen;
-    private static readonly Brush BgBrush, LabelBrush, AzBrush, AltBrush, TotalBrush, FloorBrush, CeilingBrush;
+    private static readonly Pen AzPen, AltPen, TotalPen, Level1Pen, LevelPen, GridPen, AxisPen, BorderPen;
+    private static readonly Brush BgBrush, LabelBrush, AzBrush, AltBrush, TotalBrush, Level1Brush, LevelBrush;
     private static readonly Typeface Font = new("Consolas");
 
     static ErrorChartControl()
@@ -95,8 +88,8 @@ public sealed class ErrorChartControl : FrameworkElement
         AzBrush      = Freeze(new SolidColorBrush(Color.FromRgb(0x55, 0xAA, 0xDD)));
         AltBrush     = Freeze(new SolidColorBrush(Color.FromRgb(0xBB, 0x77, 0xEE)));
         TotalBrush   = Freeze(new SolidColorBrush(Color.FromRgb(0xEE, 0xEE, 0xEE)));
-        FloorBrush   = Freeze(new SolidColorBrush(Color.FromRgb(0xCC, 0x66, 0x44)));
-        CeilingBrush = Freeze(new SolidColorBrush(Color.FromRgb(0xDD, 0x33, 0x33)));
+        Level1Brush  = Freeze(new SolidColorBrush(Color.FromRgb(0xCC, 0x66, 0x44)));
+        LevelBrush   = Freeze(new SolidColorBrush(Color.FromRgb(0xDD, 0x33, 0x33)));
         BgBrush      = Freeze(new SolidColorBrush(Color.FromRgb(0x1A, 0x1A, 0x1A)));
         LabelBrush   = Freeze(new SolidColorBrush(Color.FromRgb(0x77, 0x77, 0x77)));
 
@@ -109,8 +102,8 @@ public sealed class ErrorChartControl : FrameworkElement
 
         var dash = new DashStyle([4, 3], 0);
         dash.Freeze();
-        FloorPen   = Freeze(new Pen(FloorBrush, 1)   { DashStyle = dash });
-        CeilingPen = Freeze(new Pen(CeilingBrush, 1) { DashStyle = dash });
+        Level1Pen = Freeze(new Pen(Level1Brush, 1)   { DashStyle = dash });
+        LevelPen  = Freeze(new Pen(LevelBrush, 1) { DashStyle = dash });
     }
 
     private static T Freeze<T>(T f) where T : Freezable { f.Freeze(); return f; }
@@ -136,7 +129,11 @@ public sealed class ErrorChartControl : FrameworkElement
             if (p.AzError > maxY) maxY = p.AzError;
             if (p.AltError > maxY) maxY = p.AltError;
         }
-        maxY = Math.Max(maxY * 1.15, Math.Max(Floor, Ceiling) * 1.3);
+        var levels = Levels ?? Array.Empty<double>();
+        // Keep the lowest level visible even on a run that never gets near it; the higher ones
+        // can sit off-scale rather than flattening every interesting reading into the baseline.
+        double lowest = levels.Length > 0 ? levels[0] : 0;
+        maxY = Math.Max(maxY * 1.15, lowest * 1.3);
         maxY = NiceMax(maxY);
         // Applied after NiceMax so zoom is a smooth multiplier on top of the auto-scaled
         // range, rather than snapping between NiceMax's coarse steps. Floor'd so a deep
@@ -159,22 +156,19 @@ public sealed class ErrorChartControl : FrameworkElement
 
         dc.DrawLine(AxisPen, new Point(mL, YPos(0)), new Point(w - mR, YPos(0)));
 
-        // Floor
-        if (Floor > 0 && Floor < maxY)
+        // Level reference lines. Level 1 (convergence) gets its own colour; the rest share one.
+        for (int i = 0; i < levels.Length; i++)
         {
-            double fy = YPos(Floor);
-            dc.DrawLine(FloorPen, new Point(mL, fy), new Point(w - mR, fy));
-            var ft = MakeText($"{Floor:F1}' floor", 7, FloorBrush, dpi);
-            dc.DrawText(ft, new Point(w - mR - ft.Width, fy - ft.Height - 1));
-        }
+            double v = levels[i];
+            if (v <= 0 || v >= maxY) continue;
 
-        // Ceiling
-        if (Ceiling > 0 && Ceiling < maxY)
-        {
-            double cy = YPos(Ceiling);
-            dc.DrawLine(CeilingPen, new Point(mL, cy), new Point(w - mR, cy));
-            var ft = MakeText($"{Ceiling:F1}' ceiling", 7, CeilingBrush, dpi);
-            dc.DrawText(ft, new Point(w - mR - ft.Width, cy - ft.Height - 1));
+            bool   isLevel1 = i == 0;
+            double ly      = YPos(v);
+            dc.DrawLine(isLevel1 ? Level1Pen : LevelPen, new Point(mL, ly), new Point(w - mR, ly));
+
+            string label = isLevel1 ? $"{v:F1}' level 1 (converge)" : $"{v:F1}' level {i + 1}";
+            var    ft    = MakeText(label, 7, isLevel1 ? Level1Brush : LevelBrush, dpi);
+            dc.DrawText(ft, new Point(w - mR - ft.Width, ly - ft.Height - 1));
         }
 
         // Polylines

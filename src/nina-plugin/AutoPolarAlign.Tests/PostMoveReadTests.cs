@@ -14,19 +14,17 @@ namespace AutoPolarAlign.Tests;
 [Collection("SettingsFile")]
 public class PostMoveReadTests
 {
-    // Coefficients pre-seeded and the precise branch selected, so each scenario is a single AZ
-    // correction of 600 steps: AZ 0.6' is above Floor (0.333') and within Ceiling (0.999'),
-    // ALT 0.1' is below Floor. A read of 0.1'/0.1' afterwards converges.
+    // Levels 20" 60" and coefficients pre-seeded, so each scenario is a single AZ correction of
+    // 600 steps: AZ 0.6' sits in band 2 (target 0.333') and 0.6' × 1000 × 100% = 600, while ALT
+    // 0.1' is in band 1 and converged from the start. A read of 0.1'/0.1' afterwards converges.
     private static PluginSettings S(int skip)
     {
         var s = new PluginSettings
         {
             MaxIterations              = 3,
             MaxCorrectionsPerIteration = 5,
-            FloorArcmin                = 0.333,
-            CeilingArcmin              = 0.999,
-            AggressivenessPercent      = 50,
-            DamperPercent              = 100,
+            LevelsArcsec               = new List<int> { 20, 60 },
+            AggressivenessPercent      = 100,
             PostMoveResultsToSkip      = skip,
         };
         s.Calibration.CoeffSamplesAz.Add(1000);

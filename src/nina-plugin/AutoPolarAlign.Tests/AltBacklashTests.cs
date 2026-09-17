@@ -14,18 +14,17 @@ namespace AutoPolarAlign.Tests;
 [Collection("SettingsFile")]
 public class AltBacklashTests
 {
-    // ALT-only corrections: AZ 0.1' is below Floor. Coefficients pre-seeded at 1000 st/' with the
-    // damper off, so steps = ALT error × 1000. Signed API convention: AltitudeError > 0 needs DOWN.
+    // ALT-only corrections: AZ 0.1' is in band 1 and converged from the start. Levels 20" 60",
+    // coefficients pre-seeded at 1000 st/' and aggressiveness 100, so steps = ALT error × 1000.
+    // Signed API convention: AltitudeError > 0 needs DOWN.
     private static PluginSettings S(params double[] legacyBacklash)
     {
         var s = new PluginSettings
         {
             MaxIterations              = 3,
             MaxCorrectionsPerIteration = 5,
-            FloorArcmin                = 0.333,
-            CeilingArcmin              = 0.999,
-            AggressivenessPercent      = 50,
-            DamperPercent              = 100,
+            LevelsArcsec               = new List<int> { 20, 60 },
+            AggressivenessPercent      = 100,
             PostMoveResultsToSkip      = 0,
         };
         s.Calibration.CoeffSamplesAz.Add(1000);
@@ -96,9 +95,12 @@ public class AltBacklashTests
     public async Task CompensationTooLarge_OvershootLowersIt()
     {
         //   [0] +0.90' → DOWN 900st + firmware 3000st. ALT crosses zero to −0.20': moved 1.10' →
-        //       residual 900 − 1100 = −200st → total 2800st. |−0.20'| is below Floor → converged.
+        //       residual 900 − 1100 = −200st → total 2800st.
+        //   [1] |−0.20'| is below the lowest level, but it got there by changing sign, so alg2
+        //       rule 9 ends the iteration without converging and spends a restart certifying it.
+        //       The fresh read then converges at the gate.
         var serial = new FakeApaSerial { BacklashZ = 3000, AltDir = "UP" };
-        var (_, result) = await Run(serial, S(), Read(0.90), Read(-0.20));
+        var (_, result) = await Run(serial, S(), Read(0.90), Read(-0.20), Read(-0.20));
 
         Assert.Equal(LoopStopReason.Converged, result.Reason);
         Assert.Contains("SET BACKLASH Z 2800", serial.SentCommands);
