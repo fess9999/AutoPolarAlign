@@ -1,6 +1,7 @@
 <ResourceDictionary x:Class="AutoPolarAlign.NinaPlugin.Options"
                     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:sys="clr-namespace:System;assembly=mscorlib">
 
     <!-- Styled to match the Operate dockable panel (Dockable/AutoPolarAlignView.xaml) -->
     <Style x:Key="OptH" TargetType="TextBlock">
@@ -14,6 +15,23 @@
         <Setter Property="VerticalAlignment" Value="Center"/>
         <Setter Property="Margin" Value="0,0,8,0"/>
     </Style>
+
+    <!-- Hover help. Declared once and referenced from both the label and its input, so a
+         hover anywhere on the row explains the setting. -->
+    <sys:String x:Key="TipUrl">ninaAPI (Advanced API) WebSocket endpoint that drives TPPA. Default ws://localhost:1888/v2/tppa — change only if the Advanced API plugin is on another port or machine.</sys:String>
+    <sys:String x:Key="TipExposure">Exposure for each TPPA plate-solve frame. Raise it under moonlight or in poor transparency: too few stars is the usual cause of a wall of "Plate solve failed" retries.</sys:String>
+    <sys:String x:Key="TipGain">Camera gain for TPPA frames.</sys:String>
+    <sys:String x:Key="TipBinning">Camera binning for TPPA frames. Higher binning solves faster and reaches fainter stars, at lower positional precision.</sys:String>
+    <sys:String x:Key="TipFilter">Filter to use for TPPA imaging. "Current" keeps whatever filter is in the wheel.</sys:String>
+    <sys:String x:Key="TipSlewAz">Azimuth TPPA slews to for its three measurement points. East and West presets differ mainly in this.</sys:String>
+    <sys:String x:Key="TipSlewAlt">Altitude TPPA slews to for its three measurement points.</sys:String>
+
+    <sys:String x:Key="TipLevels">Error levels in arcseconds, ascending, space separated (e.g. 40 90 900). An axis entering an iteration between two levels is corrected until it drops below the next one down; that crossing ends its work for the iteration and the run takes a fresh 3-point measurement. The lowest level is the convergence threshold; anything above the highest is the open-ended top band. 2 to 6 levels; they are sorted and deduplicated for you.</sys:String>
+    <sys:String x:Key="TipMaxIterations">Hard cap on outer iterations — each one is a full TPPA stop / start / 3-point measure, roughly 50–60 s. Reaching it ends the run as "MaxIterations" rather than converged.</sys:String>
+    <sys:String x:Key="TipProbeSteps">Steps commanded on an axis whose coefficient is not yet learned, to measure how far it actually moves. Only used with an empty calibration buffer; an axis already below the lowest level is never probed.</sys:String>
+    <sys:String x:Key="TipAggressiveness">What fraction of the remaining error each correction aims to close, in every band. Below 100% it is what stops a correction overshooting through zero. 50% halves the error per correction.</sys:String>
+    <sys:String x:Key="TipMaxCorrections">Cap on corrections taken inside one TPPA session before the run re-measures. Reaching it is not a failure — the next iteration carries on from the improved error; it just costs one more 3-point measure.</sys:String>
+    <sys:String x:Key="TipMaxSteps">Hard cap on the steps sent in a single correction, on either axis. A backstop against a wrong coefficient commanding a huge move.</sys:String>
 
     <!-- NINA discovers this by naming convention: "<Plugin.Name>_Options", and sets
          the template's DataContext to the IPluginManifest instance (Plugin.cs), whose
@@ -34,6 +52,7 @@
                         <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
                     <ComboBox Grid.Column="0" Margin="0,0,4,0"
+                              ToolTip="Saved parameter sets. Selecting one does nothing until you press Load. (Default) is the live settings.json, not a file in the Presets folder."
                               ItemsSource="{Binding Presets.Names}"
                               SelectedItem="{Binding Presets.SelectedPreset}"/>
                     <Button Grid.Column="1" Content="Load"   Width="50" Margin="0,0,4,0"
@@ -74,27 +93,26 @@
                         <RowDefinition Height="28"/><RowDefinition Height="28"/>
                         <RowDefinition Height="28"/>
                     </Grid.RowDefinitions>
-                    <TextBlock Grid.Row="0" Grid.Column="0" Text="WebSocket URL:" Style="{StaticResource OptLbl}"/>
-                    <TextBox   Grid.Row="0" Grid.Column="1" Grid.ColumnSpan="2"
+                    <TextBlock Grid.Row="0" Grid.Column="0" Text="WebSocket URL:" Style="{StaticResource OptLbl}" ToolTip="{StaticResource TipUrl}"/>
+                    <TextBox   Grid.Row="0" Grid.Column="1" Grid.ColumnSpan="2" ToolTip="{StaticResource TipUrl}"
                                Text="{Binding Settings.AdvancedApiUrl, UpdateSourceTrigger=LostFocus}"/>
-                    <TextBlock Grid.Row="1" Grid.Column="0" Text="Exposure:" Style="{StaticResource OptLbl}"/>
-                    <TextBox   Grid.Row="1" Grid.Column="1" Width="80" HorizontalAlignment="Left" Text="{Binding Settings.ExposureSeconds}"/>
+                    <TextBlock Grid.Row="1" Grid.Column="0" Text="Exposure:" Style="{StaticResource OptLbl}" ToolTip="{StaticResource TipExposure}"/>
+                    <TextBox   Grid.Row="1" Grid.Column="1" Width="80" HorizontalAlignment="Left" ToolTip="{StaticResource TipExposure}" Text="{Binding Settings.ExposureSeconds}"/>
                     <TextBlock Grid.Row="1" Grid.Column="2" Text="seconds" Style="{StaticResource OptLbl}" Margin="4,0,0,0"/>
-                    <TextBlock Grid.Row="2" Grid.Column="0" Text="Gain:" Style="{StaticResource OptLbl}"/>
-                    <TextBox   Grid.Row="2" Grid.Column="1" Width="80" HorizontalAlignment="Left" Text="{Binding Settings.Gain}"/>
-                    <TextBlock Grid.Row="3" Grid.Column="0" Text="Binning:" Style="{StaticResource OptLbl}"/>
-                    <TextBox   Grid.Row="3" Grid.Column="1" Width="80" HorizontalAlignment="Left" Text="{Binding Settings.Binning}"/>
-                    <TextBlock Grid.Row="4" Grid.Column="0" Text="Filter:" Style="{StaticResource OptLbl}"
-                               ToolTip="Filter to use for TPPA imaging. 'Current' keeps the active filter."/>
+                    <TextBlock Grid.Row="2" Grid.Column="0" Text="Gain:" Style="{StaticResource OptLbl}" ToolTip="{StaticResource TipGain}"/>
+                    <TextBox   Grid.Row="2" Grid.Column="1" Width="80" HorizontalAlignment="Left" ToolTip="{StaticResource TipGain}" Text="{Binding Settings.Gain}"/>
+                    <TextBlock Grid.Row="3" Grid.Column="0" Text="Binning:" Style="{StaticResource OptLbl}" ToolTip="{StaticResource TipBinning}"/>
+                    <TextBox   Grid.Row="3" Grid.Column="1" Width="80" HorizontalAlignment="Left" ToolTip="{StaticResource TipBinning}" Text="{Binding Settings.Binning}"/>
+                    <TextBlock Grid.Row="4" Grid.Column="0" Text="Filter:" Style="{StaticResource OptLbl}" ToolTip="{StaticResource TipFilter}"/>
                     <ComboBox  Grid.Row="4" Grid.Column="1" Grid.ColumnSpan="2" Width="160" HorizontalAlignment="Left"
-                               IsEditable="True"
+                               IsEditable="True" ToolTip="{StaticResource TipFilter}"
                                ItemsSource="{Binding FilterNames}"
                                Text="{Binding Settings.TpaaFilterName, UpdateSourceTrigger=PropertyChanged}"/>
-                    <TextBlock Grid.Row="5" Grid.Column="0" Text="Slew azimuth:" Style="{StaticResource OptLbl}"/>
-                    <TextBox   Grid.Row="5" Grid.Column="1" Width="80" HorizontalAlignment="Left" Text="{Binding Settings.TpaaAzimuthDeg}"/>
+                    <TextBlock Grid.Row="5" Grid.Column="0" Text="Slew azimuth:" Style="{StaticResource OptLbl}" ToolTip="{StaticResource TipSlewAz}"/>
+                    <TextBox   Grid.Row="5" Grid.Column="1" Width="80" HorizontalAlignment="Left" ToolTip="{StaticResource TipSlewAz}" Text="{Binding Settings.TpaaAzimuthDeg}"/>
                     <TextBlock Grid.Row="5" Grid.Column="2" Text="°" Style="{StaticResource OptLbl}" Margin="4,0,0,0"/>
-                    <TextBlock Grid.Row="6" Grid.Column="0" Text="Slew altitude:" Style="{StaticResource OptLbl}"/>
-                    <TextBox   Grid.Row="6" Grid.Column="1" Width="80" HorizontalAlignment="Left" Text="{Binding Settings.TpaaAltitudeDeg}"/>
+                    <TextBlock Grid.Row="6" Grid.Column="0" Text="Slew altitude:" Style="{StaticResource OptLbl}" ToolTip="{StaticResource TipSlewAlt}"/>
+                    <TextBox   Grid.Row="6" Grid.Column="1" Width="80" HorizontalAlignment="Left" ToolTip="{StaticResource TipSlewAlt}" Text="{Binding Settings.TpaaAltitudeDeg}"/>
                     <TextBlock Grid.Row="6" Grid.Column="2" Text="°" Style="{StaticResource OptLbl}" Margin="4,0,0,0"/>
                 </Grid>
 
@@ -112,24 +130,25 @@
                         <RowDefinition Height="28"/><RowDefinition Height="28"/>
                         <RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
-                    <TextBlock Grid.Row="0" Grid.Column="0" Text="Levels:" Style="{StaticResource OptLbl}"
-                               ToolTip="Error levels in arcseconds, ascending, space separated (e.g. 40 90 900). An axis entering an iteration between two levels is corrected until it drops below the next one down, then the run re-measures. The lowest level is the convergence threshold; anything above the highest is the open-ended top band. At least 2 levels, at most 6."/>
-                    <TextBox   Grid.Row="0" Grid.Column="1" Grid.ColumnSpan="2" HorizontalAlignment="Stretch" Margin="0,0,60,0"
-                               Text="{Binding Settings.LevelsText, UpdateSourceTrigger=LostFocus}"/>
-                    <TextBlock Grid.Row="1" Grid.Column="0" Text="Max iterations:" Style="{StaticResource OptLbl}"/>
-                    <TextBox   Grid.Row="1" Grid.Column="1" Text="{Binding Settings.MaxIterations}"/>
-                    <TextBlock Grid.Row="2" Grid.Column="0" Text="Probe steps:" Style="{StaticResource OptLbl}"/>
-                    <TextBox   Grid.Row="2" Grid.Column="1" Text="{Binding Settings.ProbeSteps}"/>
-                    <TextBlock Grid.Row="3" Grid.Column="0" Text="Aggressiveness:" Style="{StaticResource OptLbl}"
-                               ToolTip="What fraction of the remaining error each correction aims to close, in every band. Below 100% it is what stops a correction overshooting into a sign change."/>
-                    <TextBox   Grid.Row="3" Grid.Column="1" Text="{Binding Settings.AggressivenessPercent}"/>
+                    <TextBlock Grid.Row="0" Grid.Column="0" Text="Levels:" Style="{StaticResource OptLbl}" ToolTip="{StaticResource TipLevels}"/>
+                    <!-- Wide enough for five values ("40 90 900 3600 36000"), with the unit beside
+                         it — the field takes arcseconds while the chart and log show arcminutes. -->
+                    <StackPanel Grid.Row="0" Grid.Column="1" Grid.ColumnSpan="2" Orientation="Horizontal">
+                        <TextBox Width="160" ToolTip="{StaticResource TipLevels}"
+                                 Text="{Binding Settings.LevelsText, UpdateSourceTrigger=LostFocus}"/>
+                        <TextBlock Text="arcseconds, ascending" Style="{StaticResource OptLbl}" Margin="4,0,0,0"/>
+                    </StackPanel>
+                    <TextBlock Grid.Row="1" Grid.Column="0" Text="Max iterations:" Style="{StaticResource OptLbl}" ToolTip="{StaticResource TipMaxIterations}"/>
+                    <TextBox   Grid.Row="1" Grid.Column="1" ToolTip="{StaticResource TipMaxIterations}" Text="{Binding Settings.MaxIterations}"/>
+                    <TextBlock Grid.Row="2" Grid.Column="0" Text="Probe steps:" Style="{StaticResource OptLbl}" ToolTip="{StaticResource TipProbeSteps}"/>
+                    <TextBox   Grid.Row="2" Grid.Column="1" ToolTip="{StaticResource TipProbeSteps}" Text="{Binding Settings.ProbeSteps}"/>
+                    <TextBlock Grid.Row="3" Grid.Column="0" Text="Aggressiveness:" Style="{StaticResource OptLbl}" ToolTip="{StaticResource TipAggressiveness}"/>
+                    <TextBox   Grid.Row="3" Grid.Column="1" ToolTip="{StaticResource TipAggressiveness}" Text="{Binding Settings.AggressivenessPercent}"/>
                     <TextBlock Grid.Row="3" Grid.Column="2" Text="% of error closed (1–100)" Style="{StaticResource OptLbl}" Margin="4,0,0,0"/>
-                    <TextBlock Grid.Row="4" Grid.Column="0" Text="Max corrections/iter:" Style="{StaticResource OptLbl}"
-                               ToolTip="Cap on corrections taken inside one TPPA session before the run re-measures."/>
-                    <TextBox   Grid.Row="4" Grid.Column="1" Text="{Binding Settings.MaxCorrectionsPerIteration}"/>
-                    <TextBlock Grid.Row="5" Grid.Column="0" Text="Max steps:" Style="{StaticResource OptLbl}"
-                               ToolTip="Hard cap on steps sent per correction (both axes)."/>
-                    <TextBox   Grid.Row="5" Grid.Column="1" Text="{Binding Settings.MaxSteps}"/>
+                    <TextBlock Grid.Row="4" Grid.Column="0" Text="Max corrections/iter:" Style="{StaticResource OptLbl}" ToolTip="{StaticResource TipMaxCorrections}"/>
+                    <TextBox   Grid.Row="4" Grid.Column="1" ToolTip="{StaticResource TipMaxCorrections}" Text="{Binding Settings.MaxCorrectionsPerIteration}"/>
+                    <TextBlock Grid.Row="5" Grid.Column="0" Text="Max steps:" Style="{StaticResource OptLbl}" ToolTip="{StaticResource TipMaxSteps}"/>
+                    <TextBox   Grid.Row="5" Grid.Column="1" ToolTip="{StaticResource TipMaxSteps}" Text="{Binding Settings.MaxSteps}"/>
                     <!-- Band sizing hint, not a warning: exhausting the correction cap is not a
                          stall — the iteration ends and the next one carries on from the improved
                          error, so a wide band just costs an extra iteration to cross. -->
