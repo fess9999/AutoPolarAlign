@@ -34,10 +34,11 @@ public class LevelsTests
     [InlineData("nonsense")]
     [InlineData("0 -1")]
     [InlineData(null)]
-    public void ParseLevels_UnusableInput_FallsBackToDefaults(string? text)
+    public void ParseLevels_UnusableInput_YieldsNothing(string? text)
     {
-        // The loop indexes levels[0] unconditionally, so an empty array must never reach it.
-        Assert.Equal(PluginSettings.DefaultLevelsArcsec, PluginSettings.ParseLevels(text));
+        // Parsing does not invent levels — a typo must not quietly become a working
+        // configuration. The setter decides what to do with a too-short result.
+        Assert.Empty(PluginSettings.ParseLevels(text));
     }
 
     [Fact]
@@ -54,8 +55,56 @@ public class LevelsTests
 
         Assert.Equal("40 90 900", s.LevelsText);
         Assert.Equal(new[] { 40, 90, 900 }, s.LevelsArcsec);
+        Assert.Null(s.LevelsError);
         Assert.Equal(40 / 60.0, s.FloorArcmin, 6);
         Assert.Equal(new[] { 40 / 60.0, 90 / 60.0, 900 / 60.0 }, s.LevelsArcmin);
+    }
+
+    // ── Too few levels is rejected, not repaired ──────────────────────────────
+
+    [Theory]
+    [InlineData("20")]          // the case that prompted this: one level
+    [InlineData("")]            // cleared field
+    [InlineData("oops")]        // typo
+    public void LevelsText_FewerThanTwoLevels_IsRejectedAndTheLiveValueKept(string text)
+    {
+        // With a single level every axis is in the top band, so there is no level BELOW its
+        // target: rule 8 can never fire and one implausible correction would be accepted as
+        // converged. Refuse the edit, keep what is in force, and say why.
+        var s = new PluginSettings { LevelsText = "40 90 900" };
+
+        s.LevelsText = text;
+
+        Assert.Equal(new[] { 40, 90, 900 }, s.LevelsArcsec);
+        Assert.Equal("40 90 900", s.LevelsText);
+        Assert.NotNull(s.LevelsError);
+        Assert.Contains("at least 2 levels", s.LevelsError);
+    }
+
+    [Fact]
+    public void LevelsText_ValidEditAfterARejectedOne_ClearsTheError()
+    {
+        var s = new PluginSettings { LevelsText = "40 90 900" };
+        s.LevelsText = "20";
+        Assert.NotNull(s.LevelsError);
+
+        s.LevelsText = "30 120";
+
+        Assert.Null(s.LevelsError);
+        Assert.Equal(new[] { 30, 120 }, s.LevelsArcsec);
+    }
+
+    [Fact]
+    public void LevelsArcsec_TooShortOnDisk_FallsBackToDefaults()
+    {
+        // A hand-edited settings.json with one level must not reach the loop, which indexes
+        // levels[0] and assumes a band structure exists.
+        var s = new PluginSettings();
+        typeof(PluginSettings)
+            .GetField("_levelsArcsec", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+            .SetValue(s, new List<int> { 20 });
+
+        Assert.Equal(PluginSettings.DefaultLevelsArcsec, s.LevelsArcsec);
     }
 
     // ── Rule 11, as a sizing hint ─────────────────────────────────────────────

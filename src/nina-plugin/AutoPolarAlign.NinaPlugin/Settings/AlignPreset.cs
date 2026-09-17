@@ -82,14 +82,20 @@ public class AlignPreset
     /// </summary>
     public List<int> EffectiveLevels()
     {
-        if (LevelsArcsec is { Count: > 0 }) return PluginSettings.NormaliseLevels(LevelsArcsec);
+        var own = PluginSettings.NormaliseLevels(LevelsArcsec);
+        if (own.Count >= PluginSettings.MinLevels) return own;
 
         var seed = new List<int>();
         if (LegacyFloorArcmin   is > 0) seed.Add((int)Math.Round(LegacyFloorArcmin.Value   * 60.0));
         if (LegacyCeilingArcmin is > 0) seed.Add((int)Math.Round(LegacyCeilingArcmin.Value * 60.0));
-        if (seed.Count == 0) return PluginSettings.NormaliseLevels(null);
-        seed.Add(900);
-        return PluginSettings.NormaliseLevels(seed);
+        if (seed.Count > 0) seed.Add(900);
+
+        var migrated = PluginSettings.NormaliseLevels(seed);
+        // A preset too damaged to yield a usable array must not leave the previous preset's
+        // levels in force — that would apply a mix of two presets.
+        return migrated.Count >= PluginSettings.MinLevels
+             ? migrated
+             : new List<int>(PluginSettings.DefaultLevelsArcsec);
     }
 
     public string ToJson() => JsonSerializer.Serialize(this, JsonOpts);

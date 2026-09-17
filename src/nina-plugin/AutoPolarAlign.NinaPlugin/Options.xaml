@@ -128,7 +128,7 @@
                         <RowDefinition Height="28"/><RowDefinition Height="28"/>
                         <RowDefinition Height="28"/><RowDefinition Height="28"/>
                         <RowDefinition Height="28"/><RowDefinition Height="28"/>
-                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
                     <TextBlock Grid.Row="0" Grid.Column="0" Text="Levels:" Style="{StaticResource OptLbl}" ToolTip="{StaticResource TipLevels}"/>
                     <!-- Wide enough for five values ("40 90 900 3600 36000"), with the unit beside
@@ -149,10 +149,26 @@
                     <TextBox   Grid.Row="4" Grid.Column="1" ToolTip="{StaticResource TipMaxCorrections}" Text="{Binding Settings.MaxCorrectionsPerIteration}"/>
                     <TextBlock Grid.Row="5" Grid.Column="0" Text="Max steps:" Style="{StaticResource OptLbl}" ToolTip="{StaticResource TipMaxSteps}"/>
                     <TextBox   Grid.Row="5" Grid.Column="1" ToolTip="{StaticResource TipMaxSteps}" Text="{Binding Settings.MaxSteps}"/>
+                    <!-- A rejected levels edit: the field reverts to what is still in force and
+                         this says why. Unlike the sizing hint below, this one IS an error. -->
+                    <TextBlock Grid.Row="6" Grid.Column="0" Grid.ColumnSpan="3" TextWrapping="Wrap" FontSize="10"
+                               Foreground="#DD6644" Margin="0,2,0,0"
+                               Text="{Binding Settings.LevelsError}">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="Visibility" Value="Visible"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding Settings.LevelsError}" Value="{x:Null}">
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
                     <!-- Band sizing hint, not a warning: exhausting the correction cap is not a
                          stall — the iteration ends and the next one carries on from the improved
                          error, so a wide band just costs an extra iteration to cross. -->
-                    <TextBlock Grid.Row="6" Grid.Column="0" Grid.ColumnSpan="3" TextWrapping="Wrap" FontSize="10"
+                    <TextBlock Grid.Row="7" Grid.Column="0" Grid.ColumnSpan="3" TextWrapping="Wrap" FontSize="10"
                                Foreground="#888888" Margin="0,2,0,0"
                                Text="{Binding Settings.LevelsHint}">
                         <TextBlock.Style>

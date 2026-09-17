@@ -64,7 +64,33 @@ public class PluginSettings : INotifyPropertyChanged
     /// <summary>Hard cap on level count — each one draws a reference line on the error chart.</summary>
     public const int MaxLevels = 6;
 
+    /// <summary>
+    /// Fewest levels the algorithm can work with. Two is not arbitrary: with a single level
+    /// every axis is in the top band, so there is no level *below* its target and rule 8 — the
+    /// skipped-band check — can never fire. One correction that jumps from degrees to a few
+    /// arcseconds would then be accepted as converged, which is the 2026-09-08 failure that
+    /// rule 8 exists to reject.
+    /// </summary>
+    public const int MinLevels = 2;
+
     private List<int>? _levelsArcsec;
+    private string?    _levelsError;
+
+    /// <summary>
+    /// Why the last levels edit was rejected, or null. Shown under the field; the editor reverts
+    /// to the levels still in force.
+    /// </summary>
+    [JsonIgnore]
+    public string? LevelsError
+    {
+        get => _levelsError;
+        private set
+        {
+            if (_levelsError == value) return;
+            _levelsError = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(LevelsError)));
+        }
+    }
 
     /// <summary>
     /// Error levels in arcseconds, ascending. <c>levels[0]</c> is the convergence threshold
@@ -75,10 +101,29 @@ public class PluginSettings : INotifyPropertyChanged
     /// </summary>
     public List<int> LevelsArcsec
     {
-        get => _levelsArcsec ??= new List<int>(DefaultLevelsArcsec);
+        // Self-healing: a hand-edited or pre-alg2 file that yields fewer than MinLevels falls
+        // back to the defaults here, so LevelsArcsec[0] is always safe to index.
+        get
+        {
+            if (_levelsArcsec is null || _levelsArcsec.Count < MinLevels)
+                _levelsArcsec = new List<int>(DefaultLevelsArcsec);
+            return _levelsArcsec;
+        }
         set
         {
             var normalised = NormaliseLevels(value);
+            if (normalised.Count < MinLevels)
+            {
+                // Refuse rather than silently invent a second level: keep what is in force and
+                // say why. Re-raising LevelsText reverts the editor to the live value.
+                LevelsError = $"Needs at least {MinLevels} levels — keeping {string.Join(" ", LevelsArcsec)}. " +
+                              "With one level there is no band below the target, so a single implausible " +
+                              "correction would be accepted as converged.";
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(LevelsText)));
+                return;
+            }
+
+            LevelsError = null;
             if (_levelsArcsec is not null && _levelsArcsec.SequenceEqual(normalised)) return;
             _levelsArcsec = normalised;
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(LevelsArcsec)));
@@ -110,8 +155,8 @@ public class PluginSettings : INotifyPropertyChanged
 
     /// <summary>
     /// Whitespace-separated arcseconds → a normalised level list. Unparseable tokens are
-    /// ignored; an input that yields nothing falls back to the defaults, so the loop can
-    /// always rely on at least one level existing.
+    /// ignored. The result may be too short to be usable — that is the caller's to judge,
+    /// so a typo cannot quietly become a working configuration.
     /// </summary>
     public static List<int> ParseLevels(string? text)
     {
@@ -122,16 +167,14 @@ public class PluginSettings : INotifyPropertyChanged
         return NormaliseLevels(parsed);
     }
 
+    /// <summary>Positive, sorted, deduplicated, at most <see cref="MaxLevels"/>. May be empty.</summary>
     public static List<int> NormaliseLevels(IEnumerable<int>? levels)
-    {
-        var clean = (levels ?? Enumerable.Empty<int>())
+        => (levels ?? Enumerable.Empty<int>())
             .Where(v => v > 0)
             .Distinct()
             .OrderBy(v => v)
             .Take(MaxLevels)
             .ToList();
-        return clean.Count > 0 ? clean : new List<int>(DefaultLevelsArcsec);
-    }
 
     /// <summary>
     /// Rule 11, as a sizing hint rather than a warning. Crossing a band of ratio r takes
