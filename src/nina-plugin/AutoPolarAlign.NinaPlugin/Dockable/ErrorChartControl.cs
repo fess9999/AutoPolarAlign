@@ -12,6 +12,13 @@ public sealed class ErrorChartPoint
     public double AzError { get; init; }
     public double AltError { get; init; }
     public double TotalError { get; init; }
+
+    /// <summary>
+    /// The iteration number when this point is the fresh 3-point read that opens an iteration;
+    /// null for an in-cycle read after a correction. Drawn as a vertical mark, because the jump
+    /// between an iteration's last in-cycle read and the next fresh one lands exactly there.
+    /// </summary>
+    public int? IterationStart { get; init; }
 }
 
 public sealed class ErrorChartControl : FrameworkElement
@@ -79,8 +86,8 @@ public sealed class ErrorChartControl : FrameworkElement
     private void OnCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
         => InvalidateVisual();
 
-    private static readonly Pen AzPen, AltPen, TotalPen, Level1Pen, LevelPen, GridPen, AxisPen, BorderPen;
-    private static readonly Brush BgBrush, LabelBrush, AzBrush, AltBrush, TotalBrush, Level1Brush, LevelBrush;
+    private static readonly Pen AzPen, AltPen, TotalPen, Level1Pen, LevelPen, IterPen, GridPen, AxisPen, BorderPen;
+    private static readonly Brush BgBrush, LabelBrush, AzBrush, AltBrush, TotalBrush, Level1Brush, LevelBrush, IterBrush;
     private static readonly Typeface Font = new("Consolas");
 
     static ErrorChartControl()
@@ -92,6 +99,7 @@ public sealed class ErrorChartControl : FrameworkElement
         LevelBrush   = Freeze(new SolidColorBrush(Color.FromRgb(0xDD, 0x33, 0x33)));
         BgBrush      = Freeze(new SolidColorBrush(Color.FromRgb(0x1A, 0x1A, 0x1A)));
         LabelBrush   = Freeze(new SolidColorBrush(Color.FromRgb(0x77, 0x77, 0x77)));
+        IterBrush    = Freeze(new SolidColorBrush(Color.FromRgb(0x66, 0x99, 0x66)));
 
         AzPen    = Freeze(new Pen(AzBrush, 1.5)   { LineJoin = PenLineJoin.Round });
         AltPen   = Freeze(new Pen(AltBrush, 1.5)  { LineJoin = PenLineJoin.Round });
@@ -104,6 +112,10 @@ public sealed class ErrorChartControl : FrameworkElement
         dash.Freeze();
         Level1Pen = Freeze(new Pen(Level1Brush, 1)   { DashStyle = dash });
         LevelPen  = Freeze(new Pen(LevelBrush, 1) { DashStyle = dash });
+
+        var dot = new DashStyle([2, 3], 0);
+        dot.Freeze();
+        IterPen   = Freeze(new Pen(IterBrush, 1) { DashStyle = dot });
     }
 
     private static T Freeze<T>(T f) where T : Freezable { f.Freeze(); return f; }
@@ -169,6 +181,17 @@ public sealed class ErrorChartControl : FrameworkElement
             string label = isLevel1 ? $"{v:F1}' level 1 (converge)" : $"{v:F1}' level {i + 1}";
             var    ft    = MakeText(label, 7, isLevel1 ? Level1Brush : LevelBrush, dpi);
             dc.DrawText(ft, new Point(w - mR - ft.Width, ly - ft.Height - 1));
+        }
+
+        // Iteration-start marks, behind the series: one per fresh 3-point read, labelled with
+        // its iteration number. The segment arriving at each mark spans a TPPA restart.
+        for (int i = 0; i < pts.Count; i++)
+        {
+            if (pts[i].IterationStart is not int iter) continue;
+            double x = XPos(i);
+            dc.DrawLine(IterPen, new Point(x, mT), new Point(x, YPos(0)));
+            var ft = MakeText(iter.ToString(), 7, IterBrush, dpi);
+            dc.DrawText(ft, new Point(x + 2, mT));
         }
 
         // Polylines

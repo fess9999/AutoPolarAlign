@@ -54,6 +54,8 @@ public readonly record struct MotorPhaseInfo(string Phase, string AzDir, string 
 /// measurement is never followed by an IterationCompleted, so a UI driven only by that event
 /// is structurally unable to show the final result and freezes on the previous reading.
 /// <paramref name="Label"/> matches the session log ("Initial", "Iter 3", "#3.1").
+/// <paramref name="IsIterationStart"/> marks the fresh 3-point read that opens
+/// <paramref name="Iteration"/>, as opposed to an in-cycle read after a correction.
 /// </remarks>
 public readonly record struct MeasurementInfo(
     string Label,
@@ -61,7 +63,9 @@ public readonly record struct MeasurementInfo(
     double AltError,
     double TotalError,
     string AzDirection,
-    string AltDirection);
+    string AltDirection,
+    int    Iteration,
+    bool   IsIterationStart);
 
 public sealed class AlignmentLoop
 {
@@ -177,7 +181,7 @@ public sealed class AlignmentLoop
                 await _tppa.StartAlignmentAsync(ct);
                 initial = await MeasureAsync(ct);
                 lastResult = initial;
-                LogMeasurement(iteration == 1 ? "Initial" : $"Iter {iteration}", initial);
+                LogMeasurement(iteration == 1 ? "Initial" : $"Iter {iteration}", initial, iteration, isIterationStart: true);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -279,7 +283,7 @@ public sealed class AlignmentLoop
                     // still in progress when the move finished. See MeasureAfterMoveAsync.
                     current    = await MeasureAfterMoveAsync($"#{iteration}.{innerCount}", before, moveSentAt, moveDoneAt, ct);
                     lastResult = current;
-                    LogMeasurement($"#{iteration}.{innerCount}", current);
+                    LogMeasurement($"#{iteration}.{innerCount}", current, iteration, isIterationStart: false);
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
@@ -875,7 +879,7 @@ public sealed class AlignmentLoop
     /// Both measurement sites (the iteration-start 3-point measure and the in-cycle read after a
     /// correction) route through here, so the event and the log can never disagree.
     /// </summary>
-    private void LogMeasurement(string label, TppaResult r)
+    private void LogMeasurement(string label, TppaResult r, int iteration, bool isIterationStart)
     {
         StatusChanged?.Invoke(
             $"[{label}]  AZ {Dms.Format(r.AzimuthError)} {r.AzDirection}  " +
@@ -883,7 +887,8 @@ public sealed class AlignmentLoop
             $"Total {Dms.Format(r.TotalError)}");
 
         MeasurementReceived?.Invoke(new MeasurementInfo(
-            label, r.AzimuthError, r.AltitudeError, r.TotalError, r.AzDirection, r.AltDirection));
+            label, r.AzimuthError, r.AltitudeError, r.TotalError, r.AzDirection, r.AltDirection,
+            iteration, isIterationStart));
     }
 
     // ── Post-PA homing ────────────────────────────────────────────────────────

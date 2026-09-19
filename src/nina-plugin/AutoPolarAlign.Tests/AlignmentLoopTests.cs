@@ -461,6 +461,11 @@ public class AlignmentLoopTests
         Assert.Equal(0.1, measurements[^1].AzError,  3);
         Assert.Equal(0.1, measurements[^1].AltError, 3);
 
+        // Fresh 3-point reads are flagged as iteration starts (the chart marks them); the
+        // in-cycle read after a correction is not.
+        Assert.Equal(new[] { (1, true), (1, false), (2, true) },
+            measurements.Select(m => (m.Iteration, m.IsIterationStart)).ToArray());
+
         // …and that reading is one IterationCompleted never carried: its last after-value is the
         // stale 0.9. Without MeasurementReceived the UI has no path to the converged number.
         Assert.Single(iterations);

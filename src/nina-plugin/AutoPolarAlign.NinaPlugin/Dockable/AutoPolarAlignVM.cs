@@ -806,6 +806,7 @@ public sealed class AutoPolarAlignVM : DockableVM
             AzError    = m.AzError,
             AltError   = m.AltError,
             TotalError = m.TotalError,
+            IterationStart = m.IsIterationStart ? m.Iteration : null,
         });
     }
 
