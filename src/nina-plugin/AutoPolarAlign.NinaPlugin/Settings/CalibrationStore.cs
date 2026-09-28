@@ -39,6 +39,11 @@ public class CalibrationStore
     // and a settings edit no longer wait on (or clobber) each other.
     private static readonly object _fileLock = new();
 
+    // AZ moves as (steps, arcmin moved) pairs, for the affine take-up + slope fit
+    // (Alignment.AzMotionModel, 2026-09-28). A ratio cannot hold the take-up, so AZ stopped
+    // writing CoeffSamplesAz then; that buffer is still read, as a fallback until AzMoves can
+    // be fitted.
+    public List<AzMoveSample> AzMoves           { get; set; } = new();
     public List<double> CoeffSamplesAz          { get; set; } = new();
     public List<double> CoeffSamplesAlt         { get; set; } = new();
     // ALT backlash is mechanical dead travel — a step quantity, not an angular one. One entry
@@ -51,11 +56,12 @@ public class CalibrationStore
     public List<double> BacklashStepSamplesAlt  { get; set; } = new();
     [JsonIgnore]
     public bool IsEmpty =>
-        CoeffSamplesAz.Count == 0 && CoeffSamplesAlt.Count == 0
+        AzMoves.Count == 0 && CoeffSamplesAz.Count == 0 && CoeffSamplesAlt.Count == 0
         && BacklashTotalStepsAlt.Count == 0 && BacklashStepSamplesAlt.Count == 0;
 
     public void Clear()
     {
+        AzMoves.Clear();
         CoeffSamplesAz.Clear();
         CoeffSamplesAlt.Clear();
         BacklashTotalStepsAlt.Clear();
@@ -125,3 +131,7 @@ public class CalibrationStore
         catch { return false; }   // unreadable or corrupt — nothing there to protect
     }
 }
+
+/// <summary>One same-direction AZ move: the push steps commanded and the arcmin the mount moved
+/// in the push direction (negative if the error grew).</summary>
+public sealed record AzMoveSample(long Steps, double Moved);

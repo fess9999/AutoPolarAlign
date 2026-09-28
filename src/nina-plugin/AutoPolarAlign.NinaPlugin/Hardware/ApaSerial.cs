@@ -178,6 +178,12 @@ public sealed class ApaSerial : IDisposable, IApaSerial
         return (az, alt);
     }
 
+    private const string AzStartPrefix = "DBG:AZ:START:";
+    private volatile object? _lastAzPushWasTouching;   // boxed bool — volatile needs a reference type
+
+    /// <inheritdoc/>
+    public bool? LastAzPushWasTouching => (bool?)_lastAzPushWasTouching;
+
     /// <summary>
     /// MOVE AZ L|R &lt;steps&gt; — firmware approach-to-contact then push.
     /// Returns the logical AZ position reported at completion.
@@ -185,6 +191,7 @@ public sealed class ApaSerial : IDisposable, IApaSerial
     /// </summary>
     public async Task<long> MoveAzAsync(string direction, long steps, CancellationToken ct)
     {
+        _lastAzPushWasTouching = null;
         var done  = await MoveAsync($"MOVE AZ {direction} {steps}", ct);
         // done = "AZ:L:1234"  (DONE: prefix already stripped by MoveAsync)
         var parts = done.Split(':');
@@ -231,6 +238,7 @@ public sealed class ApaSerial : IDisposable, IApaSerial
     public async Task<(long azPos, long altPos)> MoveBothAsync(
         string azDir, long azSteps, string altDir, long altSteps, CancellationToken ct)
     {
+        _lastAzPushWasTouching = null;
         WriteLine($"MOVE AZ {azDir} {azSteps} ALT {altDir} {altSteps}");
         await WaitForLineAsync("ACK", ct);
 
@@ -279,6 +287,9 @@ public sealed class ApaSerial : IDisposable, IApaSerial
                         TouchReleased?.Invoke(line[8..]);   // "L" or "R"
                         continue;
                     }
+                    // Arrives before ACK; still queued below, where the waits skip over it.
+                    if (line.StartsWith(AzStartPrefix, StringComparison.Ordinal))
+                        _lastAzPushWasTouching = line.Contains("pushTouch=1", StringComparison.Ordinal);
                     _lineQueue.Enqueue(line);
                     _lineAvailable.Release();
                 }

@@ -353,8 +353,7 @@ public sealed class AutoPolarAlignVM : DockableVM
             // Learned calibration carried in from previous sessions (persisted in
             // calibration.json, independent of preset) — logged up front so a run can be
             // diagnosed without cross-referencing that file separately.
-            var azCoeff = Settings.Calibration.CoeffSamplesAz.Count == 0
-                ? "learning…" : $"{AlignmentLoop.Median(Settings.Calibration.CoeffSamplesAz):F1} st/' (n={Settings.Calibration.CoeffSamplesAz.Count})";
+            var azCoeff = AlignmentLoop.CurrentAzModel(Settings)?.Describe() ?? "learning…";
             var altCoeff = Settings.Calibration.CoeffSamplesAlt.Count == 0
                 ? "learning…" : $"{AlignmentLoop.Median(Settings.Calibration.CoeffSamplesAlt):F1} st/' (n={Settings.Calibration.CoeffSamplesAlt.Count})";
             var altBacklash = Settings.Calibration.BacklashTotalStepsAlt.Count == 0
@@ -544,7 +543,7 @@ public sealed class AutoPolarAlignVM : DockableVM
         IsRunning        = true;
         CurrentIteration = 0;
         ChartPoints.Clear();
-        CoeffAzText  = Settings.Calibration.CoeffSamplesAz.Count  == 0 ? "learning…" : $"{AlignmentLoop.Median(Settings.Calibration.CoeffSamplesAz):F1} st/' (n={Settings.Calibration.CoeffSamplesAz.Count})";
+        CoeffAzText  = AlignmentLoop.CurrentAzModel(Settings)?.Describe() ?? "learning…";
         CoeffAltText = Settings.Calibration.CoeffSamplesAlt.Count == 0 ? "learning…" : $"{AlignmentLoop.Median(Settings.Calibration.CoeffSamplesAlt):F1} st/' (n={Settings.Calibration.CoeffSamplesAlt.Count})";
 
         OpenSessionLog();

@@ -107,6 +107,21 @@ public class AltBacklashTests
     }
 
     [Fact]
+    public async Task Overshoot_BeyondTheMovesOwnSteps_LowersTheTotalByAllOfIt()
+    {
+        //   [0] +0.90' → DOWN 900st + firmware 3000st. ALT crosses zero to −1.60': moved 2.50' →
+        //       residual 900 − 2500 = −1600st → total 1400st. The old bound (−900, this move's
+        //       steps) would have stopped it at 2100st: every overshooting reversal crept down by
+        //       at most one move's worth (2026-09-25…28: 3774 → 3524 against ~2760–3350).
+        //   [1] sign change → restart; the fresh read converges at the gate.
+        var serial = new FakeApaSerial { BacklashZ = 3000, AltDir = "UP" };
+        var (_, result) = await Run(serial, S(), Read(0.90), Read(-1.60), Read(0.05));
+
+        Assert.Equal(LoopStopReason.Converged, result.Reason);
+        Assert.Contains("SET BACKLASH Z 1400", serial.SentCommands);
+    }
+
+    [Fact]
     public async Task FirmwareWithoutAltDir_LearningIsOff_AlignmentStillRuns()
     {
         // Firmware 1.0: GET BACKLASH has no ALTDIR, so the first move's compensation is unknowable.

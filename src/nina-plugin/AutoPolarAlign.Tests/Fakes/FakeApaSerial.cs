@@ -41,6 +41,19 @@ public sealed class FakeApaSerial : IApaSerial
     /// <summary>Test hook: if set, every motor move cancels this source before moving — simulates a user clicking Stop mid-correction.</summary>
     public CancellationTokenSource? CancelOnMove { get; set; }
 
+    /// <summary>
+    /// Mirrors the firmware: the push screw is already on the rod unless the last AZ move went
+    /// the other way. HOME AZ puts both screws on the rod, so after it nothing is a reversal.
+    /// </summary>
+    public bool? LastAzPushWasTouching { get; private set; }
+    private string? _lastAzDir;
+
+    private void TrackAz(string dir)
+    {
+        LastAzPushWasTouching = _lastAzDir is null || _lastAzDir == dir;
+        _lastAzDir = dir;
+    }
+
     // ── IApaSerial ────────────────────────────────────────────────────────────
 
     public Task<(long Az, long Alt)> ReadPositionsAsync(CancellationToken ct = default)
@@ -50,6 +63,7 @@ public sealed class FakeApaSerial : IApaSerial
     {
         BeforeMove();
         MoveLog.Add($"AZ {direction} {steps}");
+        TrackAz(direction);
         AzPos += direction == "L" ? +steps : -steps;
         AzOnlyMoves++;
         TotalMoves++;
@@ -72,6 +86,7 @@ public sealed class FakeApaSerial : IApaSerial
     {
         BeforeMove();
         MoveLog.Add($"AZ {azDir} {azSteps} ALT {altDir} {altSteps}");
+        TrackAz(azDir);
         if (altSteps > 0) AltDir = altDir;
         AzPos  += azDir  == "L"  ? +azSteps  : -azSteps;
         AltPos += altDir == "UP" ? +altSteps : -altSteps;
@@ -89,6 +104,7 @@ public sealed class FakeApaSerial : IApaSerial
     public Task<(long x, long y)> HomeAzAsync(CancellationToken ct)
     {
         HomeAzCalls++;
+        _lastAzDir = null;
         return Task.FromResult((0L, 0L));
     }
 

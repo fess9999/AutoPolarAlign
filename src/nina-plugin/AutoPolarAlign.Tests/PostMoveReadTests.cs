@@ -113,15 +113,37 @@ public class PostMoveReadTests
     }
 
     [Fact]
-    public async Task SolveFailureAfterDone_IsCounted_ButDoesNotUseUpTheSkip()
+    public async Task SolveFailureAfterDone_WaivesTheSkip()
     {
-        // A failed solve is not a result: skip 1 still discards exactly one successful result.
-        var (loop, serial, log) = Build(1, Now(0.6, 0.1), SolveFailedNow(), Now(0.6, 0.1), Now(0.1, 0.1));
+        // TPPA re-exposes after a failed solve, so once one fails after DONE the next result's
+        // exposure began after the move and is used as is. Over 38 logged corrections the skip
+        // removed ≤0.08' every time a solve had failed after DONE (2026-09-25…28).
+        var (loop, serial, log) = Build(1, Now(0.6, 0.1), SolveFailedNow(), Now(0.1, 0.1));
 
         var result = await Run(loop);
 
         Assert.Equal(LoopStopReason.Converged, result.Reason);
         Assert.Equal(1, serial.TotalMoves);
-        Assert.Contains(log, s => s.Contains("solve-failures-after-DONE 1") && s.Contains("skipped 1"));
+        Assert.Contains(log, s => s.Contains("NOT skipped"));
+        Assert.Contains(log, s => s.Contains("solve-failures-after-DONE 1") && s.Contains("skipped 0"));
+    }
+
+    [Fact]
+    public async Task SolveFailureBeforeDone_DoesNotWaiveTheSkip()
+    {
+        // A failure while the motors were still running says nothing about the exposure after it,
+        // which may still have started before DONE — the skip stands.
+        var (loop, serial, log) = Build(1,
+            Now(0.6, 0.1),
+            () => new TppaProgressResponse { Status = "Plate solve failed. Retrying... 0 s / 1 s", Progress = 0.1, ReceivedAt = DateTime.MinValue },
+            Now(0.6, 0.1),
+            Now(0.1, 0.1));
+
+        var result = await Run(loop);
+
+        Assert.Equal(LoopStopReason.Converged, result.Reason);
+        Assert.Equal(1, serial.TotalMoves);
+        Assert.DoesNotContain(log, s => s.Contains("NOT skipped"));
+        Assert.Contains(log, s => s.Contains("SKIP 1/1"));
     }
 }

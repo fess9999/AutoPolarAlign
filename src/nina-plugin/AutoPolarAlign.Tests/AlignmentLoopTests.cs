@@ -784,22 +784,23 @@ public class AlignmentLoopTests
         // The real failure shape: a large commanded move followed by a barely-moved
         // measurement (plate-solve noise on the "before" reading) yields a wildly inflated
         // sample. 10000 steps ÷ 0.5' moved = 20000 st/', 20x the current 1000.
+        // ALT: AZ is an affine model since 2026-09-28 and no longer goes through the clamp.
         var settings = S(maxCorrectionsPerIter: 1, aggressivenessPercent: 50);
         settings.Calibration.CoeffSamplesAz.Add(1000);
         settings.Calibration.CoeffSamplesAlt.Add(1000);
 
         var (log, loop, _) = BuildLogged(settings, new[]
         {
-            R(20.0, 0.1),   // [0] initial: AZ band 4 → target 10.0'; ALT band 1
-            R(19.5, 0.1),   // [1] 1.1 — 10000 steps moved only 0.5' → c = 20000 → rejected; cap → iteration 2
+            R(0.1, 20.0),   // [0] initial: ALT band 4 → target 10.0'; AZ band 1
+            R(0.1, 19.5),   // [1] 1.1 — 10000 steps moved only 0.5' → c = 20000 → rejected; cap → iteration 2
             R(0.1,  0.1),   // [2] iter-2 initial → converged at the gate
         });
 
         await RunLoop(loop);
 
         Assert.Contains(log, m => m.Contains("rejected as an outlier"));
-        Assert.Single(settings.Calibration.CoeffSamplesAz);            // buffer never grew
-        Assert.Equal(1000, settings.Calibration.CoeffSamplesAz[0]);
+        Assert.Single(settings.Calibration.CoeffSamplesAlt);           // buffer never grew
+        Assert.Equal(1000, settings.Calibration.CoeffSamplesAlt[0]);
     }
 
     [Fact]
@@ -813,20 +814,20 @@ public class AlignmentLoopTests
 
         var (log, loop, _) = BuildLogged(settings, new[]
         {
-            R(20.0, 0.1),   // [0] iter-1 initial
-            R(19.5, 0.1),   // [1] c = 10000/0.5 = 20000 → reject #1
-            R(19.5, 0.1),   // [2] iter-2 initial
-            R(19.0, 0.1),   // [3] c =  9750/0.5 = 19500 → reject #2
-            R(19.0, 0.1),   // [4] iter-3 initial
-            R(18.5, 0.1),   // [5] c =  9500/0.5 = 19000 → third in a row → accepted
+            R(0.1, 20.0),   // [0] iter-1 initial
+            R(0.1, 19.5),   // [1] c = 10000/0.5 = 20000 → reject #1
+            R(0.1, 19.5),   // [2] iter-2 initial
+            R(0.1, 19.0),   // [3] c =  9750/0.5 = 19500 → reject #2
+            R(0.1, 19.0),   // [4] iter-3 initial
+            R(0.1, 18.5),   // [5] c =  9500/0.5 = 19000 → third in a row → accepted
             R(0.1,  0.1),   // [6] iter-4 initial → converged
         });
 
         await RunLoop(loop);
 
         Assert.Contains(log, m => m.Contains("rejections in a row"));
-        Assert.Equal(2, settings.Calibration.CoeffSamplesAz.Count);
-        Assert.Equal(19000, settings.Calibration.CoeffSamplesAz[1], 0);
+        Assert.Equal(2, settings.Calibration.CoeffSamplesAlt.Count);
+        Assert.Equal(19000, settings.Calibration.CoeffSamplesAlt[1], 0);
     }
 
     // ══════════════════════════════════════════════════════════════════════════

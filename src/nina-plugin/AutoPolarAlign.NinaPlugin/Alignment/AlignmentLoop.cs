@@ -73,10 +73,15 @@ public sealed class AlignmentLoop
     private readonly ITppaClient    _tppa;
     private readonly PluginSettings _settings;
 
-    // ── Learned coefficients (steps per arcminute) ────────────────────────────
-    private double? _stepsPerArcminAz;
+    // ── Learned coefficients ──────────────────────────────────────────────────
+    // AZ is affine — take-up + slope, fitted from (steps, moved) pairs (AzMotionModel).
+    // ALT is still a steps-per-arcmin ratio median.
+    private AzMotionModel? _azModel;
+    private readonly List<AzMoveSample> _azMoves = new();
+    // True from an AZ reversal until the axis responds: the push screw is on the rod again, but
+    // the play past the contact sensor is still being taken up, so those moves are not samples.
+    private bool _azInReversalPlay;
     private double? _stepsPerArcminAlt;
-    private readonly List<double> _coeffSamplesAz     = new();
     private readonly List<double> _coeffSamplesAlt    = new();
     private readonly List<double> _backlashTotalStepsAlt  = new();
     private const int MaxSamples = 20;
@@ -92,11 +97,11 @@ public sealed class AlignmentLoop
     // axis, accept the next sample and let the buffer move.
     private const int CoeffMaxConsecutiveRejects = 3;
 
-    private int _rejectStreakAz;
     private int _rejectStreakAlt;
 
     // ── ALT backlash tracking ─────────────────────────────────────────────────
-    // AZ has no backlash tracking — MOVE AZ L/R always approaches from contact.
+    // AZ reversals are detected (firmware pushTouch) but not compensated: their extra loss is not
+    // a constant — see LearnAz.
     // Firmware ALT state, read with GET BACKLASH at run start and then tracked through the run by
     // the same rule the firmware uses. Firmware 1.1 remembers its last direction in EEPROM, across
     // the reboot on every connect and across STOP — so this class need not persist anything.
@@ -124,21 +129,21 @@ public sealed class AlignmentLoop
         _arduino  = arduino;
         _tppa     = tppa;
         _settings = settings;
-        _coeffSamplesAz.AddRange(settings.Calibration.CoeffSamplesAz);
+        _azMoves.AddRange(settings.Calibration.AzMoves);
         _coeffSamplesAlt.AddRange(settings.Calibration.CoeffSamplesAlt);
         _backlashTotalStepsAlt.AddRange(settings.Calibration.BacklashTotalStepsAlt);
-        _stepsPerArcminAz  = _coeffSamplesAz.Count  > 0 ? Median(_coeffSamplesAz)  : (double?)null;
+        _azModel           = CurrentAzModel(settings);
         _stepsPerArcminAlt = _coeffSamplesAlt.Count > 0 ? Median(_coeffSamplesAlt) : (double?)null;
     }
 
     public void ResetAll()
     {
-        _stepsPerArcminAz  = null;
+        _azModel           = null;
+        _azInReversalPlay  = false;
         _stepsPerArcminAlt = null;
         _altEpisode        = null;
-        _rejectStreakAz    = 0;
         _rejectStreakAlt   = 0;
-        _coeffSamplesAz.Clear();
+        _azMoves.Clear();
         _coeffSamplesAlt.Clear();
         _backlashTotalStepsAlt.Clear();
         _settings.Calibration.Clear();
@@ -223,7 +228,7 @@ public sealed class AlignmentLoop
                 ct.ThrowIfCancellationRequested();
                 innerCount++;
 
-                long azSteps  = az.Done  ? 0 : ComputeSteps(current.AzimuthError,  _stepsPerArcminAz,  _settings.MaxSteps);
+                long azSteps  = az.Done  ? 0 : ComputeAzSteps(current.AzimuthError);
                 long altSteps = alt.Done ? 0 : ComputeSteps(current.AltitudeError, _stepsPerArcminAlt, _settings.MaxSteps);
 
                 if (azSteps == 0 && altSteps == 0) break;
@@ -293,7 +298,8 @@ public sealed class AlignmentLoop
                 }
 
                 double? altCoeffUsed = _stepsPerArcminAlt;   // what altSteps was computed from, before this move updates it
-                UpdateCoefficients(before, current, azSteps, altSteps);
+                LearnAz(before, current, azSteps, azSteps > 0 ? _arduino.LastAzPushWasTouching : null);
+                UpdateCoefficients(before, current, altSteps);
                 await UpdateAltBacklashAsync(before, current, altSteps, alt.Dir, altReversal, altCompensation, altCoeffUsed, ct);
 
                 // Judge each axis against its own target level (alg2 rules 5, 6, 8, 9). An axis
@@ -317,7 +323,7 @@ public sealed class AlignmentLoop
                     ImprovementFactor = before.TotalError > 0
                                         ? before.TotalError / Math.Max(current.TotalError, 0.001)
                                         : 1.0,
-                    CoeffAz           = _stepsPerArcminAz,
+                    CoeffAz           = _azModel?.StepsPerArcmin,
                     CoeffAlt          = _stepsPerArcminAlt,
                     AzDirection       = az.Dir,
                     AltDirection      = alt.Dir,
@@ -481,47 +487,107 @@ public sealed class AlignmentLoop
         return Math.Clamp(raw, 1L, maxSteps);
     }
 
-    // ── Coefficient update (median over a 20-sample buffer, outlier-clamped) ──
-
-    private void UpdateCoefficients(TppaResult before, TppaResult current,
-                                    long azSteps, long altSteps)
+    /// <summary>
+    /// AZ steps for an error: the take-up plus the slope times the share of the error this
+    /// correction goes after. Aggressiveness scales the movement, not the take-up — the take-up is
+    /// spent before anything moves, however little is asked for.
+    /// </summary>
+    private long ComputeAzSteps(double errorArcmin)
     {
-        // Same direction:    moved = before − after  (normal reduction)
-        // Direction flipped: moved = before + after  (zero-crossing; simple subtraction
-        //                    gives spuriously small value and inflates coeff 4–10×)
-        bool azFlipped  = before.AzDirection  != current.AzDirection;
-        bool altFlipped = before.AltDirection != current.AltDirection;
+        if (errorArcmin < _settings.FloorArcmin) return 0;   // floor before probe — see ComputeSteps
+        if (_azModel is null) return _settings.ProbeSteps;
+        long raw = _azModel.StepsFor(errorArcmin * _settings.AggressivenessPercent / 100.0);
+        if (raw > _settings.MaxSteps)
+            StatusChanged?.Invoke($"Step cap: {raw:N0} → {_settings.MaxSteps:N0}  (AZ {_azModel.Describe()}, error={errorArcmin:F2}', aggr={_settings.AggressivenessPercent}%)");
+        return Math.Clamp(raw, 1L, _settings.MaxSteps);
+    }
 
-        double azMoved  = azFlipped
-            ? before.AzimuthError  + current.AzimuthError
-            : before.AzimuthError  - current.AzimuthError;
+    /// <summary>
+    /// The AZ model the loop starts from: the fit over <see cref="CalibrationStore.AzMoves"/>, else
+    /// the legacy ratio median in <see cref="CalibrationStore.CoeffSamplesAz"/>, else null (probe).
+    /// Public so the dockable shows exactly what the loop will use.
+    /// </summary>
+    public static AzMotionModel? CurrentAzModel(PluginSettings settings)
+    {
+        var cal = settings.Calibration;
+        if (AzMotionModel.Fit(cal.AzMoves, settings.FloorArcmin) is { } fitted) return fitted;
+        return cal.CoeffSamplesAz.Count > 0
+            ? new AzMotionModel(0, Median(cal.CoeffSamplesAz), $"legacy ratio, n={cal.CoeffSamplesAz.Count}")
+            : null;
+    }
 
-        double altMoved = altFlipped
-            ? before.AltitudeError + current.AltitudeError
-            : before.AltitudeError - current.AltitudeError;
+    // Same direction:    moved = before − after  (normal reduction; negative if the error grew)
+    // Direction flipped: moved = before + after  (zero-crossing; simple subtraction gives a
+    //                    spuriously small value and inflates the coefficient 4–10×)
+    private static double Progress(double before, string beforeDir, double after, string afterDir)
+        => beforeDir != afterDir ? before + after : before - after;
 
-        if (azSteps > 0)
+    /// <summary>
+    /// Adds one AZ move to the (steps, moved) buffer and refits — unless it was a reversal, or a
+    /// move still taking up a reversal's play.
+    /// </summary>
+    /// <remarks>
+    /// The firmware counts steps from rod contact, but on a reversal the mount still does not move
+    /// until play past the contact sensor is taken up. That extra loss ranged −500…15,000 steps
+    /// over the logged history — it depends on how the screws were loaded before, so it is neither
+    /// learned nor compensated; the closed loop keeps correcting through it. Such moves would drag
+    /// the take-up far off, so they are left out: the reversal itself (the push screw had to
+    /// approach), and every same-direction move after it until AZ responds.
+    /// </remarks>
+    private void LearnAz(TppaResult before, TppaResult current, long azSteps, bool? pushWasTouching)
+    {
+        if (azSteps <= 0) return;
+        double moved = Progress(before.AzimuthError, before.AzDirection, current.AzimuthError, current.AzDirection);
+
+        if (pushWasTouching == false)
         {
-            if (Math.Abs(azMoved) < _settings.FloorArcmin)
-                StatusChanged?.Invoke(
-                    $"Coeff AZ: moved {azMoved:F2}' < {_settings.FloorArcmin:F2}' floor — update skipped");
-            else
-                TryAddCoeffSample("AZ", azSteps / Math.Abs(azMoved),
-                                  _coeffSamplesAz, ref _stepsPerArcminAz, ref _rejectStreakAz);
+            _azInReversalPlay = true;
+            StatusChanged?.Invoke(
+                $"AZ reversal: the push screw had to reach the rod — {azSteps}st moved {moved:+0.00;-0.00}', " +
+                "not learned (reversal play is not a constant).");
+            return;
+        }
+        if (_azInReversalPlay)
+        {
+            double expected  = _azModel?.ExpectedMove(azSteps) ?? 0;
+            bool   responded = moved >= Math.Max(0.5 * expected, ReversalResponseArcmin);
+            if (responded) _azInReversalPlay = false;
+            StatusChanged?.Invoke(
+                $"AZ reversal play: {azSteps}st moved {moved:+0.00;-0.00}' (expected {expected:F2}') — " +
+                (responded ? "AZ responded, play taken up" : "still taking up play") + ", not learned.");
+            return;
         }
 
-        if (altSteps > 0)
-        {
-            if (Math.Abs(altMoved) < _settings.FloorArcmin)
-                StatusChanged?.Invoke(
-                    $"Coeff ALT: moved {altMoved:F2}' < {_settings.FloorArcmin:F2}' floor — update skipped");
-            else
-                TryAddCoeffSample("ALT", altSteps / Math.Abs(altMoved),
-                                  _coeffSamplesAlt, ref _stepsPerArcminAlt, ref _rejectStreakAlt);
-        }
+        _azMoves.Add(new AzMoveSample(azSteps, Math.Round(moved, 4)));
+        if (_azMoves.Count > AzMotionModel.MaxSamples) _azMoves.RemoveAt(0);
+        _azModel = AzMotionModel.Fit(_azMoves, _settings.FloorArcmin) ?? _azModel;
 
-        _settings.Calibration.CoeffSamplesAz.Clear();
-        _settings.Calibration.CoeffSamplesAz.AddRange(_coeffSamplesAz);
+        StatusChanged?.Invoke(
+            $"AZ model: {azSteps}st moved {moved:+0.00;-0.00}' → {_azModel?.Describe() ?? "none yet"}");
+
+        _settings.Calibration.AzMoves.Clear();
+        _settings.Calibration.AzMoves.AddRange(_azMoves);
+        _settings.Calibration.Save();
+    }
+
+    // A reversal counts as over once AZ moves at least this much — above the in-cycle noise, even
+    // when the steps barely exceed the take-up and the model expects almost nothing.
+    private const double ReversalResponseArcmin = 0.1;
+
+    // ── Coefficient update (ALT: median over a 20-sample buffer, outlier-clamped) ──
+
+    private void UpdateCoefficients(TppaResult before, TppaResult current, long altSteps)
+    {
+        if (altSteps <= 0) return;
+        double altMoved = Progress(before.AltitudeError, before.AltDirection, current.AltitudeError, current.AltDirection);
+
+        if (Math.Abs(altMoved) < _settings.FloorArcmin)
+            StatusChanged?.Invoke(
+                $"Coeff ALT: moved {altMoved:F2}' < {_settings.FloorArcmin:F2}' floor — update skipped");
+        else
+            TryAddCoeffSample("ALT", altSteps / Math.Abs(altMoved),
+                              _coeffSamplesAlt, ref _stepsPerArcminAlt, ref _rejectStreakAlt);
+
         _settings.Calibration.CoeffSamplesAlt.Clear();
         _settings.Calibration.CoeffSamplesAlt.AddRange(_coeffSamplesAlt);
         _settings.Calibration.Save();
@@ -638,11 +704,17 @@ public sealed class AlignmentLoop
         bool   crossed   = before.AltDirection != current.AltDirection;
         double progress  = crossed ? before.AltitudeError + current.AltitudeError
                                    : before.AltitudeError - current.AltitudeError;   // negative = error grew
+        var ep = _altEpisode;
         double expected  = altSteps / coeffUsed.Value;
-        double residual  = Math.Clamp(altSteps - progress * coeffUsed.Value, -altSteps, altSteps);
+        // Lower bound: total dead travel cannot go below zero, so the residual may take back all the
+        // compensation and the residuals so far — not just this move's own steps. The old −altSteps
+        // bound let an overshooting reversal lower the estimate by at most one move's steps: all 4
+        // reversals of 2026-09-25…28 overshot and changed sign, while the clamped learner only crept
+        // 3774 → 3524 against an unclamped ~2760–3350.
+        double residual  = Math.Clamp(altSteps - progress * coeffUsed.Value,
+                                      -(ep.CompensationSteps + ep.ResidualSteps), altSteps);
         bool   responded = progress >= 0.5 * expected;
 
-        var ep = _altEpisode;
         ep.Moves++;
         ep.CommandedSteps += altSteps;
         ep.ResidualSteps  += residual;
@@ -793,7 +865,9 @@ public sealed class AlignmentLoop
     /// <para>
     /// TEMPORARY workaround: discard results received before DONE, then skip the first
     /// <see cref="PluginSettings.PostMoveResultsToSkip"/> received after it; the next one's
-    /// exposure began after a post-DONE publish and cannot overlap the move. Every discarded,
+    /// exposure began after a post-DONE publish and cannot overlap the move. The skip is waived
+    /// once a plate solve has failed after DONE: TPPA re-exposes after a failure, so the next
+    /// result already began after the move (2026-09-28, from 38 logged corrections). Every discarded,
     /// skipped and accepted result is logged with its arrival relative to DONE, and the summary
     /// line carries the skipped→accepted difference — the size of what the skip removed — so the
     /// workaround can be judged from the session logs.
@@ -840,6 +914,15 @@ public sealed class AlignmentLoop
                 preDone++;
                 Diagnostic?.Invoke($"{tag} DISCARD result rx {at} (before DONE): {Signed(r)}");
                 continue;
+            }
+            if (skipped < skipTarget && failures > 0)
+            {
+                // A solve failed after DONE, so TPPA's next exposure started after the move ended —
+                // this result cannot overlap it. Over 38 corrections 2026-09-25…28 the skip removed
+                // ≤0.08' every time this held (16 of 16), and once waited 88 s for nothing.
+                Diagnostic?.Invoke(
+                    $"{tag} NOT skipped — a solve failed after DONE, so this exposure began after the move: {Signed(r)}");
+                skipTarget = skipped;
             }
             if (skipped < skipTarget)
             {

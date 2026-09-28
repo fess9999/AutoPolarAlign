@@ -12,6 +12,13 @@ public interface IApaSerial
     /// <summary>MOVE AZ L|R — approach-to-contact + push. Returns logical AZ position.</summary>
     Task<long> MoveAzAsync(string direction, long steps, CancellationToken ct);
 
+    /// <summary>
+    /// Whether the push screw was already on the rod when the last <c>MOVE AZ</c> started
+    /// (firmware <c>DBG:AZ:START:pushTouch=</c>). False means it had to approach first — a
+    /// direction reversal. Null if the firmware did not report it.
+    /// </summary>
+    bool? LastAzPushWasTouching { get; }
+
     /// <summary>MOVE ALT UP|DOWN — backlash-compensated. Returns logical ALT position.</summary>
     Task<long> MoveAltAsync(string direction, long steps, CancellationToken ct);
 

@@ -1,0 +1,200 @@
+using System.Text.Json;
+using AutoPolarAlign.NinaPlugin.Alignment;
+using AutoPolarAlign.NinaPlugin.Settings;
+using AutoPolarAlign.NinaPlugin.Tppa;
+using AutoPolarAlign.Tests.Fakes;
+using Xunit;
+
+namespace AutoPolarAlign.Tests;
+
+/// <summary>
+/// AZ is affine — steps = take-up + slope × arcmin (2026-09-28). Every move loses ~600 steps past
+/// the contact sensor before the mount moves, so a steps/arcmin ratio learned from small moves
+/// over-corrects large ones ~2.7×.
+/// </summary>
+[Collection("SettingsFile")]
+public class AzModelTests
+{
+    // Exact samples on steps = takeUp + slope × moved, over a spread of move sizes.
+    private static List<AzMoveSample> Line(double takeUp, double slope, params double[] moved)
+        => moved.Select(m => new AzMoveSample((long)Math.Round(takeUp + slope * m), m)).ToList();
+
+    [Fact]
+    public void FitAffine_RecoversTakeUpAndSlope_FromNoisyMoves()
+    {
+        // The measured shape: ~600 st take-up, ~600 st/', moves from 0.5' to 60', with ±0.1'
+        // of read noise on each movement.
+        var rnd     = new Random(7);
+        var samples = new[] { 0.5, 0.8, 1.2, 2.0, 3.1, 4.4, 6.0, 9.0, 15.0, 25.0, 40.0, 60.0 }
+            .Select(m => new AzMoveSample((long)Math.Round(600 + 600 * m), m + (rnd.NextDouble() - 0.5) * 0.2))
+            .ToList();
+
+        var fit = AzMotionModel.FitAffine(samples);
+
+        Assert.NotNull(fit);
+        Assert.InRange(fit!.TakeUpSteps,    500, 700);
+        Assert.InRange(fit.StepsPerArcmin,  590, 610);
+    }
+
+    [Fact]
+    public void FitAffine_OneWildSample_BarelyMovesIt()
+    {
+        var samples = Line(600, 600, 0.5, 1.0, 2.0, 3.0, 5.0, 8.0, 12.0, 20.0, 30.0);
+        samples.Add(new AzMoveSample(900, 4.0));   // a stale read: 900 st "moved" 4'
+
+        var fit = AzMotionModel.FitAffine(samples)!;
+
+        Assert.InRange(fit.TakeUpSteps,   550, 650);
+        Assert.InRange(fit.StepsPerArcmin, 580, 620);
+    }
+
+    [Fact]
+    public void Fit_WithoutSpreadInMovement_FallsBackToTheRatio()
+    {
+        // Five moves of the same size cannot pin a slope down: no affine fit, and Fit() falls back
+        // to the ratio median over moves above the floor.
+        var samples = Enumerable.Repeat(new AzMoveSample(1800, 2.0), 5).ToList();
+
+        Assert.Null(AzMotionModel.FitAffine(samples));
+        var fit = AzMotionModel.Fit(samples, floorArcmin: 0.4)!;
+        Assert.Equal(0, fit.TakeUpSteps);
+        Assert.Equal(900, fit.StepsPerArcmin, 3);
+    }
+
+    [Fact]
+    public void Model_ExpectsNoMovementUntilTheTakeUpIsSpent()
+    {
+        var m = new AzMotionModel(600, 600, "test");
+
+        Assert.Equal(0,    m.ExpectedMove(400));
+        Assert.Equal(1.0,  m.ExpectedMove(1200), 6);
+        Assert.Equal(1200, m.StepsFor(1.0));
+    }
+
+    [Fact]
+    public void AzMoves_RoundTripThroughCalibrationJson()
+    {
+        var cal = new CalibrationStore();
+        cal.AzMoves.AddRange(Line(600, 600, 1.0, 2.5));
+
+        var back = JsonSerializer.Deserialize<CalibrationStore>(JsonSerializer.Serialize(cal))!;
+
+        Assert.Equal(cal.AzMoves, back.AzMoves);
+        Assert.False(back.IsEmpty);
+    }
+
+    // ── In the loop ───────────────────────────────────────────────────────────
+
+    // Levels 20" 60" 600" → bands: < 0.333' converged, < 1', < 10', above. ALT sits at 0.1' and is
+    // converged throughout, so every correction is AZ-only.
+    private static PluginSettings S(int aggressiveness, IEnumerable<AzMoveSample> azMoves)
+    {
+        var s = new PluginSettings
+        {
+            MaxIterations              = 5,
+            MaxCorrectionsPerIteration = 5,
+            LevelsArcsec               = new List<int> { 20, 60, 600 },
+            AggressivenessPercent      = aggressiveness,
+            PostMoveResultsToSkip      = 0,
+        };
+        s.Calibration.AzMoves.AddRange(azMoves);
+        s.Calibration.CoeffSamplesAlt.Add(1000);
+        return s;
+    }
+
+    private static TppaResult R(double az, string azDir = "L") => new()
+    {
+        AzimuthError = az, AltitudeError = 0.1, TotalError = Math.Sqrt(az * az + 0.01),
+        AzDirection  = azDir, AltDirection = "UP",
+    };
+
+    private static async Task<(FakeApaSerial serial, List<string> log, LoopCompletedArgs result)>
+        Run(PluginSettings settings, params TppaResult[] script)
+    {
+        var serial = new FakeApaSerial();
+        var loop   = new AlignmentLoop(serial, new SequentialTppaClient(script), settings);
+        var log    = new List<string>();
+        loop.StatusChanged += log.Add;
+        LoopCompletedArgs? completed = null;
+        loop.LoopCompleted += a => completed = a;
+        await loop.RunAsync(CancellationToken.None);
+        Assert.NotNull(completed);
+        return (serial, log, completed!);
+    }
+
+    private static readonly double[] Spread = { 0.5, 1.0, 2.0, 3.0, 5.0, 8.0, 12.0, 20.0, 30.0, 45.0 };
+
+    [Fact]
+    public async Task Steps_AreTakeUpPlusSlopeTimesTheAggressiveShareOfTheError()
+    {
+        // Take-up 500, slope 1000, 50 %: AZ 2.0' → 500 + 1000 × 1.0' = 1500 steps. The old ratio
+        // model can only scale the whole thing: 2.0' × ratio × 50 %.
+        var settings = S(50, Line(500, 1000, Spread));
+
+        var (serial, _, result) = await Run(settings,
+            R(2.0),    // [0] initial: band 3 → target 1.0'
+            R(0.5),    // [1] 1.1 — crossed 1.0' → iteration 2
+            R(0.1));   // [2] fresh read → converged at the gate
+
+        Assert.Equal(LoopStopReason.Converged, result.Reason);
+        Assert.Equal("AZ L 1500", serial.MoveLog[0]);
+    }
+
+    [Fact]
+    public async Task FirstLargeMove_IsNotOvershotTheWayTheInflatedRatioDid()
+    {
+        // 2026-09-25: AZ 65' with a ratio median of 1647 commanded 57,584 steps at 50 % and moved
+        // 93' — changing sign. The fitted model (take-up 600, 600 st/') asks for 600 + 600 × 32.5'.
+        var settings = S(50, Line(600, 600, Spread));
+
+        var (serial, _, _) = await Run(settings,
+            R(65.0),   // [0] initial: band 4 → target 10'
+            R(32.0),   // [1] 1.1 — still band 4, correct again
+            R(9.0),    // [2] 1.2 — crossed 10' → iteration 2
+            R(0.1));   // [3] fresh read → converged at the gate
+
+        Assert.Equal($"AZ L {600 + 600 * 32.5:F0}", serial.MoveLog[0]);
+    }
+
+    [Fact]
+    public async Task ReversalAndItsPlay_AreNotLearned_UntilAzResponds()
+    {
+        // Take-up 500, slope 1000, 100 %.
+        //   1.1  L 2500 (500 + 1000 × 2.0) → lands 0.5' R: learned; AZ changed sign → iteration 2.
+        //   2.1  R 1300 — the fake's push screw must reach the rod (last move was L): a reversal,
+        //        not learned. AZ moves only 0.05'.
+        //   2.2  R 1250 — expected (1250 − 500)/1000 = 0.75', moved 0.05': still in play.
+        //   2.3  R 1200 — moved 0.5' ≥ half of 0.70': AZ responded — also not learned. 0.2' converges.
+        var settings = S(100, Line(500, 1000, Spread));
+        int seeded   = settings.Calibration.AzMoves.Count;
+
+        var (serial, log, result) = await Run(settings,
+            R(2.0),                // [0] initial: band 3
+            R(0.5,  "R"),          // [1] 1.1 — sign change
+            R(0.8,  "R"),          // [2] iter-2 initial: band 2 → target 0.333'
+            R(0.75, "R"),          // [3] 2.1
+            R(0.7,  "R"),          // [4] 2.2
+            R(0.2,  "R"));         // [5] 2.3 → converged
+
+        Assert.Equal(LoopStopReason.Converged, result.Reason);
+        Assert.Equal(new[] { "AZ L 2500", "AZ R 1300", "AZ R 1250", "AZ R 1200" }, serial.MoveLog);
+        Assert.Equal(seeded + 1, settings.Calibration.AzMoves.Count);   // only the L move
+        Assert.Contains(log, s => s.StartsWith("AZ reversal:", StringComparison.Ordinal));
+        Assert.Contains(log, s => s.Contains("still taking up play"));
+        Assert.Contains(log, s => s.Contains("AZ responded, play taken up"));
+    }
+
+    [Fact]
+    public async Task EmptyAzMoves_UsesTheLegacyRatio_UntilEnoughMovesAreLogged()
+    {
+        // Deployed with only the old ratio buffer: behaves as before (2.0' × 800 × 50 % = 800).
+        var settings = S(50, Array.Empty<AzMoveSample>());
+        settings.Calibration.CoeffSamplesAz.Add(800);
+
+        var (serial, _, _) = await Run(settings, R(2.0), R(0.5), R(0.1));
+
+        Assert.Equal("AZ L 800", serial.MoveLog[0]);
+        Assert.Single(settings.Calibration.AzMoves);        // the move was learned as a pair
+        Assert.Single(settings.Calibration.CoeffSamplesAz); // and the legacy ratio left alone
+    }
+}
