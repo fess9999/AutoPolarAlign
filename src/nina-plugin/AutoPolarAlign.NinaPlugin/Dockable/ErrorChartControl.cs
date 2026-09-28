@@ -19,6 +19,11 @@ public sealed class ErrorChartPoint
     /// between an iteration's last in-cycle read and the next fresh one lands exactly there.
     /// </summary>
     public int? IterationStart { get; init; }
+
+    /// <summary>"L"/"R" and "UP"/"DOWN" as TPPA reported them — the series plot magnitudes, so
+    /// without these a sign change (an overshoot, or a reversal) is invisible on the chart.</summary>
+    public string AzDirection  { get; init; } = "";
+    public string AltDirection { get; init; } = "";
 }
 
 public sealed class ErrorChartControl : FrameworkElement
@@ -89,6 +94,12 @@ public sealed class ErrorChartControl : FrameworkElement
     private static readonly Pen AzPen, AltPen, TotalPen, Level1Pen, LevelPen, IterPen, GridPen, AxisPen, BorderPen;
     private static readonly Brush BgBrush, LabelBrush, AzBrush, AltBrush, TotalBrush, Level1Brush, LevelBrush, IterBrush;
     private static readonly Typeface Font = new("Consolas");
+    private static readonly Typeface BoldFont = new(new FontFamily("Consolas"), FontStyles.Normal, FontWeights.Bold, FontStretches.Normal);
+    private static readonly Pen AzRingPen, AltRingPen;
+
+    // Below this spacing between readings, a letter on every dot runs together — label only the
+    // first reading and the sign changes.
+    private const double MinSpacingToLabelAll = 14;
 
     static ErrorChartControl()
     {
@@ -116,6 +127,9 @@ public sealed class ErrorChartControl : FrameworkElement
         var dot = new DashStyle([2, 3], 0);
         dot.Freeze();
         IterPen   = Freeze(new Pen(IterBrush, 1) { DashStyle = dot });
+
+        AzRingPen  = Freeze(new Pen(AzBrush, 1.2));
+        AltRingPen = Freeze(new Pen(AltBrush, 1.2));
     }
 
     private static T Freeze<T>(T f) where T : Freezable { f.Freeze(); return f; }
@@ -211,6 +225,21 @@ public sealed class ErrorChartControl : FrameworkElement
             dc.DrawEllipse(AltBrush, null, new Point(x, YPos(pts[i].AltError)), 2, 2);
         }
 
+        // Direction letters: L/R above each AZ dot, U/D below each ALT dot. A sign change from
+        // the previous reading is bold with a ring round the dot, so overshoots and reversals
+        // stand out.
+        bool labelAll = pts.Count < 2 || pW / (pts.Count - 1) >= MinSpacingToLabelAll;
+        for (int i = 0; i < pts.Count; i++)
+        {
+            double x = XPos(i);
+            string? prevAz  = i > 0 ? pts[i - 1].AzDirection  : null;
+            string? prevAlt = i > 0 ? pts[i - 1].AltDirection : null;
+            DrawDirection(dc, x, YPos(pts[i].AzError),  pts[i].AzDirection,  prevAz,
+                          AzBrush,  AzRingPen,  above: true,  labelAll, mT, YPos(0), w - mR, dpi);
+            DrawDirection(dc, x, YPos(pts[i].AltError), pts[i].AltDirection, prevAlt,
+                          AltBrush, AltRingPen, above: false, labelAll, mT, YPos(0), w - mR, dpi);
+        }
+
         // X labels
         int step = Math.Max(1, (pts.Count - 1) / 8 + 1);
         for (int i = 0; i < pts.Count; i += step)
@@ -237,6 +266,32 @@ public sealed class ErrorChartControl : FrameworkElement
         dc.DrawGeometry(null, pen, geo);
     }
 
+    private static void DrawDirection(DrawingContext dc, double x, double y, string dir, string? prevDir,
+        Brush brush, Pen ringPen, bool above, bool labelAll, double top, double bottom, double right, double dpi)
+    {
+        if (string.IsNullOrEmpty(dir)) return;
+        if (y < top) return;   // off-scale (zoomed in) — no dot to label
+        bool changed = !string.IsNullOrEmpty(prevDir) && prevDir != dir;
+        if (!changed && !labelAll && prevDir is not null) return;   // prevDir null = first reading
+
+        if (changed) dc.DrawEllipse(null, ringPen, new Point(x, y), 4.5, 4.5);
+
+        var ft = new FormattedText(dir[..1], CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
+                                   changed ? BoldFont : Font, changed ? 9 : 7, brush, dpi);
+        // Above or below the dot; where that leaves the plot (a point near zero or near the top),
+        // beside it instead, so the letter never lands on its own dot.
+        double tx = x - ft.Width / 2;
+        double ty = above ? y - ft.Height - 3 : y + 3;
+        if (ty < top || ty + ft.Height > bottom)
+        {
+            tx = x + 5 + ft.Width <= right ? x + 5 : x - 5 - ft.Width;   // left of the last dot
+            ty = y - ft.Height / 2;
+        }
+        // Dark backing: the AZ and Total series often overlap, and a bare letter on the line is unreadable.
+        dc.DrawRectangle(BgBrush, null, new Rect(tx - 0.5, ty + 0.5, ft.Width + 1, ft.Height - 1));
+        dc.DrawText(ft, new Point(tx, ty));
+    }
+
     private static void DrawLegend(DrawingContext dc, double right, double top, double dpi)
     {
         double y = top;
@@ -250,6 +305,10 @@ public sealed class ErrorChartControl : FrameworkElement
             dc.DrawText(ft, new Point(x, y));
             y += ft.Height + 1;
         }
+
+        // What the ring means — the letters themselves are self-explanatory.
+        var note = MakeText("◯ sign change", 7, LabelBrush, dpi);
+        dc.DrawText(note, new Point(right - note.Width, y));
     }
 
     private double GetDpi()
