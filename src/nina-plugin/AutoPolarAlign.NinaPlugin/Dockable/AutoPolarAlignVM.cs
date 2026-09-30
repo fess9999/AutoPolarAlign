@@ -543,7 +543,7 @@ public sealed class AutoPolarAlignVM : DockableVM
         IsRunning        = true;
         CurrentIteration = 0;
         ChartPoints.Clear();
-        CoeffAzText  = AlignmentLoop.CurrentAzModel(Settings)?.Describe() ?? "learning…";
+        CoeffAzText  = AlignmentLoop.CurrentAzModel(Settings)?.Compact() ?? "learning…";
         CoeffAltText = Settings.Calibration.CoeffSamplesAlt.Count == 0 ? "learning…" : $"{AlignmentLoop.Median(Settings.Calibration.CoeffSamplesAlt):F1} st/' (n={Settings.Calibration.CoeffSamplesAlt.Count})";
 
         OpenSessionLog();
@@ -817,7 +817,7 @@ public sealed class AutoPolarAlignVM : DockableVM
         InitialAzErrorText    = Dms.Format(r.InitialAzError);
         InitialAltErrorText   = Dms.Format(r.InitialAltError);
         InitialTotalErrorText = Dms.Format(r.InitialTotalError);
-        CoeffAzText  = r.CoeffAz  is null ? "learning…" : $"{r.CoeffAz.Value:F1} st/'";
+        CoeffAzText  = r.AzModel?.Compact() ?? "learning…";
         CoeffAltText = r.CoeffAlt is null ? "learning…" : $"{r.CoeffAlt.Value:F1} st/'";
 
         // One compact line per correction written to the session log

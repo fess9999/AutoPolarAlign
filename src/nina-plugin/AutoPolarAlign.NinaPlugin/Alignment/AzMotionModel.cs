@@ -45,6 +45,11 @@ public sealed record AzMotionModel(double TakeUpSteps, double StepsPerArcmin, st
         ? $"take-up {TakeUpSteps:F0}st + {StepsPerArcmin:F1} st/' ({Source})"
         : $"{StepsPerArcmin:F1} st/' ({Source})";
 
+    /// <summary>Short form for the panel: <c>681 + 596.7 st/'</c>.</summary>
+    public string Compact() => TakeUpSteps > 0
+        ? $"{TakeUpSteps:F0} + {StepsPerArcmin:F1} st/'"
+        : $"{StepsPerArcmin:F1} st/'";
+
     /// <summary>
     /// The best model the samples support: the affine fit, else a plain ratio (the median of
     /// steps / moved over moves of at least <paramref name="floorArcmin"/>), else null.

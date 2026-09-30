@@ -37,6 +37,13 @@ public class AzModelTests
     }
 
     [Fact]
+    public void Compact_ShowsTakeUpAndSlope_OrSlopeAloneWithoutTakeUp()
+    {
+        Assert.Equal("681 + 596.7 st/'", new AzMotionModel(680.6, 596.71, "affine n=30").Compact());
+        Assert.Equal("1398.0 st/'", new AzMotionModel(0, 1398, "ratio").Compact());
+    }
+
+    [Fact]
     public void FitAffine_OneWildSample_BarelyMovesIt()
     {
         var samples = Line(600, 600, 0.5, 1.0, 2.0, 3.0, 5.0, 8.0, 12.0, 20.0, 30.0);

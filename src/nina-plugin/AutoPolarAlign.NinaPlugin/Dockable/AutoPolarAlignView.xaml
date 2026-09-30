@@ -155,7 +155,8 @@
                     <Grid>
                         <Grid.ColumnDefinitions><ColumnDefinition Width="90"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                         <Grid.RowDefinitions><RowDefinition Height="18"/><RowDefinition Height="18"/></Grid.RowDefinitions>
-                        <TextBlock Grid.Row="0" Grid.Column="0" Text="AZ steps/':"  Style="{StaticResource Lbl}"/>
+                        <TextBlock Grid.Row="0" Grid.Column="0" Text="AZ steps:"  Style="{StaticResource Lbl}"
+                                   ToolTip="Steps per AZ move = take-up + steps/' × arcmin. The take-up is spent before the mount moves at all."/>
                         <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding CoeffAzText}"  Foreground="#88BBEE" FontSize="11" VerticalAlignment="Center"/>
                         <TextBlock Grid.Row="1" Grid.Column="0" Text="ALT steps/':" Style="{StaticResource Lbl}"/>
                         <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding CoeffAltText}" Foreground="#88BBEE" FontSize="11" VerticalAlignment="Center"/>

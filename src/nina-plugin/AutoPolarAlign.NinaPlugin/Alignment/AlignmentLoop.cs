@@ -15,6 +15,7 @@ public sealed class IterationResult
     public double ErrorAfter         { get; init; }
     public double ImprovementFactor  { get; init; }
     public double? CoeffAz           { get; init; }
+    public AzMotionModel? AzModel    { get; init; }
     public double? CoeffAlt          { get; init; }
     public string AzDirection        { get; init; } = "";
     public string AltDirection       { get; init; } = "";
@@ -324,6 +325,7 @@ public sealed class AlignmentLoop
                                         ? before.TotalError / Math.Max(current.TotalError, 0.001)
                                         : 1.0,
                     CoeffAz           = _azModel?.StepsPerArcmin,
+                    AzModel           = _azModel,
                     CoeffAlt          = _stepsPerArcminAlt,
                     AzDirection       = az.Dir,
                     AltDirection      = alt.Dir,
