@@ -4,9 +4,7 @@ namespace AutoPolarAlign.NinaPlugin.Settings;
 
 public static class PresetManager
 {
-    public static readonly string PresetsDir = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "NINA", "AutoPolarAlign", "Presets");
+    public static readonly string PresetsDir = Path.Combine(ApaFiles.Store.Dir, "Presets");
 
     private static string FilePath(string name) =>
         Path.Combine(PresetsDir, Sanitize(name) + ".json");

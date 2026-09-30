@@ -5,11 +5,13 @@ using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
+using AstroCore.Persistence;
+
 namespace AutoPolarAlign.NinaPlugin.Settings;
 
 public class PluginSettings : INotifyPropertyChanged
 {
-    public static string SettingsPath => Path.Combine(JsonFile.Dir, "settings.json");
+    public static string SettingsPath => Path.Combine(ApaFiles.Store.Dir, "settings.json");
 
     // Nulled-out legacy calibration keys must disappear from the file rather than being
     // written back as `null` — see the Legacy* properties below.
@@ -403,7 +405,7 @@ public class PluginSettings : INotifyPropertyChanged
             if (LegacyCeilingArcmin is > 0) seed.Add((int)Math.Round(LegacyCeilingArcmin.Value * 60.0));
             seed.Add(900);
             _levelsArcsec = NormaliseLevels(seed);
-            JsonFile.Log($"Load() migrated Floor/Ceiling to alg2 levels: {string.Join(" ", _levelsArcsec)} (arcsec)");
+            ApaFiles.Store.Log($"Load() migrated Floor/Ceiling to alg2 levels: {string.Join(" ", _levelsArcsec)} (arcsec)");
         }
 
         if (hasLegacy)
@@ -420,14 +422,14 @@ public class PluginSettings : INotifyPropertyChanged
         {
             // Candidates come newest-first: a leftover .tmp whose atomic rename failed
             // is offered ahead of the committed file, and a corrupt one just falls
-            // through to the next. See JsonFile.ReadCandidates.
-            foreach (var (json, fromTmp) in JsonFile.ReadCandidates(SettingsPath))
+            // through to the next. See ApaFiles.Store.ReadCandidates.
+            foreach (var (json, fromTmp) in ApaFiles.Store.ReadCandidates(SettingsPath))
             {
                 PluginSettings? settings;
                 try { settings = DeserializeQuiet(json); }
                 catch (Exception ex)
                 {
-                    JsonFile.Log(
+                    ApaFiles.Store.Log(
                         $"Load() could not parse {(fromTmp ? "settings.json.tmp" : "settings.json")}: " +
                         $"{ex.GetType().Name}: {ex.Message}\n" +
                         $"Raw content: {(json.Length > 500 ? json[..500] + "…" : json)}");
@@ -437,7 +439,7 @@ public class PluginSettings : INotifyPropertyChanged
 
                 if (fromTmp)
                 {
-                    JsonFile.Log($"Load() recovered settings from {JsonFile.TmpOf(SettingsPath)} " +
+                    ApaFiles.Store.Log($"Load() recovered settings from {JsonFile.TmpOf(SettingsPath)} " +
                                  "(a previous Save()'s atomic rename had failed, leaving newer state stuck in .tmp)");
                     JsonFile.TryCommitTmp(SettingsPath);
                 }
@@ -473,7 +475,7 @@ public class PluginSettings : INotifyPropertyChanged
 
             if (!Calibration.Save()) return;   // keep the originals; try again next load
 
-            JsonFile.Log(
+            ApaFiles.Store.Log(
                 "Load() migrated learned calibration out of settings.json into calibration.json " +
                 $"(AZ n={Calibration.CoeffSamplesAz.Count}, ALT n={Calibration.CoeffSamplesAlt.Count}, " +
                 $"backlash n={Calibration.BacklashStepSamplesAlt.Count})");
@@ -513,7 +515,7 @@ public class PluginSettings : INotifyPropertyChanged
         lock (_fileLock)
         {
             if (_suppressSave) return;
-            JsonFile.TryWrite(SettingsPath, JsonSerializer.Serialize(this, JsonOpts));
+            ApaFiles.Store.TryWrite(SettingsPath, JsonSerializer.Serialize(this, JsonOpts));
         }
     }
 

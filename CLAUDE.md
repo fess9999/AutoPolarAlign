@@ -20,6 +20,7 @@ Key memory files:
 AutoPolarAlign\
 ├── CLAUDE.md                              ← you are here
 ├── .claude\memory\                        ← session memory (load at start)
+├── external\AstroCore\                    ← git submodule: shared C# source + NINA build props
 │
 └── src\
     ├── firmware\AutoPolarAlign\           ← Arduino sketch (flash via Arduino IDE)
@@ -37,7 +38,6 @@ AutoPolarAlign\
         ├── AutoPolarAlign.NinaPlugin\     NINA plugin (.NET 8 / WPF)
         │   ├── AutoPolarAlign.NinaPlugin.csproj
         │   ├── Plugin.cs                  NINA plugin entry point, DI registration
-        │   ├── RelayCommands.cs           ICommand helpers for WPF bindings
         │   │
         │   ├── Alignment\
         │   │   └── AlignmentLoop.cs       Core state machine — probe, inner/outer loops,
@@ -46,7 +46,7 @@ AutoPolarAlign\
         │   ├── Hardware\
         │   │   ├── IApaSerial.cs          Interface: MoveAzAsync, MoveAltAsync,
         │   │   │                          MoveBothAsync, SeekAsync, HomeAzAsync, SendAsync
-        │   │   └── ApaSerial.cs           Real serial implementation (USB COM port)
+        │   │   └── ApaSerial.cs           APA protocol on AstroCore's LineSerialPort (USB COM port)
         │   │
         │   ├── Tppa\
         │   │   ├── ITppaClient.cs         Interface: RunOneAlignmentAsync
@@ -61,7 +61,8 @@ AutoPolarAlign\
         │   │   ├── CalibrationStore.cs   Learned state only (AZ/ALT coefficient buffers, ALT
         │   │   │                         backlash) → calibration.json in the same folder,
         │   │   │                         written independently of settings.json
-        │   │   ├── JsonFile.cs           Shared atomic write / .tmp recovery / persistence log
+        │   │   ├── ApaFiles.cs           The plugin's data folder as an AstroCore JsonFile
+        │   │   │                         (atomic write / .tmp recovery / persistence log)
         │   │   ├── AlignPreset.cs        Named parameter set (East, West, …)
         │   │   └── PresetManager.cs      Preset file I/O → Presets\<name>.json
         │   │
@@ -92,6 +93,13 @@ AutoPolarAlign\
 ---
 
 ## Build & deploy
+
+The plugin builds against the **AstroCore** submodule (`external\AstroCore`, github.com/fess9999/AstroCore),
+shared with CloudSensor. Its C# (`LineSerialPort`, `JsonFile`, `RelayCommand`) is compiled *into* this
+DLL as source — never a separate AstroCore.dll, since NINA loads every plugin into one process. The NINA
+references and all three deploy targets come from its `build\NinaPlugin.props` / `.targets`.
+After a fresh clone run `git submodule update --init`. Change shared code in `<your AstroCore clone>`, then
+bump the submodule here. The firmware does not use AstroCore's Arduino library (yet).
 
 ```powershell
 # Build plugin + auto-deploy DLL to NINA

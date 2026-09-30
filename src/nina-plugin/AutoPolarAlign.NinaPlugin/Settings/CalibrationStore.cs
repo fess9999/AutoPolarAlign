@@ -2,6 +2,8 @@ using System.IO;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
+using AstroCore.Persistence;
+
 namespace AutoPolarAlign.NinaPlugin.Settings;
 
 /// <summary>
@@ -31,7 +33,7 @@ namespace AutoPolarAlign.NinaPlugin.Settings;
 /// </summary>
 public class CalibrationStore
 {
-    public static string FilePath => Path.Combine(JsonFile.Dir, "calibration.json");
+    public static string FilePath => Path.Combine(ApaFiles.Store.Dir, "calibration.json");
 
     private static readonly JsonSerializerOptions JsonOpts = new() { WriteIndented = true };
 
@@ -76,7 +78,7 @@ public class CalibrationStore
     {
         lock (_fileLock)
         {
-            foreach (var (json, fromTmp) in JsonFile.ReadCandidates(FilePath))
+            foreach (var (json, fromTmp) in ApaFiles.Store.ReadCandidates(FilePath))
             {
                 CalibrationStore? store;
                 try { store = JsonSerializer.Deserialize<CalibrationStore>(json); }
@@ -85,7 +87,7 @@ public class CalibrationStore
 
                 if (fromTmp)
                 {
-                    JsonFile.Log($"Load() recovered calibration from {JsonFile.TmpOf(FilePath)} " +
+                    ApaFiles.Store.Log($"Load() recovered calibration from {JsonFile.TmpOf(FilePath)} " +
                                  "(a previous Save()'s atomic rename had failed, leaving newer state stuck in .tmp)");
                     JsonFile.TryCommitTmp(FilePath);
                 }
@@ -108,14 +110,14 @@ public class CalibrationStore
         {
             if (!allowClear && IsEmpty && DiskHasSamples())
             {
-                JsonFile.Log(
+                ApaFiles.Store.Log(
                     "Save() refused: in-memory calibration buffers are empty but calibration.json " +
                     "still holds samples — refusing to clobber learned coefficients. Only an " +
                     "explicit Reset Learning may clear them.");
                 return false;
             }
 
-            return JsonFile.TryWrite(FilePath, JsonSerializer.Serialize(this, JsonOpts));
+            return ApaFiles.Store.TryWrite(FilePath, JsonSerializer.Serialize(this, JsonOpts));
         }
     }
 
