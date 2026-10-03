@@ -70,6 +70,38 @@ public class AltBacklashTests
     }
 
     [Fact]
+    public async Task ReversalEpisodeMoves_AreNotCoefficientSamples_LaterMovesAre()
+    {
+        // Item 7. A reversal episode over two moves, then one ordinary DOWN move.
+        //   [0]→[1] DOWN 950st moved 0.05': 19000 st/' if sampled — dead travel, skipped.
+        //   [1]→[2] DOWN 900st moved 0.50' (≥ half: ALT responds) — still the episode, skipped.
+        //   [2]→[3] DOWN 400st moved 0.35': ordinary, sampled at 1142.9 st/'.
+        var serial   = new FakeApaSerial { BacklashZ = 1000, AltDir = "UP" };
+        var settings = S();
+        var (log, result) = await Run(serial, settings, Read(0.95), Read(0.90), Read(0.40), Read(0.05));
+
+        Assert.Equal(LoopStopReason.Converged, result.Reason);
+        Assert.Equal(new[] { "ALT DOWN 950", "ALT DOWN 900", "ALT DOWN 400" }, serial.MoveLog);
+        Assert.Equal(2, log.Count(s => s.Contains("through reversal dead travel — not sampled")));
+        Assert.Contains(log, s => s.Contains("ALT responded"));
+        Assert.Equal(2, settings.Calibration.CoeffSamplesAlt.Count);
+        Assert.Equal(400 / 0.35, settings.Calibration.CoeffSamplesAlt[1], 3);
+    }
+
+    [Fact]
+    public async Task NoReversal_MoveIsACoefficientSample()
+    {
+        // Firmware remembers DOWN and the move is DOWN: no dead travel, sampled as before.
+        var serial   = new FakeApaSerial { BacklashZ = 1000, AltDir = "DOWN" };
+        var settings = S();
+        var (log, _) = await Run(serial, settings, Read(0.90), Read(0.05));
+
+        Assert.DoesNotContain(log, s => s.Contains("through reversal dead travel"));
+        Assert.Equal(2, settings.Calibration.CoeffSamplesAlt.Count);
+        Assert.Equal(900 / 0.85, settings.Calibration.CoeffSamplesAlt[1], 3);   // 900st moved 0.85'
+    }
+
+    [Fact]
     public async Task FirmwareRemembersNoDirection_FirstMoveIsNotAReversal()
     {
         var serial = new FakeApaSerial { BacklashZ = 1000, AltDir = null };   // ALTDIR:NONE

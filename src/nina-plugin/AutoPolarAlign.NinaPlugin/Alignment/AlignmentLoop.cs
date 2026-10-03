@@ -303,7 +303,9 @@ public sealed class AlignmentLoop
 
                 double? altCoeffUsed = _stepsPerArcminAlt;   // what altSteps was computed from, before this move updates it
                 LearnAz(before, current, azSteps, azSteps > 0 ? _arduino.LastAzPushWasTouching : null);
-                UpdateCoefficients(before, current, altSteps);
+                // Read before UpdateAltBacklashAsync closes or opens an episode for this move.
+                bool altInDeadTravel = altSteps > 0 && (altReversal || _altEpisode?.Dir == alt.Dir);
+                UpdateCoefficients(before, current, altSteps, altInDeadTravel);
                 await UpdateAltBacklashAsync(before, current, altSteps, alt.Dir, altReversal, altCompensation, altCoeffUsed, ct);
 
                 // Judge each axis against its own target level (alg2 rules 5, 6, 8, 9). An axis
@@ -581,12 +583,22 @@ public sealed class AlignmentLoop
 
     // ── Coefficient update (ALT: median over a 20-sample buffer, outlier-clamped) ──
 
-    private void UpdateCoefficients(TppaResult before, TppaResult current, long altSteps)
+    /// <param name="inDeadTravel">
+    /// The move reversed ALT, or continued a reversal ALT has not yet responded to. Part of its
+    /// steps went into backlash, so steps/moved overstates the coefficient — 2026-08-31 logged a
+    /// 2107 st/' sample on the same move that measured 1719st of dead travel, against a buffer
+    /// median of 1251 (project memory, pending item 7). The backlash learner measures that move
+    /// with the coefficient; it cannot also be a coefficient sample.
+    /// </param>
+    private void UpdateCoefficients(TppaResult before, TppaResult current, long altSteps, bool inDeadTravel)
     {
         if (altSteps <= 0) return;
         double altMoved = Progress(before.AltitudeError, before.AltDirection, current.AltitudeError, current.AltDirection);
 
-        if (Math.Abs(altMoved) < _settings.FloorArcmin)
+        if (inDeadTravel)
+            StatusChanged?.Invoke(
+                $"Coeff ALT: {altSteps}st moved {altMoved:F2}' through reversal dead travel — not sampled");
+        else if (Math.Abs(altMoved) < _settings.FloorArcmin)
             StatusChanged?.Invoke(
                 $"Coeff ALT: moved {altMoved:F2}' < {_settings.FloorArcmin:F2}' floor — update skipped");
         else
