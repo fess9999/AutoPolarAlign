@@ -2,7 +2,7 @@
 using System.ComponentModel;
 using System.ComponentModel.Composition;
 using System.IO;
-using System.IO.Ports;
+using AstroCore.Serial;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -19,22 +19,21 @@ namespace AutoPolarAlign.NinaPlugin.Dockable;
 [Export(typeof(NINA.Equipment.Interfaces.ViewModel.IDockableVM))]
 public sealed class AutoPolarAlignVM : DockableVM
 {
-    private readonly ApaSerial     _serial = new();
+    private readonly ApaSerial     _serial = ApaConnection.Instance.Serial;
     private ITppaClient?           _tppa;
     private AlignmentLoop?         _loop;
     private CancellationTokenSource? _loopCts;
-    private CancellationTokenSource _connectionCts = new();
 
     public PluginSettings    Settings => PluginSettings.Instance;
     public PresetsController Presets  => PresetsController.Instance;
 
     // ── Connection state ──────────────────────────────────────────────────────
 
-    private bool _isConnected;
-    public bool IsConnected { get => _isConnected; set { _isConnected = value; RaisePropertyChanged(); } }
-
-    private string _connectionStatus = "Disconnected";
-    public string ConnectionStatus { get => _connectionStatus; set { _connectionStatus = value; RaisePropertyChanged(); } }
+    // Owned by ApaConnection (plugin level) — port, Connect/Disconnect/Scan and AutoConnect are
+    // on the Options page; the panel shows the state and gates its commands on it.
+    public SerialConnection Connection => ApaConnection.Instance.Connection;
+    public bool IsConnected => Connection.IsConnected;
+    private bool _wasConnected;
 
     // ── Alignment state ───────────────────────────────────────────────────────
 
@@ -197,7 +196,6 @@ public sealed class AutoPolarAlignVM : DockableVM
 
     // ── Collections ───────────────────────────────────────────────────────────
 
-    public ObservableCollection<string> AvailablePorts { get; } = new();
     public ObservableCollection<ErrorChartPoint> ChartPoints { get; } = new();
 
     // ── Error Trend chart zoom ───────────────────────────────────────────────
@@ -209,14 +207,10 @@ public sealed class AutoPolarAlignVM : DockableVM
 
     // ── Commands ──────────────────────────────────────────────────────────────
 
-    public ICommand ConnectCommand            { get; }
-    public ICommand DisconnectCommand         { get; }
     public ICommand StartCommand              { get; }
     public ICommand StopCommand               { get; }
     public ICommand HomeScrewsCommand         { get; }
     public ICommand ResetLearningCommand      { get; }
-    public ICommand ScanCommand               { get; }
-    public ICommand RefreshPortsCommand       { get; }
     public ICommand RefreshPositionsCommand   { get; }
     public ICommand ApplyFirmwareCommand      { get; }
     public ICommand ReadFirmwareCommand       { get; }
@@ -248,14 +242,10 @@ public sealed class AutoPolarAlignVM : DockableVM
         ImageGeometry = gg;
 
         // ── Commands ──
-        ScanCommand             = new AsyncRelayCommand(ScanAndConnectAsync,  () => !IsConnected && !IsRunning);
-        ConnectCommand          = new AsyncRelayCommand(ManualConnectAsync,  () => !IsConnected);
-        DisconnectCommand       = new RelayCommand(ManualDisconnect,         () => IsConnected);
         StartCommand            = new AsyncRelayCommand(StartLoopAsync,   () => IsConnected && !IsRunning);
         HomeScrewsCommand       = new AsyncRelayCommand(HomeScrewsAsync,  () => IsConnected && !IsRunning);
         ResetLearningCommand    = new RelayCommand(ResetLearning,         () => !IsRunning);
         StopCommand             = new RelayCommand(StopLoop,              () => IsRunning);
-        RefreshPortsCommand     = new RelayCommand(RefreshPorts);
         RefreshPositionsCommand = new AsyncRelayCommand(RefreshPositionsAsync, () => IsConnected && !IsMoving);
         ApplyFirmwareCommand    = new AsyncRelayCommand(ApplyFirmwareAsync,  () => IsConnected && !IsMoving);
         ReadFirmwareCommand     = new AsyncRelayCommand(ReadFirmwareAsync,   () => IsConnected && !IsMoving);
@@ -282,18 +272,10 @@ public sealed class AutoPolarAlignVM : DockableVM
         Presets.Logged += msg => { var at = DateTime.Now; InvokeOnUI(() => WriteToLog(msg, at)); };
         _serial.TouchDetected        += OnTouchDetected;
         _serial.TouchReleased        += OnTouchReleased;
-        _serial.UnexpectedDisconnect += OnUnexpectedDisconnect;
-        Settings.PropertyChanged     += OnSettingsChanged;
-
-        RefreshPorts();
+        Connection.StateChanged      += (_, _) => OnConnectionStateChanged();
+        OnConnectionStateChanged();   // NINA may build the panel after the plugin has already connected
         OpenRunLog();
         AppDomain.CurrentDomain.ProcessExit += (_, _) => CloseRunLog();
-    }
-
-    private void RefreshPorts()
-    {
-        AvailablePorts.Clear();
-        foreach (var p in SerialPort.GetPortNames()) AvailablePorts.Add(p);
     }
 
     private void InvokeOnUI(Action action)
@@ -383,129 +365,45 @@ public sealed class AutoPolarAlignVM : DockableVM
         try { _sessionLog?.WriteLine(line); } catch { }
     }
 
-    // ── Connection management ─────────────────────────────────────────────────
+    // ── Connection ────────────────────────────────────────────────────────────
 
-    private async Task ScanAndConnectAsync()
+    // Raised on the UI thread by SerialConnection. On connecting, read the controller's state
+    // and build the TPPA client + loop; on losing it, drop them — a run in progress has
+    // already failed on its next serial command.
+    private void OnConnectionStateChanged()
     {
-        var ports = SerialPort.GetPortNames();
-        if (ports.Length == 0)
+        RaisePropertyChanged(nameof(IsConnected));
+        if (IsConnected == _wasConnected) return;
+        _wasConnected = IsConnected;
+
+        if (IsConnected)
         {
-            ConnectionStatus = "No COM ports found.";
+            _ = OnConnectedAsync();
             return;
         }
-
-        ConnectionStatus = $"Scanning {ports.Length} port(s)…";
-
-        using var scanCts = new CancellationTokenSource(TimeSpan.FromSeconds(6));
-        var probes  = ports.Select(p => ApaSerial.ProbeAsync(p, scanCts.Token)
-                                                 .ContinueWith(t => (Port: p, Found: !t.IsFaulted && t.Result)));
-        var results = await Task.WhenAll(probes);
-        var match   = results.FirstOrDefault(r => r.Found);
-
-        if (!match.Found)
-        {
-            ConnectionStatus = "No APA device found on any port.";
-            return;
-        }
-
-        Settings.ComPort = match.Port;
-        Settings.Save();
-
-        _connectionCts?.Cancel();
-        _connectionCts = new CancellationTokenSource();
-        await TryConnectAsync(_connectionCts.Token);
-        _ = ReconnectLoopAsync(_connectionCts.Token);
-    }
-
-    private async Task ManualConnectAsync()
-    {
-        _connectionCts?.Cancel();
-        _connectionCts = new CancellationTokenSource();
-        await TryConnectAsync(_connectionCts.Token);
-        // After manual connect succeeds, start the reconnect loop.
-        _ = ReconnectLoopAsync(_connectionCts.Token);
-    }
-
-    private void ManualDisconnect()
-    {
-        _connectionCts?.Cancel();
-        _connectionCts = new CancellationTokenSource();
-        _serial.Disconnect();
-        IsConnected      = false;
-        ConnectionStatus = "Disconnected.";
-        StatusText       = "Disconnected.";
+        StatusText = Connection.State == ConnectionState.Disconnected
+            ? "Disconnected." : "Controller disconnected — waiting for it to come back.";
         _loop = null;
         _ = (_tppa?.DisposeAsync());
         _tppa = null;
     }
 
-    private async Task ReconnectLoopAsync(CancellationToken ct)
+    private async Task OnConnectedAsync()
     {
-        while (!ct.IsCancellationRequested)
-        {
-            try { await Task.Delay(5000, ct); } catch (OperationCanceledException) { break; }
-            if (!IsConnected && !string.IsNullOrWhiteSpace(Settings.ComPort))
-                await TryConnectAsync(ct);
-        }
-    }
-
-    private async Task TryConnectAsync(CancellationToken ct)
-    {
-        ConnectionStatus = $"Connecting {Settings.ComPort}…";
         try
         {
-            bool ok = await _serial.ConnectAsync(Settings.ComPort, ct);
-            if (!ok) { ConnectionStatus = "IDENTIFY failed"; return; }
-
-            var cfg = await _serial.QueryAsync("GET CONFIG", ct);
-            ParseConfig(cfg);
-
-            var pos = await _serial.QueryAsync("GET POS", ct);
-            ParsePositions(pos);
-            var touch = await _serial.QueryAsync("GET TOUCH", ct);
-            ParseTouch(touch);
-
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            ParseConfig(await _serial.QueryAsync("GET CONFIG", timeout.Token));
+            ParsePositions(await _serial.QueryAsync("GET POS", timeout.Token));
+            ParseTouch(await _serial.QueryAsync("GET TOUCH", timeout.Token));
             RebuildTpaaAndLoop();
-
-            IsConnected      = true;
-            ConnectionStatus = $"Connected — {Settings.ComPort} (firmware {_serial.FirmwareVersion ?? "?"})";
-            StatusText       = "Ready.";
-        }
-        catch (OperationCanceledException)
-        {
-            IsConnected      = false;
-            ConnectionStatus = "Connect timeout — check port and Arduino.";
-            StatusText       = "No response from Arduino within 10 s.";
+            StatusText = "Ready.";
         }
         catch (Exception ex)
         {
-            IsConnected      = false;
-            ConnectionStatus = $"Connect failed: {ex.Message}";
-            StatusText       = ex.Message;
+            StatusText = $"Connected, but reading the controller failed: {ex.Message}";
+            WriteToLog(StatusText);
         }
-    }
-
-    private void OnUnexpectedDisconnect()
-    {
-        IsConnected      = false;
-        ConnectionStatus = "Disconnected — reconnecting…";
-        StatusText       = "Port closed unexpectedly.";
-        _loop = null;
-        _ = (_tppa?.DisposeAsync());
-        _tppa = null;
-    }
-
-    private void OnSettingsChanged(object? sender, PropertyChangedEventArgs e)
-    {
-        if (e.PropertyName != nameof(PluginSettings.ComPort)) return;
-        // Port changed — disconnect; user must reconnect manually.
-        _serial.Disconnect();
-        IsConnected      = false;
-        ConnectionStatus = "Port changed — click Connect.";
-        _loop = null;
-        _ = (_tppa?.DisposeAsync());
-        _tppa = null;
-        _ = TryConnectAsync(_connectionCts.Token);
     }
 
     // ── Alignment loop ────────────────────────────────────────────────────────

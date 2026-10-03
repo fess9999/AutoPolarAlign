@@ -1,6 +1,8 @@
 using System.ComponentModel.Composition;
 using System.Windows;
 using System.Windows.Media;
+using AstroCore.Serial;
+using AutoPolarAlign.NinaPlugin.Hardware;
 using AutoPolarAlign.NinaPlugin.Settings;
 using NINA.Plugin.Interfaces;
 using NINA.Plugin.ManifestDefinition;
@@ -26,6 +28,9 @@ public class Plugin : IPluginManifest
     // these to the same shared settings/presets the Operate dockable panel uses.
     public PluginSettings    Settings => PluginSettings.Instance;
     public PresetsController Presets  => PresetsController.Instance;
+
+    /// <summary>The controller link, for the Options page's Controller section.</summary>
+    public SerialConnection  Connection => ApaConnection.Instance.Connection;
 
     /// <summary>
     /// Filter names from the active profile's filter wheel configuration.
@@ -87,17 +92,19 @@ public class Plugin : IPluginManifest
         "M 10,4.5 L 13,9.5 L 7,9.5 Z " +
         "M 8.5,9.5 L 11.5,9.5 L 11.5,15.5 L 8.5,15.5 Z";
 
+    /// <summary>
+    /// Runs at NINA start, whether or not the dock panel is ever opened — so this is where the
+    /// controller link starts (and, with AutoConnect on, connects).
+    /// </summary>
     public Task Initialize()
     {
-        // Icon is already registered as a GeometryGroup in DataTemplates.xaml.cs
-        // (runs during resource-dictionary merge, before any sequence-item rendering).
-        // Nothing to do here.
-
-        // DataTemplates for dockable panel and sequence item are registered via
-        // the MEF-exported ResourceDictionary in Dockable/DataTemplates.xaml.
-
+        ApaConnection.Instance.Start();
         return Task.CompletedTask;
     }
 
-    public Task Teardown() => Task.CompletedTask;
+    public Task Teardown()
+    {
+        ApaConnection.Instance.Connection.Dispose();
+        return Task.CompletedTask;
+    }
 }

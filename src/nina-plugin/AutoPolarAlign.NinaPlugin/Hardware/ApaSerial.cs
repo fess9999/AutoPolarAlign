@@ -10,12 +10,6 @@ namespace AutoPolarAlign.NinaPlugin.Hardware;
 /// </summary>
 public sealed class ApaSerial : LineSerialPort, IApaSerial
 {
-    private static ApaSerial? _instance;
-
-    /// <summary>The plugin's link, when it is open and IDENTIFY succeeded — for the sequencer item.</summary>
-    public static ApaSerial? Current =>
-        _instance is { IsConnected: true, FirmwareVersion: not null } s ? s : null;
-
     /// <summary>Raised on the reader thread when a screw makes contact with the rod ("L" or "R").</summary>
     public event Action<string>? TouchDetected;
 
@@ -31,7 +25,6 @@ public sealed class ApaSerial : LineSerialPort, IApaSerial
             if (line.StartsWith("TOUCH ", StringComparison.Ordinal)) TouchDetected?.Invoke(line[6..]);   // "L" or "R"
             else                                                     TouchReleased?.Invoke(line[8..]);   // "L" or "R"
         };
-        _instance = this;
     }
 
     /// <summary>

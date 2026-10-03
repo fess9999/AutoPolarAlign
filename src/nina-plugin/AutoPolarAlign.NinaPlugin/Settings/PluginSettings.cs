@@ -48,6 +48,10 @@ public class PluginSettings : INotifyPropertyChanged
     private string _comPort = "";
     public string ComPort { get => _comPort; set => Set(ref _comPort, value); }
 
+    private bool _autoConnect = true;
+    /// <summary>Connect to <see cref="ComPort"/> at NINA start and keep connected. Machine setting — not in presets.</summary>
+    public bool AutoConnect { get => _autoConnect; set => Set(ref _autoConnect, value); }
+
     private string _advancedApiUrl = "ws://localhost:1888/v2/tppa";
     public string AdvancedApiUrl { get => _advancedApiUrl; set => Set(ref _advancedApiUrl, value); }
 

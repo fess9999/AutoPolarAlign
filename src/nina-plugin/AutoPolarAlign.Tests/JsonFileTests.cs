@@ -22,6 +22,10 @@ public sealed class JsonFileTests : IDisposable
         Directory.CreateDirectory(_dir);
         _path = Path.Combine(_dir, "calibration.json");
         File.WriteAllText(_path, "old");
+        // As in real use, the committed file is from an earlier save. Written in the same clock
+        // tick as the test's .tmp, the two share a timestamp and ReadCandidates (which wants the
+        // .tmp strictly newer) would rightly not prefer it — that made one test flaky.
+        File.SetLastWriteTimeUtc(_path, DateTime.UtcNow.AddMinutes(-1));
     }
 
     public void Dispose()

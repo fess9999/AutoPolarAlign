@@ -1,5 +1,7 @@
 ﻿using System.Collections.Generic;
 using System.ComponentModel.Composition;
+using System.Windows;
+using AstroCore.Serial;
 using Newtonsoft.Json;
 using AutoPolarAlign.NinaPlugin.Alignment;
 using AutoPolarAlign.NinaPlugin.Hardware;
@@ -23,20 +25,27 @@ public sealed class AutoPolarAlignSequenceItem : SequenceItem, IValidatable
     private readonly ICameraMediator?    _camera;
     private readonly ITelescopeMediator? _telescope;
 
-    // â”€â”€ Constructors â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+    // ── Constructors ──────────────────────────────────────────────────────────
 
     [ImportingConstructor]
     public AutoPolarAlignSequenceItem(ICameraMediator camera, ITelescopeMediator telescope)
     {
         _camera    = camera;
         _telescope = telescope;
+
+        // Re-validate when the controller connects or drops, so the block's exclamation mark
+        // follows the link instead of waiting for the next sequence edit. Weak: NINA creates and
+        // discards many item instances (templates, clones), and the connection lives for the
+        // whole NINA session. SerialConnection raises it on the UI thread.
+        WeakEventManager<SerialConnection, EventArgs>.AddHandler(
+            ApaConnection.Instance.Connection, nameof(SerialConnection.StateChanged), (_, _) => Validate());
     }
 
     // Used by Clone() to carry mediator references to cloned instances.
     private AutoPolarAlignSequenceItem(AutoPolarAlignSequenceItem src)
         : this(src._camera!, src._telescope!) { }
 
-    // â”€â”€ Preset selection â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+    // ── Preset selection ──────────────────────────────────────────────────────
 
     private string _presetName = PresetsController.DefaultPresetName;
 
@@ -53,7 +62,7 @@ public sealed class AutoPolarAlignSequenceItem : SequenceItem, IValidatable
         .. PresetManager.GetNames(),
     ];
 
-    // â”€â”€ Validation â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+    // ── Validation ────────────────────────────────────────────────────────────
 
     private IList<string> _issues = [];
     public IList<string> Issues
@@ -66,8 +75,10 @@ public sealed class AutoPolarAlignSequenceItem : SequenceItem, IValidatable
     {
         var issues = new List<string>();
 
-        if (ApaSerial.Current?.IsConnected != true)
-            issues.Add("APA device not connected â€” open the Auto Polar Align panel and connect.");
+        var link = ApaConnection.Instance.Connection;
+        if (!link.IsConnected)
+            issues.Add($"AutoPolarAlign controller not connected ({link.Status}). " +
+                       "Port and Connect: Options → Plugins → AutoPolarAlign.");
 
         if (_camera?.GetInfo().Connected != true)
             issues.Add("Camera not connected.");
@@ -78,31 +89,33 @@ public sealed class AutoPolarAlignSequenceItem : SequenceItem, IValidatable
         bool tppaLoaded = AppDomain.CurrentDomain.GetAssemblies()
             .Any(a => a.GetName().Name?.Contains("PolarAlignment") == true);
         if (!tppaLoaded)
-            issues.Add("Three Point Polar Alignment plugin not found â€” install it from the NINA plugin store.");
+            issues.Add("Three Point Polar Alignment plugin not found — install it from the NINA plugin store.");
 
         bool advApiLoaded = AppDomain.CurrentDomain.GetAssemblies()
             .Any(a => a.GetName().Name == "ninaAPI");
         if (!advApiLoaded)
-            issues.Add("Advanced API plugin (ninaAPI) not found â€” install it from the NINA plugin store.");
+            issues.Add("Advanced API plugin (ninaAPI) not found — install it from the NINA plugin store.");
 
         Issues = issues;
         return issues.Count == 0;
     }
 
-    // â”€â”€ Execution â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+    // ── Execution ─────────────────────────────────────────────────────────────
 
     public override async Task Execute(IProgress<ApplicationStatus> progress, CancellationToken token)
     {
-        var serial = ApaSerial.Current
-            ?? throw new InvalidOperationException(
-                "APA device not connected. Open the Auto Polar Align panel and connect first.");
+        var link = ApaConnection.Instance.Connection;
+        var serial = link.IsConnected ? ApaConnection.Instance.Serial
+            : throw new InvalidOperationException(
+                $"AutoPolarAlign controller not connected ({link.Status}). " +
+                "Port and Connect: Options → Plugins → AutoPolarAlign.");
 
         var settings = PluginSettings.Instance;
 
         var effectivePreset = PresetName == PresetsController.DefaultPresetName ? null : PresetName;
         if (effectivePreset != null)
         {
-            progress.Report(new ApplicationStatus { Status = $"Loading preset '{effectivePreset}'â€¦" });
+            progress.Report(new ApplicationStatus { Status = $"Loading preset '{effectivePreset}'…" });
             var preset = PresetManager.Load(effectivePreset)
                 ?? throw new InvalidOperationException(
                     $"Preset '{effectivePreset}' not found on disk. Check the Auto Polar Align panel's preset list.");
@@ -115,7 +128,7 @@ public sealed class AutoPolarAlignSequenceItem : SequenceItem, IValidatable
         var loop = new AlignmentLoop(serial, tppa, settings);
         loop.StatusChanged      += s  => progress.Report(new ApplicationStatus { Status = s });
         loop.IterationCompleted += r  => progress.Report(new ApplicationStatus
-            { Status = $"Iteration {r.Iteration}: {r.ErrorAfter:F2} arcmin  Ã—{r.ImprovementFactor:F1}" });
+            { Status = $"Iteration {r.Iteration}: {r.ErrorAfter:F2} arcmin  ×{r.ImprovementFactor:F1}" });
         loop.LoopCompleted += args =>
         {
             if (args.Reason == LoopStopReason.Error)
@@ -125,7 +138,7 @@ public sealed class AutoPolarAlignSequenceItem : SequenceItem, IValidatable
         await loop.RunAsync(token);
     }
 
-    // â”€â”€ Clone â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+    // ── Clone ─────────────────────────────────────────────────────────────────
 
     public override object Clone()
     {

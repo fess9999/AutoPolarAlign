@@ -18,6 +18,9 @@
 
     <!-- Hover help. Declared once and referenced from both the label and its input, so a
          hover anywhere on the row explains the setting. -->
+    <sys:String x:Key="TipPort">COM port of the AutoPolarAlign controller (Arduino Nano). Auto-connect only ever opens this port. If the board moved to another USB socket and got a new number, use Scan or pick it here.</sys:String>
+    <sys:String x:Key="TipAutoConnect">Connect at NINA start and keep the connection: when the controller is unplugged and plugged back in, it reconnects by itself. Disconnect pauses that until you press Connect or restart NINA.</sys:String>
+    <sys:String x:Key="TipScan">Open every accessible COM port in turn and connect to the first that answers as the AutoPolarAlign controller. Each Arduino it opens reboots (including other devices' boards), and ports held by other programs are skipped.</sys:String>
     <sys:String x:Key="TipUrl">ninaAPI (Advanced API) WebSocket endpoint that drives TPPA. Default ws://localhost:1888/v2/tppa — change only if the Advanced API plugin is on another port or machine.</sys:String>
     <sys:String x:Key="TipExposure">Exposure for each TPPA plate-solve frame. Raise it under moonlight or in poor transparency: too few stars is the usual cause of a wall of "Plate solve failed" retries.</sys:String>
     <sys:String x:Key="TipGain">Camera gain for TPPA frames.</sys:String>
@@ -40,8 +43,61 @@
         <ScrollViewer VerticalScrollBarVisibility="Auto">
             <StackPanel Margin="10" MaxWidth="540" HorizontalAlignment="Left">
 
+                <!-- ── Controller (connection) ── -->
+                <TextBlock Text="Controller" Style="{StaticResource OptH}" Margin="0,0,0,4"/>
+                <StackPanel Orientation="Horizontal" Margin="0,0,0,6" ToolTip="{Binding Connection.Status}">
+                    <Ellipse Width="10" Height="10" Margin="0,0,6,0" VerticalAlignment="Center">
+                        <Ellipse.Style>
+                            <Style TargetType="Ellipse">
+                                <Setter Property="Fill" Value="#999999"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding Connection.State}" Value="Connected">
+                                        <Setter Property="Fill" Value="#55DD55"/>
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding Connection.State}" Value="Waiting">
+                                        <Setter Property="Fill" Value="#E0B040"/>
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding Connection.State}" Value="Connecting">
+                                        <Setter Property="Fill" Value="#E0B040"/>
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding Connection.State}" Value="Scanning">
+                                        <Setter Property="Fill" Value="#E0B040"/>
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding Connection.State}" Value="Failed">
+                                        <Setter Property="Fill" Value="#E05555"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Ellipse.Style>
+                    </Ellipse>
+                    <TextBlock Text="{Binding Connection.Status}" FontWeight="SemiBold" TextWrapping="Wrap" MaxWidth="500"/>
+                </StackPanel>
+                <Grid Margin="0,0,0,4">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="140"/>
+                        <ColumnDefinition Width="120"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Grid.Column="0" Text="COM port:" Style="{StaticResource OptLbl}" ToolTip="{StaticResource TipPort}"/>
+                    <ComboBox  Grid.Column="1" Margin="0,0,4,0" ToolTip="{StaticResource TipPort}"
+                               ItemsSource="{Binding Connection.AvailablePorts}"
+                               SelectedItem="{Binding Settings.ComPort}"/>
+                    <Button    Grid.Column="2" Content="↻" Width="28"
+                               Command="{Binding Connection.RefreshPortsCommand}" ToolTip="Refresh the port list"/>
+                </Grid>
+                <StackPanel Orientation="Horizontal" Margin="140,2,0,4">
+                    <Button Content="Connect"    Width="80" Margin="0,0,4,0" Command="{Binding Connection.ConnectCommand}"
+                            ToolTip="Connect to the selected port now, and keep the connection"/>
+                    <Button Content="Disconnect" Width="80" Margin="0,0,4,0" Command="{Binding Connection.DisconnectCommand}"
+                            ToolTip="Disconnect, and stop reconnecting until Connect or the next NINA start"/>
+                    <Button Content="Scan"       Width="60" Command="{Binding Connection.ScanCommand}"
+                            ToolTip="{StaticResource TipScan}"/>
+                </StackPanel>
+                <CheckBox Content="Connect automatically" Margin="140,2,0,0"
+                          IsChecked="{Binding Settings.AutoConnect}" ToolTip="{StaticResource TipAutoConnect}"/>
+
                 <!-- ── Presets (full management) ── -->
-                <TextBlock Text="Presets" Style="{StaticResource OptH}" Margin="0,0,0,4"/>
+                <TextBlock Text="Presets" Style="{StaticResource OptH}"/>
                 <TextBlock Text="Named snapshots of all settings below. (Default) = current settings.json."
                            Foreground="#888888" FontSize="11" Margin="0,0,0,6" TextWrapping="Wrap"/>
                 <Grid Margin="0,0,0,4">

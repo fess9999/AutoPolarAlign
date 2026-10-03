@@ -46,7 +46,10 @@ AutoPolarAlign\
         │   ├── Hardware\
         │   │   ├── IApaSerial.cs          Interface: MoveAzAsync, MoveAltAsync,
         │   │   │                          MoveBothAsync, SeekAsync, HomeAzAsync, SendAsync
-        │   │   └── ApaSerial.cs           APA protocol on AstroCore's LineSerialPort (USB COM port)
+        │   │   ├── ApaSerial.cs           APA protocol on AstroCore's LineSerialPort (USB COM port)
+        │   │   └── ApaConnection.cs       Plugin-level singleton: the one ApaSerial + AstroCore's
+        │   │                              SerialConnection (auto-connect, reconnect, Scan); started in
+        │   │                              Plugin.Initialize, shown on Options page + dock panel
         │   │
         │   ├── Tppa\
         │   │   ├── ITppaClient.cs         Interface: RunOneAlignmentAsync

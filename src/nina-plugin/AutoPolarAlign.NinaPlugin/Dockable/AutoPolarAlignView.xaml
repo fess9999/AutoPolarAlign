@@ -46,42 +46,67 @@
                 <!-- ── Left column: controls ── -->
                 <StackPanel Grid.Column="0" Margin="0,0,10,0">
 
-                    <!-- Connection (status, port selector, controls — always visible) -->
-                    <TextBlock Text="Connection" Style="{StaticResource H}" Margin="0,4,0,3"/>
-                    <Border CornerRadius="3" Padding="6,3" Margin="0,0,0,6" HorizontalAlignment="Left">
+                    <!-- Controller link. Port, Connect / Disconnect / Scan and "Connect automatically"
+                         live on the plugin Options page; the panel shows the state, coloured by it. -->
+                    <TextBlock Text="Controller" Style="{StaticResource H}" Margin="0,4,0,3"/>
+                    <Border CornerRadius="3" Padding="6,3" Margin="0,0,0,2" HorizontalAlignment="Left"
+                            ToolTip="{Binding Connection.Status}">
                         <Border.Style>
                             <Style TargetType="Border">
-                                <Setter Property="Background" Value="#CC553333"/>
+                                <!-- Disconnected (not wanted): grey -->
+                                <Setter Property="Background" Value="#CC444444"/>
                                 <Style.Triggers>
-                                    <DataTrigger Binding="{Binding IsConnected}" Value="True">
+                                    <DataTrigger Binding="{Binding Connection.State}" Value="Connected">
                                         <Setter Property="Background" Value="#CC335533"/>
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding Connection.State}" Value="Waiting">
+                                        <Setter Property="Background" Value="#CC665522"/>
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding Connection.State}" Value="Connecting">
+                                        <Setter Property="Background" Value="#CC665522"/>
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding Connection.State}" Value="Scanning">
+                                        <Setter Property="Background" Value="#CC665522"/>
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding Connection.State}" Value="Failed">
+                                        <Setter Property="Background" Value="#CC663333"/>
                                     </DataTrigger>
                                 </Style.Triggers>
                             </Style>
                         </Border.Style>
-                        <TextBlock Text="{Binding ConnectionStatus}" FontSize="11" FontWeight="SemiBold"/>
+                        <StackPanel Orientation="Horizontal">
+                            <Ellipse Width="8" Height="8" Margin="0,0,6,0" VerticalAlignment="Center">
+                                <Ellipse.Style>
+                                    <Style TargetType="Ellipse">
+                                        <Setter Property="Fill" Value="#999999"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding Connection.State}" Value="Connected">
+                                                <Setter Property="Fill" Value="#55DD55"/>
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding Connection.State}" Value="Waiting">
+                                                <Setter Property="Fill" Value="#E0B040"/>
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding Connection.State}" Value="Connecting">
+                                                <Setter Property="Fill" Value="#E0B040"/>
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding Connection.State}" Value="Scanning">
+                                                <Setter Property="Fill" Value="#E0B040"/>
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding Connection.State}" Value="Failed">
+                                                <Setter Property="Fill" Value="#E05555"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Ellipse.Style>
+                            </Ellipse>
+                            <!-- MaxWidth: same reason as the Status block below — an Auto column never wraps. -->
+                            <TextBlock Text="{Binding Connection.Status}" FontSize="11" FontWeight="SemiBold"
+                                       TextWrapping="Wrap" MaxWidth="200"/>
+                        </StackPanel>
                     </Border>
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto"/>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="30"/>
-                        </Grid.ColumnDefinitions>
-                        <TextBlock Grid.Column="0" Text="COM port:" Style="{StaticResource Lbl}" Margin="0,0,4,0"/>
-                        <ComboBox  Grid.Column="1" Margin="0,0,4,0"
-                                   ItemsSource="{Binding AvailablePorts}"
-                                   SelectedItem="{Binding Settings.ComPort}"/>
-                        <Button    Grid.Column="2" Content="↻" Command="{Binding RefreshPortsCommand}" ToolTip="Refresh ports"/>
-                    </Grid>
-                    <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
-                        <Button Content="Scan" Width="50" Margin="0,0,6,0"
-                                Command="{Binding ScanCommand}"
-                                ToolTip="Probe all COM ports and connect to the first APA device found"/>
-                        <Button Content="Connect"    Width="74" Margin="0,0,6,0"
-                                Command="{Binding ConnectCommand}"/>
-                        <Button Content="Disconnect" Width="74"
-                                Command="{Binding DisconnectCommand}"/>
-                    </StackPanel>
+                    <TextBlock Text="Port and connection: Options → Plugins → AutoPolarAlign"
+                               FontSize="10" Foreground="#888888" Margin="0,0,0,2"
+                               Visibility="{Binding IsConnected, Converter={StaticResource InvBoolToVis}}"/>
 
                     <!-- Preset quick-selector (full management lives on the plugin Options page) -->
                     <TextBlock Text="Preset" Style="{StaticResource H}"/>
