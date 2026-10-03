@@ -184,8 +184,9 @@ public sealed class AlignmentLoop
             try
             {
                 StatusChanged?.Invoke(iteration == 1 ? "Starting TPPA…" : $"Iteration {iteration}: measuring…");
+                var restartAt = DateTime.Now;
                 await _tppa.StartAlignmentAsync(ct);
-                initial = await MeasureAsync(ct);
+                initial = await MeasureAsync($"Iter {iteration}", restartAt, ct);
                 lastResult = initial;
                 LogMeasurement(iteration == 1 ? "Initial" : $"Iter {iteration}", initial, iteration, isIterationStart: true);
             }
@@ -843,12 +844,27 @@ public sealed class AlignmentLoop
     /// Reads <see cref="ITppaClient.Messages"/> until the next successful alignment result and
     /// returns it. Used for the iteration-start measurement, right after TPPA was (re)started.
     /// </summary>
-    private async Task<TppaResult> MeasureAsync(CancellationToken ct)
+    /// <remarks>
+    /// The message channel is buffered and TPPA publishes every ~2 s whether or not anyone reads,
+    /// so a result received before <paramref name="restartAt"/> belongs to the previous TPPA
+    /// session and is discarded — the same timestamp gate <see cref="MeasureAfterMoveAsync"/>
+    /// applies against DONE. Under alg2 this reading alone can grant convergence (rule 6), so a
+    /// stale low one would end the run (project memory, pending item 16).
+    /// </remarks>
+    private async Task<TppaResult> MeasureAsync(string label, DateTime restartAt, CancellationToken ct)
     {
         await foreach (var msg in _tppa.Messages.WithCancellation(ct))
         {
-            if (msg is TppaAlignmentResponse { StatusCode: 200 } r)
-                return TppaResult.From(r);
+            if (msg is not TppaAlignmentResponse { StatusCode: 200 } r) continue;
+
+            if (r.ReceivedAt < restartAt)
+            {
+                Diagnostic?.Invoke(
+                    $"[iter-start {label}] DISCARD result rx {r.ReceivedAt:HH:mm:ss.fff} " +
+                    $"(before restart {restartAt:HH:mm:ss.fff}): {Signed(r)}");
+                continue;
+            }
+            return TppaResult.From(r);
         }
 
         throw new InvalidOperationException("TPPA stream closed before a successful alignment result arrived.");

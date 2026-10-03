@@ -113,6 +113,24 @@ public class PostMoveReadTests
     }
 
     [Fact]
+    public async Task IterationStart_ResultReceivedBeforeRestart_IsDiscarded()
+    {
+        // Item 16: the channel is buffered, so a result from the previous TPPA session can still be
+        // queued when an iteration starts. Here that stale read is under the lowest level — believed,
+        // it would grant convergence by itself (alg2 rule 6) with 0 moves.
+        var (loop, serial, log) = Build(0,
+            DuringMove(0.1, 0.1),   // [0] received before the restart — stale, must not be used
+            Now(0.6, 0.1),          // [1] the real iteration-start read
+            Now(0.1, 0.1));         // [2] after the correction
+
+        var result = await Run(loop);
+
+        Assert.Equal(LoopStopReason.Converged, result.Reason);
+        Assert.Equal(1, serial.TotalMoves);
+        Assert.Contains(log, s => s.Contains("[iter-start Iter 1] DISCARD") && s.Contains("before restart"));
+    }
+
+    [Fact]
     public async Task SolveFailureAfterDone_WaivesTheSkip()
     {
         // TPPA re-exposes after a failed solve, so once one fails after DONE the next result's
