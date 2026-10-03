@@ -185,8 +185,9 @@ public sealed class AlignmentLoop
             {
                 StatusChanged?.Invoke(iteration == 1 ? "Starting TPPA…" : $"Iteration {iteration}: measuring…");
                 var restartAt = DateTime.Now;
-                await _tppa.StartAlignmentAsync(ct);
-                initial = await MeasureAsync($"Iter {iteration}", restartAt, ct);
+                await WithTppaTimeout("TPPA start", async t => { await _tppa.StartAlignmentAsync(t); return 0; }, ct);
+                initial = await WithTppaTimeout($"Iter {iteration} measurement",
+                    t => MeasureAsync($"Iter {iteration}", restartAt, t), ct);
                 lastResult = initial;
                 LogMeasurement(iteration == 1 ? "Initial" : $"Iter {iteration}", initial, iteration, isIterationStart: true);
             }
@@ -288,7 +289,8 @@ public sealed class AlignmentLoop
                 {
                     // Not a queue drain: a drain cannot remove the result of an exposure that was
                     // still in progress when the move finished. See MeasureAfterMoveAsync.
-                    current    = await MeasureAfterMoveAsync($"#{iteration}.{innerCount}", before, moveSentAt, moveDoneAt, ct);
+                    current    = await WithTppaTimeout($"#{iteration}.{innerCount} measurement",
+                        t => MeasureAfterMoveAsync($"#{iteration}.{innerCount}", before, moveSentAt, moveDoneAt, t), ct);
                     lastResult = current;
                     LogMeasurement($"#{iteration}.{innerCount}", current, iteration, isIterationStart: false);
                 }
@@ -839,6 +841,31 @@ public sealed class AlignmentLoop
     }
 
     // ── Single measurement ────────────────────────────────────────────────────
+
+    /// <summary>
+    /// Runs one TPPA wait under <see cref="PluginSettings.TpaaTimeoutSeconds"/> (≤ 0 = no limit).
+    /// A clouded-out run otherwise waits forever — 2026-09-15 sat 7 min on 166 failed solves until
+    /// stopped by hand, and a sequencer run has no one to press Stop (project memory, item 17).
+    /// The deadline firing is turned into a <see cref="TimeoutException"/>, so it ends the run as an
+    /// Error rather than masquerading as the user cancelling.
+    /// </summary>
+    private async Task<T> WithTppaTimeout<T>(string what, Func<CancellationToken, Task<T>> wait, CancellationToken ct)
+    {
+        int seconds = _settings.TpaaTimeoutSeconds;
+        if (seconds <= 0) return await wait(ct);
+
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        deadline.CancelAfter(TimeSpan.FromSeconds(seconds));
+        try
+        {
+            return await wait(deadline.Token);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            throw new TimeoutException(
+                $"TPPA timeout: {what} did not complete within {seconds} s (clouded out?)");
+        }
+    }
 
     /// <summary>
     /// Reads <see cref="ITppaClient.Messages"/> until the next successful alignment result and

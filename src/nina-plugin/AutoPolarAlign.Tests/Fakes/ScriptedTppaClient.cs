@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using AutoPolarAlign.NinaPlugin.Tppa;
 
 namespace AutoPolarAlign.Tests.Fakes;
@@ -19,19 +20,31 @@ public sealed class ScriptedTppaClient : ITppaClient
     public event Action<TppaProgressResponse>? ProgressReceived { add { } remove { } }
     public bool SuppressLog { get; set; }
 
+    /// <summary>
+    /// When the script runs out, block until cancelled instead of closing the stream — the shape
+    /// of a clouded-out TPPA, which keeps the socket open and never publishes a result.
+    /// </summary>
+    public bool HangWhenExhausted { get; init; }
+
     public IAsyncEnumerable<TppaWsResponse> Messages => ReadAsync();
 
-    private async IAsyncEnumerable<TppaWsResponse> ReadAsync()
+    private async IAsyncEnumerable<TppaWsResponse> ReadAsync([EnumeratorCancellation] CancellationToken ct = default)
     {
         while (_script.TryDequeue(out var make))
         {
             await Task.Yield();
             yield return make();
         }
+        if (HangWhenExhausted)
+            await Task.Delay(Timeout.Infinite, ct);
     }
 
     public Task ConnectAsync(CancellationToken ct = default) => Task.CompletedTask;
-    public Task StartAlignmentAsync(CancellationToken ct)    => Task.CompletedTask;
+    /// <summary>StartAlignmentAsync never sees TPPA's acknowledgement and blocks until cancelled.</summary>
+    public bool HangOnStart { get; init; }
+
+    public Task StartAlignmentAsync(CancellationToken ct)
+        => HangOnStart ? Task.Delay(Timeout.Infinite, ct) : Task.CompletedTask;
     public Task StopAsync(CancellationToken ct = default)    => Task.CompletedTask;
     public void DrainMessages() { }
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
