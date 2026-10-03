@@ -110,7 +110,10 @@
 
                     <!-- Status -->
                     <TextBlock Text="Status" Style="{StaticResource H}" Margin="0,6,0,3"/>
-                    <TextBlock Text="{Binding StatusText}" TextWrapping="Wrap" FontSize="11" Margin="0,0,0,2"/>
+                    <!-- MaxWidth = the column's MinWidth less the StackPanel's right margin. An Auto column
+                         measures at infinite width, so without it Wrap never wraps and one long status
+                         line widens the column until the chart beside it has no room left. -->
+                    <TextBlock Text="{Binding StatusText}" TextWrapping="Wrap" MaxWidth="220" FontSize="11" Margin="0,0,0,2"/>
                     <Grid>
                         <Grid.ColumnDefinitions><ColumnDefinition Width="90"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                         <TextBlock Grid.Column="0" Text="Iteration:" Style="{StaticResource Lbl}"/>
