@@ -137,10 +137,13 @@ public sealed class ErrorChartControl : FrameworkElement
     protected override void OnRender(DrawingContext dc)
     {
         double w = ActualWidth, h = ActualHeight;
+        // Under 1 px the border Rect would get a negative size, and Rect's constructor throws —
+        // an unhandled exception in NINA's render pass (2026-10-02, chart squeezed to 0 width).
+        if (w < 1 || h < 1) return;
         dc.DrawRoundedRectangle(BgBrush, BorderPen, new Rect(0.5, 0.5, w - 1, h - 1), 3, 3);
 
         var pts = ItemsSource;
-        if (pts is null || pts.Count == 0 || w <= 0 || h <= 0) return;
+        if (pts is null || pts.Count == 0) return;
 
         const double mL = 38, mR = 8, mT = 10, mB = 16;
         double pW = w - mL - mR, pH = h - mT - mB;
