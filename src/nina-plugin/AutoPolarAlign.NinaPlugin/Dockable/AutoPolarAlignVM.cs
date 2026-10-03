@@ -6,6 +6,7 @@ using System.IO.Ports;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
+using AstroCore.Wpf;
 using AutoPolarAlign.NinaPlugin.Alignment;
 using AutoPolarAlign.NinaPlugin.Hardware;
 using AutoPolarAlign.NinaPlugin.Settings;
@@ -311,9 +312,7 @@ public sealed class AutoPolarAlignVM : DockableVM
         InvokeOnUI(() => WriteToLog(msg, at));
     }
 
-    private static string LogDir => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "NINA", "AutoPolarAlign", "logs");
+    private static string LogDir => Path.Combine(ApaFiles.Store.Dir, "logs");
 
     private void OpenRunLog()
     {

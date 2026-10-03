@@ -1,100 +1,17 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <!-- NINA references, framework settings and the local + IMAGINGPC deploy targets come from
+       AstroCore (git submodule at external\AstroCore). Its shared C# source is compiled
+       straight into this assembly — see build\AstroCore.props there for why not a DLL.
+       Deploy switches: -p:SkipDeploy=true (local copy), -p:SkipRemoteDeploy=true (both
+       IMAGINGPC copies — staging share and the folder NINA really loads from). -->
   <PropertyGroup>
-    <TargetFramework>net8.0-windows</TargetFramework>
-    <UseWPF>true</UseWPF>
     <AssemblyName>AutoPolarAlign.NinaPlugin</AssemblyName>
     <RootNamespace>AutoPolarAlign.NinaPlugin</RootNamespace>
-    <Nullable>enable</Nullable>
-    <ImplicitUsings>enable</ImplicitUsings>
-    <LangVersion>latest</LangVersion>
-    <NINARoot>C:\Program Files\N.I.N.A. - Nighttime Imaging 'N' Astronomy</NINARoot>
-    <NINAPluginOut>$(LocalAppData)\NINA\Plugins\3.0.0\AutoPolarAlign</NINAPluginOut>
-    <NINARemotePluginOut>\\IMAGINGPC\Astro\N.I.N.A\AutoPolarAlign</NINARemotePluginOut>
-    <!-- IMAGINGPC's actual %LocalAppData%\NINA\Plugins\3.0.0\AutoPolarAlign — the folder NINA
-         really loads the plugin from on that machine. NINARemotePluginOut above is a separate
-         staging share, not this. -->
-    <NINARemoteAppDataPluginOut>\\IMAGINGPC\Users\observer\AppData\Local\NINA\Plugins\3.0.0\AutoPolarAlign</NINARemoteAppDataPluginOut>
-    <!-- MSB3277: net8.0 BCL provides STJ v8; NINA ships STJ v9 transitively.
-         The conflict is structural and harmless — NINA's v9 wins at runtime. -->
-    <NoWarn>$(NoWarn);MSB3277</NoWarn>
+    <NINAPluginFolder>AutoPolarAlign</NINAPluginFolder>
+    <AstroCoreRoot>$(MSBuildThisFileDirectory)..\..\..\external\AstroCore\</AstroCoreRoot>
   </PropertyGroup>
 
-  <!-- NINA SDK references — Private=false so they are NOT copied to output (NINA supplies them at runtime) -->
-  <ItemGroup>
-    <Reference Include="NINA.Core">
-      <HintPath>$(NINARoot)\NINA.Core.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
-    <Reference Include="NINA.WPF.Base">
-      <HintPath>$(NINARoot)\NINA.WPF.Base.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
-    <Reference Include="NINA.Plugin">
-      <HintPath>$(NINARoot)\NINA.Plugin.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
-    <Reference Include="NINA.Equipment">
-      <HintPath>$(NINARoot)\NINA.Equipment.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
-    <Reference Include="NINA.Profile">
-      <HintPath>$(NINARoot)\NINA.Profile.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
-    <Reference Include="NINA.Sequencer">
-      <HintPath>$(NINARoot)\NINA.Sequencer.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
-    <Reference Include="CommunityToolkit.Mvvm">
-      <HintPath>$(NINARoot)\CommunityToolkit.Mvvm.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
-    <Reference Include="System.ComponentModel.Composition">
-      <HintPath>$(NINARoot)\System.ComponentModel.Composition.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
-    <Reference Include="Newtonsoft.Json">
-      <HintPath>$(NINARoot)\Newtonsoft.Json.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
-  </ItemGroup>
-
-  <ItemGroup>
-    <PackageReference Include="System.IO.Ports" Version="8.*" />
-    <!-- System.Text.Json is part of the net8.0 BCL; no NuGet reference needed.
-         NINA ships its own v9 copy at runtime, so an explicit v8 pin here
-         just generates a MSB3277 conflict warning. -->
-  </ItemGroup>
-
-  <!-- Copy plugin DLL to NINA plugins folder after build (pass -p:SkipDeploy=true to suppress) -->
-  <Target Name="DeployPlugin" AfterTargets="Build" Condition="'$(SkipDeploy)' != 'true'">
-    <MakeDir Directories="$(NINAPluginOut)" />
-    <Copy SourceFiles="$(OutputPath)$(AssemblyName).dll"
-          DestinationFolder="$(NINAPluginOut)"
-          OverwriteReadOnlyFiles="true" />
-    <Message Text="Plugin deployed to $(NINAPluginOut)" Importance="high" />
-  </Target>
-
-  <!-- Copy plugin DLL to IMAGINGPC imaging PC over the network (pass -p:SkipRemoteDeploy=true to suppress;
-       skipped automatically if the share is unreachable). This is a staging share, not the
-       folder NINA actually loads the plugin from — see DeployPluginRemoteAppData below for that. -->
-  <Target Name="DeployPluginRemote" AfterTargets="Build" Condition="'$(SkipRemoteDeploy)' != 'true' AND Exists('\\IMAGINGPC\Astro\N.I.N.A')">
-    <MakeDir Directories="$(NINARemotePluginOut)" />
-    <Copy SourceFiles="$(OutputPath)$(AssemblyName).dll"
-          DestinationFolder="$(NINARemotePluginOut)"
-          OverwriteReadOnlyFiles="true" />
-    <Message Text="Plugin deployed to $(NINARemotePluginOut)" Importance="high" />
-  </Target>
-
-  <!-- Copy plugin DLL to IMAGINGPC's real NINA plugin folder — the one it actually loads from
-       (pass -p:SkipRemoteDeploy=true to suppress; skipped automatically if the share is
-       unreachable). Confirmed path: C:\Users\observer\AppData\Local\NINA\Plugins\3.0.0\AutoPolarAlign\
-       on IMAGINGPC itself, reached here over the network. -->
-  <Target Name="DeployPluginRemoteAppData" AfterTargets="Build" Condition="'$(SkipRemoteDeploy)' != 'true' AND Exists('\\IMAGINGPC\Users\observer\AppData\Local')">
-    <MakeDir Directories="$(NINARemoteAppDataPluginOut)" />
-    <Copy SourceFiles="$(OutputPath)$(AssemblyName).dll"
-          DestinationFolder="$(NINARemoteAppDataPluginOut)"
-          OverwriteReadOnlyFiles="true" />
-    <Message Text="Plugin deployed to $(NINARemoteAppDataPluginOut)" Importance="high" />
-  </Target>
+  <Import Project="$(AstroCoreRoot)build\NinaPlugin.props" />
+  <Import Project="$(AstroCoreRoot)build\AstroCore.props" />
+  <Import Project="$(AstroCoreRoot)build\NinaPlugin.targets" />
 </Project>
