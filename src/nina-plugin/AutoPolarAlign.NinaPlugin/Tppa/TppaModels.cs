@@ -41,8 +41,10 @@ public sealed class TppaStartRequest
 
     /// <summary>
     /// Filter name to switch to before imaging. Null means "use current filter" (field omitted from JSON).
+    /// The wire key must be "Filter": ninaAPI's TPPARequest and TPPA's DockablePolarAlignmentVM both read
+    /// that name, and ninaAPI silently drops any key it does not know.
     /// </summary>
-    [JsonPropertyName("FilterName")]
+    [JsonPropertyName("Filter")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? FilterName { get; init; }
 }
