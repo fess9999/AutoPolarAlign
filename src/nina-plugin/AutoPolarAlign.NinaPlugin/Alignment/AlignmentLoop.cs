@@ -82,6 +82,11 @@ public sealed class AlignmentLoop
     // True from an AZ reversal until the axis responds: the push screw is on the rod again, but
     // the play past the contact sensor is still being taken up, so those moves are not samples.
     private bool _azInReversalPlay;
+    // Direction of the last AZ move this run ("L"/"R"), null before the first. A change of direction
+    // is a reversal even when the firmware reports pushTouch=1: with both screws on the rod (contact
+    // sensors fluttering) the push screw touches, yet the play still has to be taken up — 2026-10-07
+    // learned four R→L dead-travel moves (6737 st, 0.13' in all) that way.
+    private string? _lastAzDir;
     private double? _stepsPerArcminAlt;
     private readonly List<double> _coeffSamplesAlt    = new();
     private readonly List<double> _backlashTotalStepsAlt  = new();
@@ -101,8 +106,8 @@ public sealed class AlignmentLoop
     private int _rejectStreakAlt;
 
     // ── ALT backlash tracking ─────────────────────────────────────────────────
-    // AZ reversals are detected (firmware pushTouch) but not compensated: their extra loss is not
-    // a constant — see LearnAz.
+    // AZ reversals are detected (firmware pushTouch, or a change of direction within the run) but
+    // not compensated: their extra loss is not a constant — see LearnAz.
     // Firmware ALT state, read with GET BACKLASH at run start and then tracked through the run by
     // the same rule the firmware uses. Firmware 1.1 remembers its last direction in EEPROM, across
     // the reboot on every connect and across STOP — so this class need not persist anything.
@@ -141,6 +146,7 @@ public sealed class AlignmentLoop
     {
         _azModel           = null;
         _azInReversalPlay  = false;
+        _lastAzDir         = null;
         _stepsPerArcminAlt = null;
         _altEpisode        = null;
         _rejectStreakAlt   = 0;
@@ -162,6 +168,9 @@ public sealed class AlignmentLoop
         DiscardLegacyBacklashSamples();
         await ReadFirmwareAltStateAsync(ct);
         _altEpisode = null;
+        // The last run ended with HOME AZ (both screws to the rod), so its direction says nothing
+        // about this run's first move — pushTouch alone judges that one.
+        _lastAzDir  = null;
 
         Diagnostic?.Invoke(
             $"Levels (arcsec): {string.Join(" ", _settings.LevelsArcsec)}  ·  Aggressiveness {_settings.AggressivenessPercent}%  ·  " +
@@ -302,7 +311,7 @@ public sealed class AlignmentLoop
                 }
 
                 double? altCoeffUsed = _stepsPerArcminAlt;   // what altSteps was computed from, before this move updates it
-                LearnAz(before, current, azSteps, azSteps > 0 ? _arduino.LastAzPushWasTouching : null);
+                LearnAz(before, current, azSteps, az.Dir, azSteps > 0 ? _arduino.LastAzPushWasTouching : null);
                 // Read before UpdateAltBacklashAsync closes or opens an episode for this move.
                 bool altInDeadTravel = altSteps > 0 && (altReversal || _altEpisode?.Dir == alt.Dir);
                 UpdateCoefficients(before, current, altSteps, altInDeadTravel);
@@ -540,11 +549,16 @@ public sealed class AlignmentLoop
     /// learned nor compensated; the closed loop keeps correcting through it. Such moves would drag
     /// the take-up far off, so they are left out: the reversal itself (the push screw had to
     /// approach), and every same-direction move after it until AZ responds.
+    /// <para>A reversal is the firmware's pushTouch=0, or a change of direction from the run's
+    /// previous AZ move. pushTouch alone misses the case where both screws sit on the rod.</para>
     /// </remarks>
-    private void LearnAz(TppaResult before, TppaResult current, long azSteps, bool? pushWasTouching)
+    private void LearnAz(TppaResult before, TppaResult current, long azSteps, string dir, bool? pushWasTouching)
     {
         if (azSteps <= 0) return;
         double moved = Progress(before.AzimuthError, before.AzDirection, current.AzimuthError, current.AzDirection);
+
+        string? lastDir = _lastAzDir;
+        _lastAzDir = dir;
 
         if (pushWasTouching == false)
         {
@@ -552,6 +566,14 @@ public sealed class AlignmentLoop
             StatusChanged?.Invoke(
                 $"AZ reversal: the push screw had to reach the rod — {azSteps}st moved {moved:+0.00;-0.00}', " +
                 "not learned (reversal play is not a constant).");
+            return;
+        }
+        if (lastDir is not null && lastDir != dir)
+        {
+            _azInReversalPlay = true;
+            StatusChanged?.Invoke(
+                $"AZ reversal: {lastDir}→{dir} with the push screw already touching (both screws on the rod) — " +
+                $"{azSteps}st moved {moved:+0.00;-0.00}', not learned (reversal play is not a constant).");
             return;
         }
         if (_azInReversalPlay)

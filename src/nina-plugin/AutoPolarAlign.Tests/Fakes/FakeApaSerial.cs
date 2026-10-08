@@ -48,9 +48,15 @@ public sealed class FakeApaSerial : IApaSerial
     public bool? LastAzPushWasTouching { get; private set; }
     private string? _lastAzDir;
 
+    /// <summary>
+    /// Test hook: both screws sit on the rod, so the firmware reports pushTouch=1 even on a
+    /// reversal (2026-10-07: contact sensors fluttering through the TPPA restart).
+    /// </summary>
+    public bool BothScrewsOnRod { get; set; }
+
     private void TrackAz(string dir)
     {
-        LastAzPushWasTouching = _lastAzDir is null || _lastAzDir == dir;
+        LastAzPushWasTouching = BothScrewsOnRod || _lastAzDir is null || _lastAzDir == dir;
         _lastAzDir = dir;
     }
 

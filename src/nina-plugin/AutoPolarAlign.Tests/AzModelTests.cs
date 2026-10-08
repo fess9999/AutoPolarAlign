@@ -115,10 +115,13 @@ public class AzModelTests
         AzDirection  = azDir, AltDirection = "UP",
     };
 
-    private static async Task<(FakeApaSerial serial, List<string> log, LoopCompletedArgs result)>
+    private static Task<(FakeApaSerial serial, List<string> log, LoopCompletedArgs result)>
         Run(PluginSettings settings, params TppaResult[] script)
+        => Run(new FakeApaSerial(), settings, script);
+
+    private static async Task<(FakeApaSerial serial, List<string> log, LoopCompletedArgs result)>
+        Run(FakeApaSerial serial, PluginSettings settings, params TppaResult[] script)
     {
-        var serial = new FakeApaSerial();
         var loop   = new AlignmentLoop(serial, new SequentialTppaClient(script), settings);
         var log    = new List<string>();
         loop.StatusChanged += log.Add;
@@ -189,6 +192,49 @@ public class AzModelTests
         Assert.Contains(log, s => s.StartsWith("AZ reversal:", StringComparison.Ordinal));
         Assert.Contains(log, s => s.Contains("still taking up play"));
         Assert.Contains(log, s => s.Contains("AZ responded, play taken up"));
+    }
+
+    [Fact]
+    public async Task DirectionChange_IsAReversal_EvenWhenThePushScrewReportsTouching()
+    {
+        // 2026-10-07 19:53: iteration 4 pushed R, iteration 5 pushed L with pushTouch=1,retractTouch=1
+        // (both screws on the rod). The loop trusted pushTouch, learned four dead-travel moves
+        // (6737 st, 0.13' in all) and the fit drifted 653 + 596 → 835 + 641 st/'.
+        // Same script as ReversalAndItsPlay_AreNotLearned_UntilAzResponds, but the firmware never
+        // reports a reversal — the change of direction alone must catch it.
+        var settings = S(100, Line(500, 1000, Spread));
+        int seeded   = settings.Calibration.AzMoves.Count;
+
+        var (serial, log, result) = await Run(new FakeApaSerial { BothScrewsOnRod = true }, settings,
+            R(2.0),                // [0] initial: band 3
+            R(0.5,  "R"),          // [1] 1.1 L — sign change
+            R(0.8,  "R"),          // [2] iter-2 initial
+            R(0.75, "R"),          // [3] 2.1 R — reversal by direction
+            R(0.7,  "R"),          // [4] 2.2 R — still in play
+            R(0.2,  "R"));         // [5] 2.3 R — responded → converged
+
+        Assert.Equal(LoopStopReason.Converged, result.Reason);
+        Assert.Equal(new[] { "AZ L 2500", "AZ R 1300", "AZ R 1250", "AZ R 1200" }, serial.MoveLog);
+        Assert.DoesNotContain(log, s => s.Contains("the push screw had to reach the rod"));
+        Assert.Equal(seeded + 1, settings.Calibration.AzMoves.Count);   // only the L move
+        Assert.Contains(log, s => s.StartsWith("AZ reversal: L→R", StringComparison.Ordinal));
+        Assert.Contains(log, s => s.Contains("still taking up play"));
+    }
+
+    [Fact]
+    public async Task FirstMoveOfARun_IsNotAReversalByDirection()
+    {
+        // HOME AZ ends every run with both screws on the rod, so the previous run's last direction
+        // must not turn this run's first move into a reversal. Two runs on one loop: R then L.
+        var settings = S(100, Line(500, 1000, Spread));
+        var serial   = new FakeApaSerial { BothScrewsOnRod = true };
+        int seeded   = settings.Calibration.AzMoves.Count;
+
+        await Run(serial, settings, R(2.0, "R"), R(0.2, "R"), R(0.1, "R"));
+        var (_, log, _) = await Run(serial, settings, R(2.0), R(0.2), R(0.1));
+
+        Assert.Equal(seeded + 2, settings.Calibration.AzMoves.Count);
+        Assert.DoesNotContain(log, s => s.StartsWith("AZ reversal", StringComparison.Ordinal));
     }
 
     [Fact]
