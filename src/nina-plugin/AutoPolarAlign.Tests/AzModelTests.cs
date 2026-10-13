@@ -250,4 +250,76 @@ public class AzModelTests
         Assert.Single(settings.Calibration.AzMoves);        // the move was learned as a pair
         Assert.Single(settings.Calibration.CoeffSamplesAz); // and the legacy ratio left alone
     }
+
+    // ── Carried take-up (2026-10-13) ──────────────────────────────────────────
+
+    // The model the loop refits to after learning one more move — what the next push is planned with.
+    private static AzMotionModel Refit(double takeUp, double slope, long steps, double moved)
+        => AzMotionModel.FitAffine(Line(takeUp, slope, Spread).Append(new AzMoveSample(steps, moved)).ToList())!;
+
+    [Fact]
+    public async Task LongPush_TheNextPushIsPlannedWithTheTakeUpItActuallyNeeded()
+    {
+        // 2026-10-13 #2.1 → #2.2: 3585 st moved 6.24' (model 4.58'), the next push got the full
+        // take-up again, ran 2.3× long and changed sign. Here: take-up 500, slope 1000, 50 %.
+        //   1.1  8.0' → aim 4.0' → 4500 st, moves 5.5': needed 4500 − 1000 × 5.5 = −1000 take-up.
+        //   1.2  2.5' → aim 1.25' → −1000 + slope × 1.25 ≈ 250 st, not 500 + 1250 = 1750.
+        var settings = S(50, Line(500, 1000, Spread));
+        long expected = (long)Math.Round(-1000 + Refit(500, 1000, 4500, 5.5).StepsPerArcmin * 1.25);
+
+        var (serial, log, result) = await Run(settings,
+            R(8.0),    // [0] initial: band 3 → target 1.0'
+            R(2.5),    // [1] 1.1 — 5.5' for 4500 st
+            R(0.8),    // [2] 1.2 — crossed 1.0' → iteration 2
+            R(0.1));   // [3] fresh read → converged at the gate
+
+        Assert.Equal(LoopStopReason.Converged, result.Reason);
+        Assert.Equal("AZ L 4500", serial.MoveLog[0]);
+        Assert.Equal($"AZ L {expected}", serial.MoveLog[1]);
+        Assert.InRange(expected, 200, 300);
+        Assert.Contains(log, s => s.StartsWith("AZ take-up 500 → -1000st", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task ShortPush_TheNextPushKeepsTheModelTakeUp()
+    {
+        // Reduce-only: 1.1 moves 3.0' for 4500 st (needed 1500 take-up), the next push still uses
+        // the model's — a short push never makes the next one bigger.
+        var settings = S(50, Line(500, 1000, Spread));
+        var refit    = Refit(500, 1000, 4500, 3.0);
+
+        var (serial, log, _) = await Run(settings, R(8.0), R(5.0), R(0.8), R(0.1));
+
+        Assert.Equal($"AZ L {refit.StepsFor(2.5)}", serial.MoveLog[1]);
+        Assert.DoesNotContain(log, s => s.StartsWith("AZ take-up", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task CarriedTakeUp_DoesNotCrossIntoTheNextIteration()
+    {
+        // 1.1 runs long (7.2' for 4500 st) and crosses 1.0' → iteration 2. The restart's TPPA slews
+        // release the stored motion, so 2.1 is planned from the model again.
+        var settings = S(50, Line(500, 1000, Spread));
+        var refit    = Refit(500, 1000, 4500, 7.2);
+
+        var (serial, log, _) = await Run(settings,
+            R(8.0),    // [0] initial
+            R(0.8),    // [1] 1.1 — long, crossed 1.0' → iteration 2
+            R(0.9),    // [2] iter-2 initial: band 2 → target 0.333'
+            R(0.1));   // [3] 2.1 → converged
+
+        Assert.Equal($"AZ L {refit.StepsFor(0.45)}", serial.MoveLog[1]);
+        Assert.DoesNotContain(log, s => s.StartsWith("AZ take-up", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task CarriedTakeUp_PlanAtOrBelowZero_StillPushesTheMinimum()
+    {
+        // 1.1 moves 6.5' for 4500 st → take-up −2000; 1.2 aims 0.75' → −2000 + ~750 < 0.
+        var settings = S(50, Line(500, 1000, Spread));
+
+        var (serial, _, _) = await Run(settings, R(8.0), R(1.5), R(0.8), R(0.1));
+
+        Assert.Equal("AZ L 100", serial.MoveLog[1]);
+    }
 }

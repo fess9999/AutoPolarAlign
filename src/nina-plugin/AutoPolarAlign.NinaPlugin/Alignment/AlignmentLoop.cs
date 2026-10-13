@@ -87,6 +87,18 @@ public sealed class AlignmentLoop
     // sensors fluttering) the push screw touches, yet the play still has to be taken up — 2026-10-07
     // learned four R→L dead-travel moves (6737 st, 0.13' in all) that way.
     private string? _lastAzDir;
+    // The take-up the last clean AZ push of this iteration actually needed (steps − slope × moved).
+    // Same-direction pushes do not each lose a fixed take-up: one that runs long leaves the next
+    // needing less. Over the 24 follow-up pairs logged 2026-09-11 → 10-13 the ratio of push n
+    // predicted push n+1 (Spearman +0.87), and the only two follow-ups that overshot 2× came right
+    // after a long push (10-07 #2.2, 10-13 #2.2). The next push uses min(model take-up, this) —
+    // never more, so a push that ran short changes nothing. Cleared at every iteration start (the
+    // TPPA slews release the stored motion) and by any AZ push that is not a clean sample.
+    private AzCarry? _azCarry;
+    private readonly record struct AzCarry(double TakeUp, long Steps, double Moved, double Expected);
+    // A carried take-up can be negative — the last push moved more than its steps explain — so
+    // the plan can come out at or below zero. Push at least this much rather than skip AZ.
+    private const long MinCarriedAzSteps = 100;
     private double? _stepsPerArcminAlt;
     private readonly List<double> _coeffSamplesAlt    = new();
     private readonly List<double> _backlashTotalStepsAlt  = new();
@@ -147,6 +159,7 @@ public sealed class AlignmentLoop
         _azModel           = null;
         _azInReversalPlay  = false;
         _lastAzDir         = null;
+        _azCarry           = null;
         _stepsPerArcminAlt = null;
         _altEpisode        = null;
         _rejectStreakAlt   = 0;
@@ -233,6 +246,7 @@ public sealed class AlignmentLoop
 
             var current    = initial;
             int innerCount = 0;
+            _azCarry       = null;   // the restart's slews have shaken out whatever the last push stored
 
             // ── Inner loop: correct each axis until it crosses its own target level ───
             while (innerCount < _settings.MaxCorrectionsPerIteration && !(az.Done && alt.Done))
@@ -506,13 +520,24 @@ public sealed class AlignmentLoop
     /// <summary>
     /// AZ steps for an error: the take-up plus the slope times the share of the error this
     /// correction goes after. Aggressiveness scales the movement, not the take-up — the take-up is
-    /// spent before anything moves, however little is asked for.
+    /// spent before anything moves, however little is asked for. After a clean push in this
+    /// iteration the take-up is the smaller of the model's and what that push needed (see _azCarry).
     /// </summary>
     private long ComputeAzSteps(double errorArcmin)
     {
         if (errorArcmin < _settings.FloorArcmin) return 0;   // floor before probe — see ComputeSteps
         if (_azModel is null) return _settings.ProbeSteps;
-        long raw = _azModel.StepsFor(errorArcmin * _settings.AggressivenessPercent / 100.0);
+        double aim = errorArcmin * _settings.AggressivenessPercent / 100.0;
+        long   raw;
+        if (_azCarry is { } c && c.TakeUp < _azModel.TakeUpSteps)
+        {
+            raw = Math.Max(MinCarriedAzSteps, (long)Math.Round(c.TakeUp + _azModel.StepsPerArcmin * aim));
+            StatusChanged?.Invoke(
+                $"AZ take-up {_azModel.TakeUpSteps:F0} → {c.TakeUp:F0}st: the last push moved {c.Moved:F2}' " +
+                $"for {c.Steps}st (model {c.Expected:F2}') — {raw}st for {aim:F2}'.");
+        }
+        else
+            raw = _azModel.StepsFor(aim);
         if (raw > _settings.MaxSteps)
             StatusChanged?.Invoke($"Step cap: {raw:N0} → {_settings.MaxSteps:N0}  (AZ {_azModel.Describe()}, error={errorArcmin:F2}', aggr={_settings.AggressivenessPercent}%)");
         return Math.Clamp(raw, 1L, _settings.MaxSteps);
@@ -559,6 +584,7 @@ public sealed class AlignmentLoop
 
         string? lastDir = _lastAzDir;
         _lastAzDir = dir;
+        _azCarry   = null;   // only a clean sample below sets it again
 
         if (pushWasTouching == false)
         {
@@ -586,6 +612,10 @@ public sealed class AlignmentLoop
                 (responded ? "AZ responded, play taken up" : "still taking up play") + ", not learned.");
             return;
         }
+
+        // Against the model this push was planned with, before the refit below takes it in.
+        if (_azModel is { } planned)
+            _azCarry = new AzCarry(azSteps - planned.StepsPerArcmin * moved, azSteps, moved, planned.ExpectedMove(azSteps));
 
         _azMoves.Add(new AzMoveSample(azSteps, Math.Round(moved, 4)));
         if (_azMoves.Count > AzMotionModel.MaxSamples) _azMoves.RemoveAt(0);
