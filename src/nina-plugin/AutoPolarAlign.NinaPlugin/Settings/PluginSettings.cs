@@ -340,6 +340,15 @@ public class PluginSettings : INotifyPropertyChanged
     /// </summary>
     public int PostMoveResultsToSkip { get => _postMoveResultsToSkip; set => Set(ref _postMoveResultsToSkip, Math.Clamp(value, 0, 3)); }
 
+    private int _postMoveSettleReads = 2;
+    /// <summary>
+    /// Data collection (0–5, 2026-10-13): TPPA results to keep reading after the accepted post-move
+    /// one, each logged with its change from it, the last becoming the reading the loop uses. Shows
+    /// whether the mount is still moving after the motors stop — the question behind the follow-up
+    /// pushes running long. ~2.5 s each per correction; 0 = off. Not part of presets.
+    /// </summary>
+    public int PostMoveSettleReads { get => _postMoveSettleReads; set => Set(ref _postMoveSettleReads, Math.Clamp(value, 0, 5)); }
+
     // ── TPAA imaging ──────────────────────────────────────────────────────────
     private double _exposureSeconds = 3.0;
     public double ExposureSeconds { get => _exposureSeconds; set => Set(ref _exposureSeconds, value); }

@@ -24,6 +24,7 @@ public class TppaTimeoutTests
             LevelsArcsec               = new List<int> { 20, 60 },
             AggressivenessPercent      = 100,
             PostMoveResultsToSkip      = 0,
+            PostMoveSettleReads        = 0,
             TpaaTimeoutSeconds         = timeoutSeconds,
         };
         s.Calibration.CoeffSamplesAz.Add(1000);

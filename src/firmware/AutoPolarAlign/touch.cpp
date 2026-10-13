@@ -1,5 +1,6 @@
 #include "touch.h"
 #include "config.h"
+#include "motors.h"
 #include <Arduino.h>
 
 // ── Debounce ──────────────────────────────────────────────────────────────────
@@ -28,13 +29,12 @@ static void debounce(PinState& ps, bool raw, const __FlashStringHelper* side) {
     // Candidate is stable — check if held long enough
     if (raw != ps.confirmed && (millis() - ps.sinceMs) >= DEBOUNCE_MS) {
         ps.confirmed = raw;
-        if (raw) {
-            Serial.print(F("TOUCH "));
-            Serial.println(side);
-        } else {
-            Serial.print(F("RELEASE "));
-            Serial.println(side);
-        }
+        // Both screw positions at the moment of the event (1.2) — where in a stroke a contact
+        // made or broke, which the timestamp alone cannot tell. "TOUCH L X:-123 Y:456"
+        Serial.print(raw ? F("TOUCH ") : F("RELEASE "));
+        Serial.print(side);
+        Serial.print(F(" X:"));  Serial.print(motorsGetPos(AXIS_X));
+        Serial.print(F(" Y:"));  Serial.println(motorsGetPos(AXIS_Y));
     }
 }
 

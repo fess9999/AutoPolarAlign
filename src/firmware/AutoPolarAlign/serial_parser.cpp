@@ -324,6 +324,11 @@ static void handleHomeAz() {
 
     motionStartHomeAz(touchL, touchR);
     ledSetState(LED_MOVING);
+    // Start positions (1.2): with DONE's end positions this gives each screw's travel to contact.
+    Serial.print(F("DBG:HOME:AZ:START:touchL="));  Serial.print(touchL);
+    Serial.print(F(",touchR="));                   Serial.print(touchR);
+    Serial.print(F(",X="));                        Serial.print(motorsGetPos(AXIS_X));
+    Serial.print(F(",Y="));                        Serial.println(motorsGetPos(AXIS_Y));
     replyACK();
 }
 

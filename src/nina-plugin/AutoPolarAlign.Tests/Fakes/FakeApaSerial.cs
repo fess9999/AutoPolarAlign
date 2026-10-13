@@ -46,6 +46,9 @@ public sealed class FakeApaSerial : IApaSerial
     /// the other way. HOME AZ puts both screws on the rod, so after it nothing is a reversal.
     /// </summary>
     public bool? LastAzPushWasTouching { get; private set; }
+
+    /// <summary>Firmware 1.1 reports none of it; tests that need a trace set one.</summary>
+    public AzMoveTrace LastAzTrace { get; set; } = AzMoveTrace.None;
     private string? _lastAzDir;
 
     /// <summary>

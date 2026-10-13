@@ -22,8 +22,9 @@ public sealed class ApaSerial : LineSerialPort, IApaSerial
                              || line.StartsWith("RELEASE ", StringComparison.Ordinal);
         UnsolicitedLine += line =>
         {
-            if (line.StartsWith("TOUCH ", StringComparison.Ordinal)) TouchDetected?.Invoke(line[6..]);   // "L" or "R"
-            else                                                     TouchReleased?.Invoke(line[8..]);   // "L" or "R"
+            var side = TouchSide(line);
+            if (line.StartsWith("TOUCH ", StringComparison.Ordinal)) TouchDetected?.Invoke(side);
+            else                                                     TouchReleased?.Invoke(side);
         };
     }
 
@@ -70,9 +71,13 @@ public sealed class ApaSerial : LineSerialPort, IApaSerial
 
     private const string AzStartPrefix = "DBG:AZ:START:";
     private volatile object? _lastAzPushWasTouching;   // boxed bool — volatile needs a reference type
+    private volatile AzMoveTrace _lastAzTrace = AzMoveTrace.None;
 
     /// <inheritdoc/>
     public bool? LastAzPushWasTouching => (bool?)_lastAzPushWasTouching;
+
+    /// <inheritdoc/>
+    public AzMoveTrace LastAzTrace => _lastAzTrace;
 
     /// <summary>
     /// MOVE AZ L|R &lt;steps&gt; — firmware approach-to-contact then push.
@@ -82,6 +87,7 @@ public sealed class ApaSerial : LineSerialPort, IApaSerial
     public async Task<long> MoveAzAsync(string direction, long steps, CancellationToken ct)
     {
         _lastAzPushWasTouching = null;
+        _lastAzTrace           = AzMoveTrace.None;
         var done  = await CommandWithDoneAsync($"MOVE AZ {direction} {steps}", ct);
         // done = "AZ:L:1234"  (DONE: prefix already stripped by MoveAsync)
         var parts = done.Split(':');
@@ -129,6 +135,7 @@ public sealed class ApaSerial : LineSerialPort, IApaSerial
         string azDir, long azSteps, string altDir, long altSteps, CancellationToken ct)
     {
         _lastAzPushWasTouching = null;
+        _lastAzTrace           = AzMoveTrace.None;
         WriteLine($"MOVE AZ {azDir} {azSteps} ALT {altDir} {altSteps}");
         await WaitForLineAsync("ACK", ct);
 
@@ -155,7 +162,31 @@ public sealed class ApaSerial : LineSerialPort, IApaSerial
     protected override void OnLineReceived(string line)
     {
         if (line.StartsWith(AzStartPrefix, StringComparison.Ordinal))
+        {
             _lastAzPushWasTouching = line.Contains("pushTouch=1", StringComparison.Ordinal);
+            _lastAzTrace = _lastAzTrace with { StartX = Field(line, "X="), StartY = Field(line, "Y=") };
+        }
+        else if (line.StartsWith("DBG:AZ:CLEAR:", StringComparison.Ordinal))
+            _lastAzTrace = _lastAzTrace with { ClearSteps = Field(line, "steps=") };
+        else if (line.StartsWith("DBG:AZ:CONTACT:", StringComparison.Ordinal))
+            _lastAzTrace = _lastAzTrace with { ContactSteps = Field(line, "steps=") };
+        else if (line.StartsWith("DBG:AZ:END:", StringComparison.Ordinal))
+            _lastAzTrace = _lastAzTrace with { EndX = Field(line, "X="), EndY = Field(line, "Y=") };
+    }
+
+    /// <summary>"L" or "R" from "TOUCH L" (1.1) or "TOUCH L X:-123 Y:456" (1.2) — the second token.</summary>
+    public static string TouchSide(string line) => line.Split(' ')[1];
+
+    /// <summary>The integer after <paramref name="key"/> in a <c>DBG:…</c> line, e.g. "X=-123" → −123.</summary>
+    public static long? Field(string line, string key)
+    {
+        int i = line.IndexOf(key, StringComparison.Ordinal);
+        if (i < 0) return null;
+        i += key.Length;
+        int j = i;
+        if (j < line.Length && line[j] == '-') j++;
+        while (j < line.Length && char.IsDigit(line[j])) j++;
+        return long.TryParse(line.AsSpan(i, j - i), out var v) ? v : null;
     }
 
     /// <summary>

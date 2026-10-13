@@ -26,6 +26,7 @@ public class PostMoveReadTests
             LevelsArcsec               = new List<int> { 20, 60 },
             AggressivenessPercent      = 100,
             PostMoveResultsToSkip      = skip,
+            PostMoveSettleReads        = 0,
         };
         s.Calibration.CoeffSamplesAz.Add(1000);
         s.Calibration.CoeffSamplesAlt.Add(1000);

@@ -34,7 +34,9 @@
 
 // ── Firmware identity ────────────────────────────────────────────────────────
 #define FW_NAME    "APA"
-#define FW_VERSION "1.1"   // 1.1: last backlash direction kept in EEPROM, reported by GET BACKLASH
+#define FW_VERSION "1.2"   // 1.2: AZ moves report approach/clear steps and screw positions;
+                           //      TOUCH/RELEASE carry X/Y positions
+                           // 1.1: last backlash direction kept in EEPROM, reported by GET BACKLASH
 
 // ── EEPROM ───────────────────────────────────────────────────────────────────
 #define EEPROM_MAGIC      0xA185  // bumped: az_map default changed to -1,+1

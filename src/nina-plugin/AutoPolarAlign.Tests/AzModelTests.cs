@@ -103,6 +103,7 @@ public class AzModelTests
             LevelsArcsec               = new List<int> { 20, 60, 600 },
             AggressivenessPercent      = aggressiveness,
             PostMoveResultsToSkip      = 0,
+            PostMoveSettleReads        = 0,
         };
         s.Calibration.AzMoves.AddRange(azMoves);
         s.Calibration.CoeffSamplesAlt.Add(1000);

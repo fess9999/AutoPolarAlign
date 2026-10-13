@@ -342,6 +342,7 @@ public sealed class AutoPolarAlignVM : DockableVM
             _sessionLog.WriteLine($"Coeff AZ: {azCoeff}");
             _sessionLog.WriteLine($"Coeff ALT: {altCoeff}");
             _sessionLog.WriteLine($"ALT backlash: {altBacklash}");            _sessionLog.WriteLine($"Post-move results skipped: {Settings.PostMoveResultsToSkip} (TEMPORARY item-15 workaround; 0 = off, settings.json PostMoveResultsToSkip)");
+            _sessionLog.WriteLine($"Post-move settle reads: {Settings.PostMoveSettleReads} (data collection; 0 = off, settings.json PostMoveSettleReads)");
             _sessionLog.WriteLine("Timestamps: local clock, milliseconds, stamped when each event happened — directly comparable with NINA's own log.");
         }
         catch { _sessionLog = null; }

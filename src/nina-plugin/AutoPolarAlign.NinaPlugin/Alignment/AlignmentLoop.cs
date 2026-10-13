@@ -99,6 +99,9 @@ public sealed class AlignmentLoop
     // A carried take-up can be negative — the last push moved more than its steps explain — so
     // the plan can come out at or below zero. Push at least this much rather than skip AZ.
     private const long MinCarriedAzSteps = 100;
+    // How the last AZ push was planned — for the per-push [push #I.K] line.
+    private AzPlan? _lastAzPlan;
+    private readonly record struct AzPlan(double TakeUp, double Slope, double Aim, string Source);
     private double? _stepsPerArcminAlt;
     private readonly List<double> _coeffSamplesAlt    = new();
     private readonly List<double> _backlashTotalStepsAlt  = new();
@@ -210,6 +213,7 @@ public sealed class AlignmentLoop
                 await WithTppaTimeout("TPPA start", async t => { await _tppa.StartAlignmentAsync(t); return 0; }, ct);
                 initial = await WithTppaTimeout($"Iter {iteration} measurement",
                     t => MeasureAsync($"Iter {iteration}", restartAt, t), ct);
+                if (iteration > 1) LogRestartJump(iteration, lastResult, initial);
                 lastResult = initial;
                 LogMeasurement(iteration == 1 ? "Initial" : $"Iter {iteration}", initial, iteration, isIterationStart: true);
             }
@@ -325,7 +329,10 @@ public sealed class AlignmentLoop
                 }
 
                 double? altCoeffUsed = _stepsPerArcminAlt;   // what altSteps was computed from, before this move updates it
-                LearnAz(before, current, azSteps, az.Dir, azSteps > 0 ? _arduino.LastAzPushWasTouching : null);
+                var    azPlan  = _lastAzPlan;
+                string azClass = LearnAz(before, current, azSteps, az.Dir, azSteps > 0 ? _arduino.LastAzPushWasTouching : null);
+                LogPush($"#{iteration}.{innerCount}", innerCount == 1, before, current,
+                        azSteps, az.Dir, azPlan, azClass, altSteps, alt.Dir);
                 // Read before UpdateAltBacklashAsync closes or opens an episode for this move.
                 bool altInDeadTravel = altSteps > 0 && (altReversal || _altEpisode?.Dir == alt.Dir);
                 UpdateCoefficients(before, current, altSteps, altInDeadTravel);
@@ -526,11 +533,17 @@ public sealed class AlignmentLoop
     private long ComputeAzSteps(double errorArcmin)
     {
         if (errorArcmin < _settings.FloorArcmin) return 0;   // floor before probe — see ComputeSteps
-        if (_azModel is null) return _settings.ProbeSteps;
+        if (_azModel is null)
+        {
+            _lastAzPlan = null;
+            return _settings.ProbeSteps;
+        }
         double aim = errorArcmin * _settings.AggressivenessPercent / 100.0;
         long   raw;
+        _lastAzPlan = new AzPlan(_azModel.TakeUpSteps, _azModel.StepsPerArcmin, aim, "model");
         if (_azCarry is { } c && c.TakeUp < _azModel.TakeUpSteps)
         {
+            _lastAzPlan = new AzPlan(c.TakeUp, _azModel.StepsPerArcmin, aim, "carried");
             raw = Math.Max(MinCarriedAzSteps, (long)Math.Round(c.TakeUp + _azModel.StepsPerArcmin * aim));
             StatusChanged?.Invoke(
                 $"AZ take-up {_azModel.TakeUpSteps:F0} → {c.TakeUp:F0}st: the last push moved {c.Moved:F2}' " +
@@ -577,9 +590,9 @@ public sealed class AlignmentLoop
     /// <para>A reversal is the firmware's pushTouch=0, or a change of direction from the run's
     /// previous AZ move. pushTouch alone misses the case where both screws sit on the rod.</para>
     /// </remarks>
-    private void LearnAz(TppaResult before, TppaResult current, long azSteps, string dir, bool? pushWasTouching)
+    private string LearnAz(TppaResult before, TppaResult current, long azSteps, string dir, bool? pushWasTouching)
     {
-        if (azSteps <= 0) return;
+        if (azSteps <= 0) return "no AZ move";
         double moved = Progress(before.AzimuthError, before.AzDirection, current.AzimuthError, current.AzDirection);
 
         string? lastDir = _lastAzDir;
@@ -592,7 +605,7 @@ public sealed class AlignmentLoop
             StatusChanged?.Invoke(
                 $"AZ reversal: the push screw had to reach the rod — {azSteps}st moved {moved:+0.00;-0.00}', " +
                 "not learned (reversal play is not a constant).");
-            return;
+            return "reversal (push screw approached)";
         }
         if (lastDir is not null && lastDir != dir)
         {
@@ -600,7 +613,7 @@ public sealed class AlignmentLoop
             StatusChanged?.Invoke(
                 $"AZ reversal: {lastDir}→{dir} with the push screw already touching (both screws on the rod) — " +
                 $"{azSteps}st moved {moved:+0.00;-0.00}', not learned (reversal play is not a constant).");
-            return;
+            return "reversal (both screws on the rod)";
         }
         if (_azInReversalPlay)
         {
@@ -610,7 +623,7 @@ public sealed class AlignmentLoop
             StatusChanged?.Invoke(
                 $"AZ reversal play: {azSteps}st moved {moved:+0.00;-0.00}' (expected {expected:F2}') — " +
                 (responded ? "AZ responded, play taken up" : "still taking up play") + ", not learned.");
-            return;
+            return responded ? "reversal play, responded" : "reversal play";
         }
 
         // Against the model this push was planned with, before the refit below takes it in.
@@ -627,6 +640,7 @@ public sealed class AlignmentLoop
         _settings.Calibration.AzMoves.Clear();
         _settings.Calibration.AzMoves.AddRange(_azMoves);
         _settings.Calibration.Save();
+        return "learned";
     }
 
     // A reversal counts as over once AZ moves at least this much — above the in-cycle noise, even
@@ -985,7 +999,10 @@ public sealed class AlignmentLoop
     private async Task<TppaResult> MeasureAfterMoveAsync(
         string label, TppaResult trigger, DateTime moveSentAt, DateTime moveDoneAt, CancellationToken ct)
     {
-        int    skipTarget = Math.Max(0, _settings.PostMoveResultsToSkip);
+        int    skipTarget   = Math.Max(0, _settings.PostMoveResultsToSkip);
+        int    settleTarget = Math.Max(0, _settings.PostMoveSettleReads);
+        int    settled      = 0;
+        TppaAlignmentResponse? accepted = null;
         string tag        = $"[post-move {label}]";
         double moveSecs   = (moveDoneAt - moveSentAt).TotalSeconds;
 
@@ -1018,6 +1035,19 @@ public sealed class AlignmentLoop
             if (msg is not TppaAlignmentResponse { StatusCode: 200 } r) continue;
             lastWasFail = false;
 
+            if (accepted is not null)
+            {
+                // Settle reads: is the mount still moving after the motors stopped? The last one
+                // becomes the reading — it is the latest the loop has.
+                settled++;
+                Diagnostic?.Invoke(
+                    $"{tag} SETTLE {settled}/{settleTarget} rx {at}: {Signed(r)}  " +
+                    $"ΔAZ {r.AzimuthError - accepted.AzimuthError:+0.000;-0.000}' " +
+                    $"ΔALT {r.AltitudeError - accepted.AltitudeError:+0.000;-0.000}' since ACCEPT");
+                if (settled < settleTarget) continue;
+                return TppaResult.From(r);
+            }
+
             if (r.ReceivedAt < moveDoneAt)
             {
                 preDone++;
@@ -1049,7 +1079,8 @@ public sealed class AlignmentLoop
             Diagnostic?.Invoke(
                 $"{tag} summary: move {moveSecs:F3} s  discarded-before-DONE {preDone}  " +
                 $"solve-failures-after-DONE {failures}  skipped {skipped}  accepted {at}{delta}");
-            return TppaResult.From(r);
+            if (settleTarget == 0) return TppaResult.From(r);
+            accepted = r;
         }
 
         throw new InvalidOperationException("TPPA stream closed before a successful alignment result arrived.");
@@ -1063,6 +1094,55 @@ public sealed class AlignmentLoop
 
     private static string Signed(TppaAlignmentResponse r)
         => $"AZ {r.AzimuthError:+0.00;-0.00}'  ALT {r.AltitudeError:+0.00;-0.00}'";
+
+    // ── Per-push data lines (2026-10-13) ──────────────────────────────────────
+
+    // Signed arcmin, + = L / DOWN — the sign TPPA reports.
+    private static double SignedAz(TppaResult r)  => r.AzDirection  == "L"    ? r.AzimuthError  : -r.AzimuthError;
+    private static double SignedAlt(TppaResult r) => r.AltDirection == "DOWN" ? r.AltitudeError : -r.AltitudeError;
+
+    /// <summary>
+    /// One line per correction with every figure the analysis of consecutive pushes and reversals
+    /// needs, so it never has to be reassembled from scattered lines: the plan (take-up, slope, aim,
+    /// expected move), the firmware trace (pushTouch, approach/clear steps, screw positions — 1.2+),
+    /// both readings and the movement, ALT alongside, and how LearnAz classed the move.
+    /// </summary>
+    private void LogPush(string label, bool beforeIsFresh, TppaResult before, TppaResult current,
+                         long azSteps, string azDir, AzPlan? plan, string azClass, long altSteps, string altDir)
+    {
+        double moved    = Progress(before.AzimuthError, before.AzDirection, current.AzimuthError, current.AzDirection);
+        string planText = "probe";
+        if (plan is { } p)
+        {
+            double expected = Math.Max(0, azSteps - p.TakeUp) / p.Slope;
+            string ratio    = expected > 0 ? $" = {moved / expected:F2}×" : "";
+            planText = $"take-up {p.TakeUp:F0} ({p.Source}) + {p.Slope:F1}×{p.Aim:F2}' → expect {expected:F2}', " +
+                       $"moved {moved:+0.00;-0.00}'{ratio}";
+        }
+        string touch = _arduino.LastAzPushWasTouching switch { true => "1", false => "0", null => "-" };
+        Diagnostic?.Invoke(
+            $"[push {label}] AZ {azDir} {azSteps}st  pushTouch={touch}  {_arduino.LastAzTrace.Describe()}  |  " +
+            $"AZ {SignedAz(before):+0.000;-0.000}' ({(beforeIsFresh ? "fresh" : "in-cycle")}) → {SignedAz(current):+0.000;-0.000}'  " +
+            $"{(azSteps > 0 ? planText : "no AZ move")}  |  " +
+            $"ALT {altDir} {altSteps}st {SignedAlt(before):+0.000;-0.000}' → {SignedAlt(current):+0.000;-0.000}'  |  {azClass}");
+    }
+
+    /// <summary>
+    /// How far the fresh 3-point read moved from the last in-cycle read of the previous iteration,
+    /// with nothing commanded in between — the TPPA restart's slews are the only disturbance.
+    /// Positive = further in the last AZ push's direction.
+    /// </summary>
+    private void LogRestartJump(int iteration, TppaResult lastInCycle, TppaResult fresh)
+    {
+        double dAz   = SignedAz(lastInCycle) - SignedAz(fresh);          // + = moved L
+        double dAlt  = SignedAlt(lastInCycle) - SignedAlt(fresh);
+        string along = _lastAzDir is null ? "" :
+            $", {(_lastAzDir == "L" ? dAz : -dAz):+0.000;-0.000}' in the last push's direction ({_lastAzDir})";
+        Diagnostic?.Invoke(
+            $"[restart Iter {iteration}] AZ {SignedAz(lastInCycle):+0.000;-0.000}' → {SignedAz(fresh):+0.000;-0.000}'" +
+            $"{along}  ·  ALT {SignedAlt(lastInCycle):+0.000;-0.000}' → {SignedAlt(fresh):+0.000;-0.000}' " +
+            $"(Δ {dAlt:+0.000;-0.000}')");
+    }
 
     // ── Measurement logging ───────────────────────────────────────────────────
 

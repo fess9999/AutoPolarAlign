@@ -40,6 +40,7 @@ public class AlignmentLoopTests
         LevelsArcsec               = new List<int>(levelsArcsec ?? TestLevels),
         AggressivenessPercent      = aggressivenessPercent,
         PostMoveResultsToSkip      = postMoveSkip,
+        PostMoveSettleReads        = 0,
     };
 
     // Shorthand for building a TppaResult.

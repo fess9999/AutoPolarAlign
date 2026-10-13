@@ -85,6 +85,9 @@ struct AzDirectedMove {
 
     long       logicalStepsTarget; // steps to push after contact
     long       pushStartPos;       // push-axis position at moment of contact
+    long       pushCmdPos;         // push-axis position when the command arrived (1.2)
+    long       retractCmdPos;      // retract-axis position when the command arrived (1.2)
+    bool       contactReported;    // DBG:AZ:CONTACT already sent for this move
 
     bool       retractReady;      // true once retract axis has cleared contact (or never touched)
     bool       pushWaiting;       // true while push axis is paused at contact, waiting on retract
@@ -128,6 +131,9 @@ void motionStartAzDir(uint8_t pushAxis,    uint8_t retractAxis,
     gAzDir.pushStartPos       = 0;
     gAzDir.pushWaiting        = false;
     gAzDir.dirLabel           = dirLabel;
+    gAzDir.pushCmdPos         = motorsGetPos(pushAxis);
+    gAzDir.retractCmdPos      = motorsGetPos(retractAxis);
+    gAzDir.contactReported    = false;
 
     // Debounced reads (touchIsPin) — the contact sensors bounce for a few ms
     // right at the transition point, which is exactly where this state machine
@@ -148,7 +154,23 @@ void motionStartAzDir(uint8_t pushAxis,    uint8_t retractAxis,
     Serial.print(F("DBG:AZ:START:pushTouch="));
     Serial.print(touchIsPin(contactPin));
     Serial.print(F(",retractTouch="));
-    Serial.println(retractTouching);
+    Serial.print(retractTouching);
+    Serial.print(F(",X="));  Serial.print(motorsGetPos(AXIS_X));
+    Serial.print(F(",Y="));  Serial.println(motorsGetPos(AXIS_Y));
+}
+
+// Steps an axis has travelled since the command arrived — approach and clearing are not part of
+// the logical AZ count, so without these (1.2) the logs could only guess them from timing.
+static long azDirTravel(uint8_t axis, long cmdPos) {
+    long d = motorsGetPos(axis) - cmdPos;
+    return d < 0 ? -d : d;
+}
+
+static void azDirReportContact() {
+    if (gAzDir.contactReported) return;
+    gAzDir.contactReported = true;
+    Serial.print(F("DBG:AZ:CONTACT:steps="));
+    Serial.println(azDirTravel(gAzDir.pushAxis, gAzDir.pushCmdPos));
 }
 
 // ── AzDir state machine ───────────────────────────────────────────────────────
@@ -206,6 +228,8 @@ static void motionUpdateAzDir() {
         if (!gAzDir.retractReady && !retractTouch) {
             gAzDir.retractReady = true;
             motorsStopAxis(gAzDir.retractAxis);
+            Serial.print(F("DBG:AZ:CLEAR:steps="));
+            Serial.println(azDirTravel(gAzDir.retractAxis, gAzDir.retractCmdPos));
 
             // Push was already touching and paused waiting on this — go now.
             if (gAzDir.pushWaiting) {
@@ -222,6 +246,7 @@ static void motionUpdateAzDir() {
 
         // Push contact.
         if (!gAzDir.pushWaiting && contact) {
+            azDirReportContact();
             if (gAzDir.retractReady) {
                 // Retract already clear — continue smoothly into PUSH, no stop.
                 azDirTransitionToPush();
@@ -259,6 +284,9 @@ static void motionUpdateAzDir() {
             // with positive azError requiring L correction.
             logicalAzPos += (gAzDir.dirLabel == 'L' ? +1L : -1L)
                             * (long)gAzDir.logicalStepsTarget;
+
+            Serial.print(F("DBG:AZ:END:X="));  Serial.print(motorsGetPos(AXIS_X));
+            Serial.print(F(",Y="));            Serial.println(motorsGetPos(AXIS_Y));
 
             Serial.print(F("DONE:AZ:"));
             Serial.print(gAzDir.dirLabel);
