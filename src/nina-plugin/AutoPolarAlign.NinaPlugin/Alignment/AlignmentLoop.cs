@@ -82,11 +82,14 @@ public sealed class AlignmentLoop
     // True from an AZ reversal until the axis responds: the push screw is on the rod again, but
     // the play past the contact sensor is still being taken up, so those moves are not samples.
     private bool _azInReversalPlay;
-    // Direction of the last AZ move this run ("L"/"R"), null before the first. A change of direction
-    // is a reversal even when the firmware reports pushTouch=1: with both screws on the rod (contact
-    // sensors fluttering) the push screw touches, yet the play still has to be taken up — 2026-10-07
-    // learned four R→L dead-travel moves (6737 st, 0.13' in all) that way.
+    // Direction of the last AZ push ("L"/"R"), seeded at run start from the one before this run
+    // (CalibrationStore.LastAzDir), null if never recorded. A change of direction is a reversal even
+    // when the firmware reports pushTouch=1: with both screws on the rod (contact sensors fluttering)
+    // the push screw touches, yet the play still has to be taken up — 2026-10-07 learned four R→L
+    // dead-travel moves (6737 st, 0.13' in all) that way.
     private string? _lastAzDir;
+    // True until this run's first AZ push: _lastAzDir then comes from before the run (across HOME AZ).
+    private bool _lastAzDirFromEarlierRun;
     // The take-up the last clean AZ push of this iteration actually needed (steps − slope × moved).
     // Same-direction pushes do not each lose a fixed take-up: one that runs long leaves the next
     // needing less. Over the 24 follow-up pairs logged 2026-09-11 → 10-13 the ratio of push n
@@ -184,9 +187,13 @@ public sealed class AlignmentLoop
         DiscardLegacyBacklashSamples();
         await ReadFirmwareAltStateAsync(ct);
         _altEpisode = null;
-        // The last run ended with HOME AZ (both screws to the rod), so its direction says nothing
-        // about this run's first move — pushTouch alone judges that one.
-        _lastAzDir  = null;
+        // HOME AZ brings both screws to the rod, so pushTouch=1 whichever way this run pushes first —
+        // but the mount stays loaded in the direction of the last push before it. 2026-10-15: the
+        // 10-13 run ended pushing L; this run's first three R pushes (9346/8317/6758 st) moved
+        // 0.20×/0.40×/0.41× of the model, ~12.5k st of play, and all three were learned. Every
+        // first push against the previous direction since 10-03 lost 3.8k–15.5k st.
+        _lastAzDir               = _settings.Calibration.LastAzDir;
+        _lastAzDirFromEarlierRun = _lastAzDir is not null;
 
         Diagnostic?.Invoke(
             $"Levels (arcsec): {string.Join(" ", _settings.LevelsArcsec)}  ·  Aggressiveness {_settings.AggressivenessPercent}%  ·  " +
@@ -272,6 +279,8 @@ public sealed class AlignmentLoop
                         $"Iteration {iteration}.{innerCount}: AZ {az.Dir} {azSteps}st, " +
                         $"ALT {alt.Dir} {altSteps}st…");
 
+                    // Before sending: a move that fails or is cancelled midway still loaded the mount.
+                    if (azSteps > 0) _settings.Calibration.RecordAzPush(az.Dir);
                     _tppa.SuppressLog = true;
                     moveSentAt = DateTime.Now;
                     if (azSteps > 0 && altSteps > 0)
@@ -587,16 +596,19 @@ public sealed class AlignmentLoop
     /// learned nor compensated; the closed loop keeps correcting through it. Such moves would drag
     /// the take-up far off, so they are left out: the reversal itself (the push screw had to
     /// approach), and every same-direction move after it until AZ responds.
-    /// <para>A reversal is the firmware's pushTouch=0, or a change of direction from the run's
-    /// previous AZ move. pushTouch alone misses the case where both screws sit on the rod.</para>
+    /// <para>A reversal is the firmware's pushTouch=0, or a change of direction from the previous
+    /// AZ push — this run's, or for its first push the last one before it. pushTouch alone misses
+    /// the case where both screws sit on the rod, which is every first push after HOME AZ.</para>
     /// </remarks>
     private string LearnAz(TppaResult before, TppaResult current, long azSteps, string dir, bool? pushWasTouching)
     {
         if (azSteps <= 0) return "no AZ move";
         double moved = Progress(before.AzimuthError, before.AzDirection, current.AzimuthError, current.AzDirection);
 
-        string? lastDir = _lastAzDir;
-        _lastAzDir = dir;
+        string? lastDir   = _lastAzDir;
+        bool    earlierRun = _lastAzDirFromEarlierRun;
+        _lastAzDir               = dir;
+        _lastAzDirFromEarlierRun = false;
         _azCarry   = null;   // only a clean sample below sets it again
 
         if (pushWasTouching == false)
@@ -611,9 +623,10 @@ public sealed class AlignmentLoop
         {
             _azInReversalPlay = true;
             StatusChanged?.Invoke(
-                $"AZ reversal: {lastDir}→{dir} with the push screw already touching (both screws on the rod) — " +
+                $"AZ reversal: {lastDir}→{dir} with the push screw already touching (both screws on the rod" +
+                (earlierRun ? $"; {lastDir} was the last push before this run" : "") + ") — " +
                 $"{azSteps}st moved {moved:+0.00;-0.00}', not learned (reversal play is not a constant).");
-            return "reversal (both screws on the rod)";
+            return earlierRun ? "reversal (against the previous run)" : "reversal (both screws on the rod)";
         }
         if (_azInReversalPlay)
         {

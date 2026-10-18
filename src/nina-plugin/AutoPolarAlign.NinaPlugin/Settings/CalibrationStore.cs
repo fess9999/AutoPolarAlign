@@ -52,6 +52,12 @@ public class CalibrationStore
     // per measured reversal: the TOTAL dead travel (firmware compensation + residual), 2026-09-10.
     public List<double> BacklashTotalStepsAlt   { get; set; } = new();
 
+    // Direction of the last AZ push sent ("L"/"R") — by the loop or a manual move; null = never
+    // recorded. Mechanical state rather than a learned value, so Reset Learning keeps it. HOME AZ
+    // brings both screws to the rod but leaves the mount loaded this way, so a run's first push
+    // the other way is a reversal though the firmware reports pushTouch=1 (2026-10-15, below).
+    public string? LastAzDir { get; set; }
+
     // Superseded 2026-09-10. It mixed totals with post-compensation residuals, so its average
     // drifted down every time it was used (item 3). Still read — including by the settings.json
     // migration — only so AlignmentLoop can discard it once, with a log line.
@@ -68,6 +74,14 @@ public class CalibrationStore
         CoeffSamplesAlt.Clear();
         BacklashTotalStepsAlt.Clear();
         BacklashStepSamplesAlt.Clear();
+    }
+
+    /// <summary>Records an AZ push about to be sent; writes the file only when the direction changes.</summary>
+    public void RecordAzPush(string dir)
+    {
+        if (LastAzDir == dir) return;
+        LastAzDir = dir;
+        Save();
     }
 
     /// <summary>True if calibration.json (or an uncommitted .tmp of it) exists at all — the

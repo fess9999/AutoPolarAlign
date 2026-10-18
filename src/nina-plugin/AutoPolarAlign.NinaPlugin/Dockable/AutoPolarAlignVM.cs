@@ -635,6 +635,7 @@ public sealed class AutoPolarAlignVM : DockableVM
         SetVizPhase("MoveAZ", dir, "", steps, 0);
         try
         {
+            Settings.Calibration.RecordAzPush(dir);   // the next run's first push is judged against it
             long pos = await _serial.MoveAzAsync(dir, steps, CancellationToken.None);
             StatusText = $"MOVE AZ {dir} {steps} → az={pos}";
             await RefreshPositionsAsync();

@@ -223,18 +223,51 @@ public class AzModelTests
     }
 
     [Fact]
-    public async Task FirstMoveOfARun_IsNotAReversalByDirection()
+    public async Task FirstMoveOfARun_AgainstThePreviousRunsLastPush_IsAReversal()
     {
-        // HOME AZ ends every run with both screws on the rod, so the previous run's last direction
-        // must not turn this run's first move into a reversal. Two runs on one loop: R then L.
+        // 2026-10-15: the 10-13 run ended pushing L and homed; the next run's first three R pushes
+        // reported pushTouch=1 (HOME left both screws on the rod), moved 0.20×/0.40×/0.41× of the
+        // model and were all learned. Two runs, each on a fresh loop the way the VM builds them:
+        // R, then L — the L run's first push is a reversal and is not learned.
         var settings = S(100, Line(500, 1000, Spread));
         var serial   = new FakeApaSerial { BothScrewsOnRod = true };
         int seeded   = settings.Calibration.AzMoves.Count;
 
         await Run(serial, settings, R(2.0, "R"), R(0.2, "R"), R(0.1, "R"));
+        Assert.Equal("R", settings.Calibration.LastAzDir);
+        var (_, log, _) = await Run(serial, settings, R(2.0), R(0.2), R(0.1));
+
+        Assert.Equal(seeded + 1, settings.Calibration.AzMoves.Count);   // only the first run's R
+        Assert.Contains(log, s => s.StartsWith("AZ reversal: R→L", StringComparison.Ordinal)
+                               && s.Contains("R was the last push before this run"));
+        Assert.Equal("L", settings.Calibration.LastAzDir);
+    }
+
+    [Fact]
+    public async Task FirstMoveOfARun_InThePreviousRunsDirection_IsLearned()
+    {
+        var settings = S(100, Line(500, 1000, Spread));
+        var serial   = new FakeApaSerial { BothScrewsOnRod = true };
+        int seeded   = settings.Calibration.AzMoves.Count;
+
+        await Run(serial, settings, R(2.0), R(0.2), R(0.1));
         var (_, log, _) = await Run(serial, settings, R(2.0), R(0.2), R(0.1));
 
         Assert.Equal(seeded + 2, settings.Calibration.AzMoves.Count);
+        Assert.DoesNotContain(log, s => s.StartsWith("AZ reversal", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task FirstMoveOfARun_WithNoRecordedDirection_IsJudgedByPushTouchAlone()
+    {
+        // A calibration.json from before LastAzDir existed: nothing to compare with, learn as before.
+        var settings = S(100, Line(500, 1000, Spread));
+        int seeded   = settings.Calibration.AzMoves.Count;
+        Assert.Null(settings.Calibration.LastAzDir);
+
+        var (_, log, _) = await Run(new FakeApaSerial { BothScrewsOnRod = true }, settings, R(2.0), R(0.2), R(0.1));
+
+        Assert.Equal(seeded + 1, settings.Calibration.AzMoves.Count);
         Assert.DoesNotContain(log, s => s.StartsWith("AZ reversal", StringComparison.Ordinal));
     }
 
