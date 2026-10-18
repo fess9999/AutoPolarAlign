@@ -114,6 +114,61 @@ public class AlignmentLoopTests
         Assert.Equal(0, serial.TotalMoves);
     }
 
+    [Fact]
+    public async Task ConvergedAtStart_PushedOutByTheOtherAxis_RunsAnotherIteration()
+    {
+        // 2026-10-18 Iter 3: AZ converged at start (19.9"), two ALT pushes moved it to 36.9" and
+        // the loop reported Converged at 41.8". The axes are not square — ALT moves push AZ.
+        var (log, loop, _) = BuildLogged(S(), new[]
+        {
+            R(0.20, 0.80),   // [0] initial — AZ band 1 (converged), ALT band 2
+            R(0.50, 0.20),   // [1] 1.1 ALT only — ALT converged, AZ pushed out to band 2
+            R(0.10, 0.10),   // [2] iter-2 initial → converged at the gate
+        });
+        var readings = Readings(loop);
+
+        var result = await RunLoop(loop);
+
+        Assert.Equal(LoopStopReason.Converged, result.Reason);
+        Assert.Equal(3, readings.Count);   // did not stop on [1]
+        Assert.True(LogContains(log, "AZ 0' 30.0\" left the converged band"));
+    }
+
+    [Fact]
+    public async Task ConvergedInCycle_PushedOutByALaterMoveOfTheOtherAxis_RunsAnotherIteration()
+    {
+        var (log, loop, _) = BuildLogged(S(), new[]
+        {
+            R(0.50, 0.90),   // [0] initial — both band 2
+            R(0.20, 0.50),   // [1] 1.1 both — AZ converged, ALT still above 0.333'
+            R(0.45, 0.20),   // [2] 1.2 ALT only — ALT converged, AZ back out to band 2
+            R(0.10, 0.10),   // [3] iter-2 initial → converged at the gate
+        });
+        var readings = Readings(loop);
+
+        var result = await RunLoop(loop);
+
+        Assert.Equal(LoopStopReason.Converged, result.Reason);
+        Assert.Equal(4, readings.Count);
+        Assert.True(LogContains(log, "left the converged band"));
+    }
+
+    [Fact]
+    public async Task ConvergedAtStart_StaysInBand1_StillConvergesInCycle()
+    {
+        var (_, loop, _) = BuildLogged(S(), new[]
+        {
+            R(0.20, 0.80),   // [0] initial — AZ converged, ALT band 2
+            R(0.30, 0.20),   // [1] 1.1 ALT only — AZ drifted but is still below 0.333'
+        });
+        var readings = Readings(loop);
+
+        var result = await RunLoop(loop);
+
+        Assert.Equal(LoopStopReason.Converged, result.Reason);
+        Assert.Equal(2, readings.Count);
+    }
+
     // ══════════════════════════════════════════════════════════════════════════
     // 2. FIRST-STEP COEFFICIENT LEARNING (the probe)
     // ══════════════════════════════════════════════════════════════════════════
@@ -413,17 +468,19 @@ public class AlignmentLoopTests
     }
 
     [Fact]
-    public async Task ConvergedAxis_IsNotReclassifiedByAReadingItDidNotCause()
+    public async Task ConvergedAxis_ReadingOutOfBand1_IsNotCorrectedInCycle_ButReMeasured()
     {
-        // REGRESSION in spirit (live run 2026-09-07 #5.1): an axis that is not being commanded
-        // must not be judged on a reading it had no part in. ALT is converged at the gate and
-        // commanded 0 steps all iteration; its reading then wanders well above the lowest level
-        // in 20 m/s wind. That must not un-converge it, nor drag the run into another pass.
+        // Until 2026-10-18 the opposite held (live run 2026-09-07 #5.1, 20 m/s wind): a converged,
+        // uncommanded axis was never re-judged, so a wandering reading could not drag the run into
+        // another pass. Reversed by the user on 2026-10-18 — the axes are not square, so the other
+        // axis's moves do push it, and a reading out of band 1 is no longer converged. The cost in
+        // wind is an extra iteration. It is still not corrected in-cycle: ALT never moves here.
         var (loop, serial) = Build(S(), new[]
         {
             R(0.9, 0.1),   // [0] initial: AZ band 2 → target 0.333'; ALT band 1 → converged
-            R(0.5, 1.5),   // [1] 1.1 (AZ only) — ALT's reading jumps; ALT was never moved
-            R(0.2, 1.5),   // [2] 1.2 (AZ only) — AZ converged → both converged → run ends
+            R(0.5, 1.5),   // [1] 1.1 (AZ only) — ALT's reading jumps out of band 1 → not converged
+            R(0.2, 1.5),   // [2] 1.2 (AZ only) — AZ converged, ALT not → iteration 2
+            R(0.1, 0.1),   // [3] iter-2 initial → converged at the gate
         });
 
         var result = await RunLoop(loop);

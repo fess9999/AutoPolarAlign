@@ -479,6 +479,22 @@ public sealed class AlignmentLoop
     private void ClassifyAxis(AxisState a, double beforeError, string beforeDir,
                               double afterError, string afterDir, long steps, string label)
     {
+        // A converged axis stays converged only while it reads in band 1. The axes are not square:
+        // on 2026-10-18 AZ converged at the Iter-3 start (19.9"), two ALT pushes alone took it to
+        // 36.9", and the loop reported "Converged" at 41.8". It is not corrected again in this
+        // iteration — the next one re-measures it fresh.
+        if (a.Converged)
+        {
+            if (AxisState.BandOf(afterError, a.Levels) > 1)
+            {
+                a.Converged = false;
+                StatusChanged?.Invoke(
+                    $"{label}: {a.Name} {Dms.Format(afterError)} left the converged band (≥ {Dms.Format(a.Levels[0])}) " +
+                    "while the other axis moved — not converged, re-measuring.");
+            }
+            return;
+        }
+
         if (a.Done || steps <= 0) return;   // an axis nobody moved cannot have crossed anything
 
         if (beforeDir != afterDir)
