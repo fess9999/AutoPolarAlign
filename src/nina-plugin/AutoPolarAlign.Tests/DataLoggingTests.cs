@@ -111,7 +111,7 @@ public class DataLoggingTests
         Assert.Contains("AZ +0.600' (fresh) → +0.100'", line);
         Assert.Contains("take-up 0 (model) + 1000.0×0.60' → expect 0.60', moved +0.50' = 0.83×", line);
         Assert.Contains("ALT DOWN 0st +0.100' → +0.100'", line);
-        Assert.EndsWith("learned", line);
+        Assert.EndsWith("retract screw touching", line);   // clear 7607: the retract screw was on the rod
     }
 
     [Fact]

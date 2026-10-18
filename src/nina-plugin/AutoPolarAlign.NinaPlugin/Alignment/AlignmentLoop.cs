@@ -586,8 +586,9 @@ public sealed class AlignmentLoop
         => beforeDir != afterDir ? before + after : before - after;
 
     /// <summary>
-    /// Adds one AZ move to the (steps, moved) buffer and refits — unless it was a reversal, or a
-    /// move still taking up a reversal's play.
+    /// Adds one AZ move to the (steps, moved) buffer and refits — unless it was a reversal, a move
+    /// still taking up a reversal's play, a push that began with the retract screw on the rod, or a
+    /// push planned from a carried take-up.
     /// </summary>
     /// <remarks>
     /// The firmware counts steps from rod contact, but on a reversal the mount still does not move
@@ -639,9 +640,32 @@ public sealed class AlignmentLoop
             return responded ? "reversal play, responded" : "reversal play";
         }
 
+        // The retract screw was still on the rod when the push began (firmware 1.2 cleared it first,
+        // after HOME AZ or when the rod crept back onto it): the rod sat between both screws and the
+        // response is anyone's guess — 2026-10-15/17 such pushes ran 0.62×, 0.48×, 0.53×, 1.58× of
+        // the model. Neither a sample nor a carry.
+        if (_arduino.LastAzTrace.ClearSteps is > 0 and var clear)
+        {
+            StatusChanged?.Invoke(
+                $"AZ: the retract screw was on the rod ({clear}st to clear) — {azSteps}st moved " +
+                $"{moved:+0.00;-0.00}', not learned.");
+            return "retract screw touching";
+        }
+
         // Against the model this push was planned with, before the refit below takes it in.
         if (_azModel is { } planned)
             _azCarry = new AzCarry(azSteps - planned.StepsPerArcmin * moved, azSteps, moved, planned.ExpectedMove(azSteps));
+
+        // A carried push is planned from the motion the push before it released, so against the
+        // model it runs long by design. Learned, those pushes pulled the take-up 522 → 0 over
+        // 2026-10-16/17 (396 st moved 1.35', 323 st moved 1.40'…). It still sets the carry above.
+        if (_lastAzPlan?.Source == "carried")
+        {
+            StatusChanged?.Invoke(
+                $"AZ carried push: {azSteps}st moved {moved:+0.00;-0.00}' — not learned (planned from the " +
+                "last push's take-up, not the model's).");
+            return "carried, not learned";
+        }
 
         _azMoves.Add(new AzMoveSample(azSteps, Math.Round(moved, 4)));
         if (_azMoves.Count > AzMotionModel.MaxSamples) _azMoves.RemoveAt(0);

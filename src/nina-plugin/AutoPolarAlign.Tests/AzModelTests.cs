@@ -1,5 +1,6 @@
 using System.Text.Json;
 using AutoPolarAlign.NinaPlugin.Alignment;
+using AutoPolarAlign.NinaPlugin.Hardware;
 using AutoPolarAlign.NinaPlugin.Settings;
 using AutoPolarAlign.NinaPlugin.Tppa;
 using AutoPolarAlign.Tests.Fakes;
@@ -343,6 +344,51 @@ public class AzModelTests
             R(0.1));   // [3] 2.1 → converged
 
         Assert.Equal($"AZ L {refit.StepsFor(0.45)}", serial.MoveLog[1]);
+        Assert.DoesNotContain(log, s => s.StartsWith("AZ take-up", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task CarriedPush_IsNotLearned_ButStillCarriesIntoTheNextPush()
+    {
+        // 2026-10-17 #2.2 → #2.3: carried pushes (396 st moved 1.35', 453 st moved 1.51') were
+        // learned and pulled the take-up to 0. Take-up 500, slope 1000, 50 %:
+        //   1.1  8.0' → 4500 st, moves 5.5': learned, carry −1000.
+        //   1.2  2.5' → carried, moves 0.5': NOT learned, carry s2 − k × 0.5.
+        //   1.3  2.0' → aim 1.0', planned from 1.2's carry; crosses 1.0' → iteration 2.
+        var settings = S(50, Line(500, 1000, Spread));
+        int seeded   = settings.Calibration.AzMoves.Count;
+        double k     = Refit(500, 1000, 4500, 5.5).StepsPerArcmin;
+        long s2      = (long)Math.Round(-1000 + k * 1.25);
+        long s3      = Math.Max(100, (long)Math.Round(s2 - k * 0.5 + k * 1.0));
+
+        var (serial, log, result) = await Run(settings,
+            R(8.0),    // [0] initial: band 3 → target 1.0'
+            R(2.5),    // [1] 1.1
+            R(2.0),    // [2] 1.2 — carried, 0.5'
+            R(0.8),    // [3] 1.3 — carried, crossed 1.0' → iteration 2
+            R(0.1));   // [4] fresh read → converged at the gate
+
+        Assert.Equal(LoopStopReason.Converged, result.Reason);
+        Assert.Equal(new[] { "AZ L 4500", $"AZ L {s2}", $"AZ L {s3}" }, serial.MoveLog);
+        Assert.Equal(seeded + 1, settings.Calibration.AzMoves.Count);   // 1.1 only
+        Assert.Equal(2, log.Count(s => s.StartsWith("AZ carried push:", StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public async Task PushStartingWithTheRetractScrewOnTheRod_IsNeitherLearnedNorCarried()
+    {
+        // 2026-10-17 #5.10/#5.11: CLEAR 37/44 — the rod had crept back onto the retract screw —
+        // ran ~0.5× and were learned. Same script as LongPush_…: 1.1 runs long, but with the retract
+        // screw touching it is no sample, so 1.2 is planned from the model: 500 + 1000 × 1.25.
+        var settings = S(50, Line(500, 1000, Spread));
+        int seeded   = settings.Calibration.AzMoves.Count;
+        var serial   = new FakeApaSerial { LastAzTrace = new AzMoveTrace(44, 1, null, null, null, null) };
+
+        var (_, log, _) = await Run(serial, settings, R(8.0), R(2.5), R(0.8), R(0.1));
+
+        Assert.Equal(new[] { "AZ L 4500", "AZ L 1750" }, serial.MoveLog);
+        Assert.Equal(seeded, settings.Calibration.AzMoves.Count);
+        Assert.Contains(log, s => s.StartsWith("AZ: the retract screw was on the rod (44st", StringComparison.Ordinal));
         Assert.DoesNotContain(log, s => s.StartsWith("AZ take-up", StringComparison.Ordinal));
     }
 
