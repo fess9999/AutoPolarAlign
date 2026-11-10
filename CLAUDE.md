@@ -2,7 +2,10 @@
 
 ## Memory
 
-Project memory lives in `.claude/memory/`. Load it at the start of every session:
+Project memory lives in `.claude/memory/`, which is the maintainer's **private** repo
+(`fess9999/AutoPolarAlign-memory`) checked out inside this one and gitignored here. It is not
+in the public repo, so a public clone has no memory folder. Commit and push memory changes
+there, never here. If it exists, load it at the start of every session:
 
 1. Read `.claude/memory/MEMORY.md` for the index.
 2. Read any memory files relevant to the current task.
@@ -19,7 +22,8 @@ Key memory files:
 ```
 AutoPolarAlign\
 ├── CLAUDE.md                              ← you are here
-├── .claude\memory\                        ← session memory (load at start)
+├── .claude\memory\                        ← private memory repo (gitignored here; load at start)
+├── docs\                                  ← alg.md, alg2.md (live loop spec), proposal.txt, protocol.md
 ├── external\AstroCore\                    ← git submodule: shared C# source + NINA build props
 │
 └── src\
@@ -29,7 +33,7 @@ AutoPolarAlign\
     │   ├── motion_tracker.cpp/.h          Three motion slots: gAzDir, gMove, gHomeAz
     │   ├── motors.cpp/.h                  motorsInit() / motorsEnable() / motorsRelease()
     │   ├── serial_parser.cpp/.h           Command parsing, ACK/DONE/ERROR responses
-    │   ├── touch.cpp/.h                   Debounced contact sensors A0/A1 → TOUCH L/R events
+    │   ├── touch.cpp/.h                   Debounced contact sensors D11/D10 → TOUCH L/R events
     │   ├── eeprom_config.cpp/.h           EEPROM persistence (MAGIC 0xA185)
     │   ├── led_fsm.cpp/.h                 LED state machine
     │   └── tmc_config.cpp/.h             TMC2208 driver config (not active — using DRV8825)
@@ -83,7 +87,7 @@ AutoPolarAlign\
         │
         └── AutoPolarAlign.Tests\          xUnit test project (.NET 8)
             ├── AutoPolarAlign.Tests.csproj
-            ├── AlignmentLoopTests.cs      34 tests covering AlignmentLoop (all passing)
+            ├── AlignmentLoopTests.cs      AlignmentLoop tests (suite total 161, all passing)
             ├── PluginSettingsPersistenceTests.cs
             │                              9 tests: settings/calibration file split, migration,
             │                              anti-clobber guard, .tmp recovery
@@ -108,20 +112,25 @@ bump the submodule here. The firmware does not use AstroCore's Arduino library (
 # Build plugin + auto-deploy DLL to NINA
 dotnet build -c Release src\nina-plugin\AutoPolarAlign.NinaPlugin\AutoPolarAlign.NinaPlugin.csproj
 
-# Run all tests
-dotnet test -c Release src\nina-plugin\AutoPolarAlign.Tests\AutoPolarAlign.Tests.csproj
+# Run all tests (building the test project builds the plugin too, so skip both deploys)
+dotnet test -c Release src\nina-plugin\AutoPolarAlign.Tests\AutoPolarAlign.Tests.csproj -p:SkipDeploy=true -p:SkipRemoteDeploy=true
 
-# Compile/test without deploying anywhere (required while NINA is running on IMAGINGPC —
+# Compile without deploying to the imaging PC (required while NINA is running there —
 # -p:SkipDeploy=true only suppresses the LOCAL copy, the two remote ones need this flag)
 dotnet build -c Release src\nina-plugin\AutoPolarAlign.NinaPlugin\AutoPolarAlign.NinaPlugin.csproj -p:SkipRemoteDeploy=true
 ```
 
-Plugin deploy target: `%LocalAppData%\NINA\Plugins\3.0.0\AutoPolarAlign\`, plus two IMAGINGPC
-shares (staging + its real NINA plugin folder).
+Plugin deploy target: `%LocalAppData%\NINA\Plugins\3.0.0\AutoPolarAlign\`, plus two copies on the
+imaging PC (staging share + its real NINA plugin folder). Those are opt-in, configured per machine
+in `%LocalAppData%\AstroCore\deploy.props` outside the repo (AstroCore README, "Remote deploy").
 
 Plugin data (both machines): `%LocalAppData%\NINA\AutoPolarAlign\` — `settings.json`,
 `calibration.json` (learned coefficients + ALT backlash, written separately), `Presets\`, `logs\`.
-Note the test suite drives those real paths, so running it overwrites the dev machine's own
-`settings.json` / `calibration.json` with test values.
+The test suite sets `AUTOPOLARALIGN_DATA_DIR` to a temp folder (`TestDataDir.cs`), so it never
+touches the real files.
+
+Licences: plugin/tools/docs MIT (`LICENSE`), firmware GPL-3.0-or-later (`src/firmware/LICENSE`,
+because of AccelStepper). Design docs (`alg.md`, `alg2.md`, `proposal.txt`) and the serial
+protocol (`protocol.md`) are in `docs/`.
 
 Firmware: flash `src\firmware\AutoPolarAlign\AutoPolarAlign.ino` via Arduino IDE to the Arduino Nano on the CNC Shield.

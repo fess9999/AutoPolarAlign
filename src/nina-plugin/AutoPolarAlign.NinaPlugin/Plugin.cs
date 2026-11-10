@@ -50,11 +50,11 @@ public class Plugin : IPluginManifest
 
     public string Identifier     => "com.fess9999.AutoPolarAlign";
     public string Author         => "fess9999";
-    public string Homepage       => "";
+    public string Homepage       => "https://github.com/fess9999/AutoPolarAlign";
     public string Repository     => "https://github.com/fess9999/AutoPolarAlign";
-    public string ChangelogURL   => "";
+    public string ChangelogURL   => "https://github.com/fess9999/AutoPolarAlign/releases";
     public string License        => "MIT";
-    public string LicenseURL     => "";
+    public string LicenseURL     => "https://github.com/fess9999/AutoPolarAlign/blob/main/LICENSE";
 
     public IPluginVersion Version => new PluginVersion { Major = 1, Minor = 0, Patch = 0, Build = 0 };
     public IPluginVersion MinimumApplicationVersion => new PluginVersion { Major = 3, Minor = 0, Patch = 0, Build = 0 };

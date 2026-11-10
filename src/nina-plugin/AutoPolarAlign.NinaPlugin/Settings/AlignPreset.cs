@@ -78,7 +78,7 @@ public class AlignPreset
     /// <summary>
     /// This preset's levels, seeding them from a pre-alg2 preset's Floor/Ceiling when the file
     /// predates the array. Same shape as <c>PluginSettings.MigrateLevels</c>, including the
-    /// appended 15' level — see alg2.md for why N=2 is not an acceptable migration target.
+    /// appended 15' level — see docs/alg2.md for why N=2 is not an acceptable migration target.
     /// </summary>
     public List<int> EffectiveLevels()
     {

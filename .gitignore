@@ -25,3 +25,6 @@ nina.plugin.polaralignment/
 *.log
 .DS_Store
 Thumbs.db
+
+# Maintainer dev memory: its own private repo checked out here
+.claude/memory/

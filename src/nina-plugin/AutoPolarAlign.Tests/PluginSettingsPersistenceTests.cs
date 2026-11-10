@@ -8,7 +8,7 @@ using Xunit;
 namespace AutoPolarAlign.Tests;
 
 /// <summary>
-/// Persistence regression tests, covering two related failures seen on IMAGINGPC:
+/// Persistence regression tests, covering two related failures seen on the imaging PC:
 ///
 /// 1. "Learned coefficients silently wiped at NINA startup" (2026-08-31).
 ///    PluginSettings.Set&lt;T&gt; calls Save() on every property assignment — including the
@@ -19,10 +19,10 @@ namespace AutoPolarAlign.Tests;
 ///    settings.json, the night's learned samples went down with it. They now live in their
 ///    own calibration.json, written independently — the tests below pin that separation.
 ///
-/// These drive the real %LocalAppData% paths (both are hard-coded statics), so each test
-/// backs up and restores both files.
+/// TestDataDir points both files at a temp folder; each test still backs up and restores
+/// them, so tests don't see each other's state.
 /// </summary>
-// Both test classes drive those same real files, so they must not run in parallel.
+// Both test classes share those same files, so they must not run in parallel.
 [Collection("SettingsFile")]
 public class PluginSettingsPersistenceTests
 {
@@ -125,7 +125,7 @@ public class PluginSettingsPersistenceTests
         // The same real pre-alg2 file: Floor 0.41667' (25") and Ceiling 1.5' (90") become the
         // first two levels, and a 15' level is appended. Migrating to those two alone (N=2)
         // would ask one TPPA session to drive an arbitrarily large error all the way down to
-        // Floor on in-cycle reads — more aggressive than anything the old code did. See alg2.md.
+        // Floor on in-cycle reads — more aggressive than anything the old code did. See docs/alg2.md.
         WithStateFiles(LegacySettingsJson, calibrationJson: null, () =>
         {
             var loaded = PluginSettings.Load();
@@ -291,7 +291,7 @@ public class PluginSettingsPersistenceTests
     [Fact]
     public void CalibrationLoad_RecoversFromLeftoverTmp()
     {
-        // The state actually found on IMAGINGPC on 2026-08-31: the committed file frozen
+        // The state actually found on the imaging PC on 2026-08-31: the committed file frozen
         // mid-run, the newer truth stuck in .tmp because the rename kept being denied.
         WithStateFiles(null, """{"CoeffSamplesAz":[690.73],"CoeffSamplesAlt":[],"BacklashStepSamplesAlt":[]}""", () =>
         {

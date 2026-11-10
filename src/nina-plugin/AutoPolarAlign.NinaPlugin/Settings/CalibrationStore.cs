@@ -19,7 +19,7 @@ namespace AutoPolarAlign.NinaPlugin.Settings;
 /// learned buffers — so a single failing write took the other's data with it, and the
 /// two writers contended on one lock and one file handle.</para>
 ///
-/// <para>That is not hypothetical: on IMAGINGPC 2026-08-31 every Save() from 22:04:59
+/// <para>That is not hypothetical: on the imaging PC 2026-08-31 every Save() from 22:04:59
 /// onward failed with <c>UnauthorizedAccessException: Access to the path is denied</c> on
 /// the rename over settings.json, so that night's learned samples (AZ n=9→17, ALT n=7→12)
 /// never reached the committed file and survived only in the leftover .tmp. With the

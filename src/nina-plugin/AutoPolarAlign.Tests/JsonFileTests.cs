@@ -4,7 +4,7 @@ using Xunit;
 namespace AutoPolarAlign.Tests;
 
 /// <summary>
-/// AstroCore's <see cref="JsonFile.TryWrite"/> under a denied rename (item 9). On IMAGINGPC the
+/// AstroCore's <see cref="JsonFile.TryWrite"/> under a denied rename (item 9). On the imaging PC the
 /// atomic rename was intermittently refused with UnauthorizedAccessException — the shape of another
 /// process holding the file without FILE_SHARE_DELETE. Here a test-held handle plays that process.
 /// Runs in its own temp folder and its own log folder, never the plugin's real files.

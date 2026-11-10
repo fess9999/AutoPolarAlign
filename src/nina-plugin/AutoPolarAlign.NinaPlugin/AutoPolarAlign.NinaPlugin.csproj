@@ -1,9 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- NINA references, framework settings and the local + IMAGINGPC deploy targets come from
+  <!-- NINA references, framework settings and the local + opt-in remote deploy targets come from
        AstroCore (git submodule at external\AstroCore). Its shared C# source is compiled
        straight into this assembly — see build\AstroCore.props there for why not a DLL.
        Deploy switches: -p:SkipDeploy=true (local copy), -p:SkipRemoteDeploy=true (both
-       IMAGINGPC copies — staging share and the folder NINA really loads from). -->
+       remote copies, if configured — staging share and the folder NINA really loads from). -->
   <PropertyGroup>
     <AssemblyName>AutoPolarAlign.NinaPlugin</AssemblyName>
     <RootNamespace>AutoPolarAlign.NinaPlugin</RootNamespace>

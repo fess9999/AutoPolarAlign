@@ -233,7 +233,7 @@ public sealed class AlignmentLoop
 
             // ── Per-axis band assignment, fixed for this iteration ────────────
             // Each axis has one job: get below the next level down. Band 1 (already under
-            // the lowest level) is converged and takes no corrections. See alg2.md.
+            // the lowest level) is converged and takes no corrections. See docs/alg2.md.
             var levels = _settings.LevelsArcmin;
             var az     = AxisState.For("AZ",  initial.AzimuthError,  initial.AzDirection,  levels);
             var alt    = AxisState.For("ALT", initial.AltitudeError, initial.AltDirection, levels);

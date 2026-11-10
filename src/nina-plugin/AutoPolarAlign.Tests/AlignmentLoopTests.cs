@@ -6,8 +6,8 @@ using Xunit;
 
 namespace AutoPolarAlign.Tests;
 
-// Both test classes drive the real %LocalAppData% settings.json (PluginSettings has a
-// hard-coded path), so they must not run in parallel with each other.
+// Both test classes drive the same settings.json (a temp folder, see TestDataDir), so
+// they must not run in parallel with each other.
 [Collection("SettingsFile")]
 public class AlignmentLoopTests
 {
