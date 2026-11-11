@@ -54,7 +54,7 @@ public class CalibrationStore
 
     // Direction of the last AZ push sent ("L"/"R") — by the loop or a manual move; null = never
     // recorded. Mechanical state rather than a learned value, so Reset Learning keeps it. HOME AZ
-    // brings both screws to the rod but leaves the mount loaded this way, so a run's first push
+    // brings both screws to the peg but leaves the mount loaded this way, so a run's first push
     // the other way is a reversal though the firmware reports pushTouch=1 (2026-10-15, below).
     public string? LastAzDir { get; set; }
 

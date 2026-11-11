@@ -10,10 +10,10 @@ namespace AutoPolarAlign.NinaPlugin.Hardware;
 /// </summary>
 public sealed class ApaSerial : LineSerialPort, IApaSerial
 {
-    /// <summary>Raised on the reader thread when a screw makes contact with the rod ("L" or "R").</summary>
+    /// <summary>Raised on the reader thread when a screw makes contact with the peg ("L" or "R").</summary>
     public event Action<string>? TouchDetected;
 
-    /// <summary>Raised on the reader thread when a screw loses contact with the rod ("L" or "R").</summary>
+    /// <summary>Raised on the reader thread when a screw loses contact with the peg ("L" or "R").</summary>
     public event Action<string>? TouchReleased;
 
     public ApaSerial() : base("APA")
@@ -107,7 +107,7 @@ public sealed class ApaSerial : LineSerialPort, IApaSerial
     }
 
     /// <summary>
-    /// HOME AZ — drives both AZ screws to rod contact simultaneously.
+    /// HOME AZ — drives both AZ screws to peg contact simultaneously.
     /// Returns (x, y) stepper positions at contact.
     /// Throws InvalidOperationException if contact is never made (ERROR:HOME:AZ:NOTOUCHED).
     /// </summary>

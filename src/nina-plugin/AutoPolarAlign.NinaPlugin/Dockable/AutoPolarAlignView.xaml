@@ -130,7 +130,7 @@
                         <Button Content="Stop"    Width="72" Margin="0,0,6,0" Command="{Binding StopCommand}"/>
                         <Button Content="Home AZ" Margin="0,0,0,0"
                                 Command="{Binding HomeScrewsCommand}"
-                                ToolTip="Move both AZ screws to rod contact (HOME AZ)"/>
+                                ToolTip="Move both AZ screws to peg contact (HOME AZ)"/>
                     </StackPanel>
 
                     <!-- Status -->
@@ -351,13 +351,13 @@
                       </TextBlock.Style>
                     </TextBlock>
 
-                    <!-- ROD -->
+                    <!-- PEG -->
                     <Rectangle Canvas.Left="120" Canvas.Top="14" Width="80" Height="52" RadiusX="3" RadiusY="3">
                       <Rectangle.Style>
                         <Style TargetType="Rectangle">
                           <Setter Property="Fill" Value="#252525"/><Setter Property="Stroke" Value="#444444"/><Setter Property="StrokeThickness" Value="1.5"/>
                           <Style.Triggers>
-                            <DataTrigger Binding="{Binding VizRodActive}" Value="True">
+                            <DataTrigger Binding="{Binding VizPegActive}" Value="True">
                               <Setter Property="Stroke" Value="#55aadd"/><Setter Property="StrokeThickness" Value="2"/>
                             </DataTrigger>
                           </Style.Triggers>
@@ -365,12 +365,12 @@
                       </Rectangle.Style>
                     </Rectangle>
                     <TextBlock Canvas.Left="120" Canvas.Top="35" Width="80" TextAlignment="Center"
-                               Text="ROD" FontFamily="Consolas" FontSize="10">
+                               Text="PEG" FontFamily="Consolas" FontSize="10">
                       <TextBlock.Style>
                         <Style TargetType="TextBlock">
                           <Setter Property="Foreground" Value="#555555"/>
                           <Style.Triggers>
-                            <DataTrigger Binding="{Binding VizRodActive}" Value="True"><Setter Property="Foreground" Value="#88ccee"/></DataTrigger>
+                            <DataTrigger Binding="{Binding VizPegActive}" Value="True"><Setter Property="Foreground" Value="#88ccee"/></DataTrigger>
                           </Style.Triggers>
                         </Style>
                       </TextBlock.Style>
@@ -659,15 +659,15 @@
                     <!-- Move buttons -->
                     <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
                         <Button Content="AZ L"   Width="50" Margin="0,0,3,0" Command="{Binding MoveAzLCommand}"
-                                ToolTip="MOVE AZ L — approach to rod + push left (Y motor pushes)"/>
+                                ToolTip="MOVE AZ L — approach to peg + push left (Y motor pushes)"/>
                         <Button Content="AZ R"   Width="50" Margin="0,0,3,0" Command="{Binding MoveAzRCommand}"
-                                ToolTip="MOVE AZ R — approach to rod + push right (X motor pushes)"/>
+                                ToolTip="MOVE AZ R — approach to peg + push right (X motor pushes)"/>
                         <Button Content="ALT UP" Width="55" Margin="0,0,3,0" Command="{Binding MoveAltUpCommand}"
                                 ToolTip="MOVE ALT UP — backlash-compensated altitude up"/>
                         <Button Content="ALT DN" Width="55" Margin="0,0,3,0" Command="{Binding MoveAltDownCommand}"
                                 ToolTip="MOVE ALT DOWN — backlash-compensated altitude down"/>
                         <Button Content="Home AZ" Width="58" Command="{Binding HomeAzCommand}"
-                                ToolTip="HOME AZ — drive both screws to rod contact simultaneously"/>
+                                ToolTip="HOME AZ — drive both screws to peg contact simultaneously"/>
                     </StackPanel>
 
                     <!-- Logical positions + Refresh -->

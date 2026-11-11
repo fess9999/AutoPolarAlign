@@ -75,7 +75,7 @@ struct AzDirectedMove {
     bool       active;
     AzDirPhase phase;
 
-    uint8_t    pushAxis;          // motor that extends/pushes the rod
+    uint8_t    pushAxis;          // motor that extends/pushes the peg
     uint8_t    retractAxis;       // motor that retracts throughout
     uint8_t    contactPin;        // touch pin that signals push-motor contact
     uint8_t    retractPin;        // touch pin on the retract side
@@ -146,7 +146,7 @@ void motionStartAzDir(uint8_t pushAxis,    uint8_t retractAxis,
     // Push always drives toward contact.
     motorsMove(pushAxis, maxApproachSteps * (long)pushSign);
 
-    // Retract only needs to move if it starts out touching the rod — otherwise
+    // Retract only needs to move if it starts out touching the peg — otherwise
     // it stays put (self-locked) until the PUSH phase redirects it.
     if (retractTouching)
         motorsMove(retractAxis, maxApproachSteps * (long)retractSign);
@@ -253,7 +253,7 @@ static void motionUpdateAzDir() {
                 return;
             }
             // Retract not ready yet — pause push and hold rather than
-            // drilling further into the rod while it clears.
+            // drilling further into the peg while it clears.
             motorsStopAxis(gAzDir.pushAxis);
             gAzDir.pushWaiting = true;
         }
@@ -311,7 +311,7 @@ static void motionUpdateHomeAz() {
     bool touchR = (digitalRead(PIN_TOUCH_R) == LOW);
 
     // On first contact: redirect motor to push HOME_AZ_SETTLE_STEPS more steps
-    // into the rod instead of stopping dead at the threshold.  This ensures firm
+    // into the peg instead of stopping dead at the threshold.  This ensures firm
     // contact and prevents the sensor from oscillating (TOUCH/RELEASE flutter)
     // after the motor releases.  Both axes use az_map_x as the extend direction
     // (same as HOME AZ approach — see handleHomeAz in serial_parser.cpp).

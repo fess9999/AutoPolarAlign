@@ -125,7 +125,7 @@ public class PluginSettingsPersistenceTests
         // The same real pre-alg2 file: Floor 0.41667' (25") and Ceiling 1.5' (90") become the
         // first two levels, and a 15' level is appended. Migrating to those two alone (N=2)
         // would ask one TPPA session to drive an arbitrarily large error all the way down to
-        // Floor on in-cycle reads — more aggressive than anything the old code did. See docs/alg2.md.
+        // Floor on in-cycle reads — more aggressive than anything the old code did.
         WithStateFiles(LegacySettingsJson, calibrationJson: null, () =>
         {
             var loaded = PluginSettings.Load();

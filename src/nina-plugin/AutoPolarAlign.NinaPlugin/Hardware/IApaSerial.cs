@@ -13,7 +13,7 @@ public interface IApaSerial
     Task<long> MoveAzAsync(string direction, long steps, CancellationToken ct);
 
     /// <summary>
-    /// Whether the push screw was already on the rod when the last <c>MOVE AZ</c> started
+    /// Whether the push screw was already on the peg when the last <c>MOVE AZ</c> started
     /// (firmware <c>DBG:AZ:START:pushTouch=</c>). False means it had to approach first — a
     /// direction reversal. Null if the firmware did not report it.
     /// </summary>
@@ -33,7 +33,7 @@ public interface IApaSerial
         string azDir, long azSteps, string altDir, long altSteps, CancellationToken ct);
 
     /// <summary>
-    /// HOME AZ — drives both AZ screws to rod contact simultaneously using
+    /// HOME AZ — drives both AZ screws to peg contact simultaneously using
     /// max_approach_steps as travel limit (same guardrail as MOVE AZ).
     /// Returns (x, y) stepper positions at contact.
     /// Throws InvalidOperationException if either screw fails to contact (ERROR:HOME:AZ:NOTOUCHED).
@@ -47,7 +47,7 @@ public interface IApaSerial
 /// <summary>
 /// The parts of a <c>MOVE AZ</c> the logical step count leaves out (firmware 1.2+): how far the
 /// retract screw backed off before its contact released (<c>DBG:AZ:CLEAR</c>), how far the push
-/// screw travelled to reach the rod (<c>DBG:AZ:CONTACT</c>, 0 when it was already touching), and both
+/// screw travelled to reach the peg (<c>DBG:AZ:CONTACT</c>, 0 when it was already touching), and both
 /// screw positions at the start and end. Null = not reported — firmware 1.1, or the phase did not
 /// happen (no CLEAR when the retract screw was not touching).
 /// </summary>

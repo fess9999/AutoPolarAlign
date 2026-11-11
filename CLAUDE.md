@@ -24,10 +24,10 @@ Key memory files:
 AutoPolarAlign\                            (repo root)
 ├── CLAUDE.md                              ← you are here
 ├── .claude\memory\                        ← maintainer's private memory (gitignored; absent in public clones)
-├── docs\                                  ← alg.md, alg2.md (live loop spec), proposal.txt, protocol.md
+├── docs\                                  ← protocol.md (serial protocol); design notes are private (.claude\memory\docs\)
 ├── external\AstroCore\                    ← git submodule: shared C# source + NINA build props
 ├── hardware\                              ← printed parts: step\ (AP242), images\, README (BOM), LICENSE (CERN-OHL-S-2.0);
-│                                            STLs only as a Release zip; source = Onshape "Polar Alignment" v1.0
+│                                            STLs only as a Release zip; source = Onshape "Polar Alignment" v1.1
 │
 └── src\
     ├── firmware\AutoPolarAlign\           ← Arduino sketch (flash via Arduino IDE)
@@ -133,7 +133,8 @@ The test suite sets `AUTOPOLARALIGN_DATA_DIR` to a temp folder (`TestDataDir.cs`
 touches the real files.
 
 Licences: plugin/tools/docs MIT (`LICENSE`), firmware GPL-3.0-or-later (`src/firmware/LICENSE`,
-because of AccelStepper), hardware CERN-OHL-S-2.0 (`hardware/LICENSE`). Design docs (`alg.md`, `alg2.md`, `proposal.txt`) and the serial
-protocol (`protocol.md`) are in `docs/`.
+because of AccelStepper), hardware CERN-OHL-S-2.0 (`hardware/LICENSE`). The serial protocol
+(`protocol.md`) is in `docs/`. The design notes (`alg2.md` = live loop spec, `alg.md`, `proposal.txt`,
+`motor-viz-prototype.html`) are private: `.claude/memory/docs/`.
 
 Firmware: flash `src\firmware\AutoPolarAlign\AutoPolarAlign.ino` via Arduino IDE to the Arduino Nano on the CNC Shield.

@@ -25,15 +25,14 @@ NINA ──► TPPA (plate solves, measures error)
 AutoPolarAlign plugin ──USB serial──► Arduino Nano + CNC Shield ──► 3 worm-gear steppers
 ```
 
-- **Azimuth:** two motors, one each side of a central rod on the mount. The pushing screw
+- **Azimuth:** two motors, one each side of the mount's azimuth peg. The pushing screw
   advances while the other backs off. A contact sensor on each screw tip tells the firmware
-  when it touches the rod, so the play is taken up before each push.
+  when it touches the peg, so the play is taken up before each push.
 - **Altitude:** one motor on the altitude screw, with learned backlash compensation for
   direction reversals.
 - **The loop** keeps TPPA running and corrects inside each measurement cycle, within error
   bands (*levels*) you set. It learns each axis's steps per arcminute and the altitude
-  backlash, and keeps them in `calibration.json` between nights. See
-  [docs/alg2.md](docs/alg2.md) for the algorithm.
+  backlash, and keeps them in `calibration.json` between nights.
 - **Worm gears self-lock**, so the motors are released between moves and the mount holds
   position with the power off.
 
@@ -44,9 +43,9 @@ AutoPolarAlign plugin ──USB serial──► Arduino Nano + CNC Shield ──
 | Controller | Arduino Nano 3.0 (ATmega328P; CH340 clones are fine) |
 | Shield | CNC Shield V4 (Nano version) |
 | Drivers | 3× DRV8825, full step (MS1–MS3 low) |
-| Motors | 3× NEMA 17 worm-gear stepper, 200:1 (e.g. 5840-42BY, ~7 N·m), 12–24 V |
-| AZ contact sensors | Two steel plates on the printed central rod, one per AZ push rod. The grounded push rod touches its plate and pulls the input to GND |
-| Power | 12 V or 24 V supply for the shield |
+| Motors | 3× NEMA 17 worm-gear stepper, 200:1 (e.g. 5840-42BY, ~7 N·m), run at 12 V |
+| AZ contact sensors | Two steel plates on the printed azimuth peg, one per AZ push rod. The grounded push rod touches its plate and pulls the input to GND |
+| Power | **12 V** supply for the shield (this CNC Shield V4 takes 12 V only). The shield's power line to the Nano is unsoldered, so the Nano runs from USB only and the motor supply stays separate from it |
 
 The printed parts, bought parts and print settings are in [hardware/](hardware/README.md):
 STEP files in the repo, STLs on the release page and the Onshape model. They fit a
@@ -140,7 +139,7 @@ dotnet test  -c Release src\nina-plugin\AutoPolarAlign.Tests\AutoPolarAlign.Test
 | `src/nina-plugin/AutoPolarAlign.Tests/` | xUnit tests |
 | `external/AstroCore/` | Shared code (submodule) |
 | `hardware/` | Printed parts (STEP), renders, bill of materials |
-| `docs/` | Algorithm notes and the serial protocol |
+| `docs/` | The serial protocol |
 | `tools/push-analysis/` | Python scripts used to analyse session logs |
 
 ## Licence

@@ -42,8 +42,8 @@ public sealed class FakeApaSerial : IApaSerial
     public CancellationTokenSource? CancelOnMove { get; set; }
 
     /// <summary>
-    /// Mirrors the firmware: the push screw is already on the rod unless the last AZ move went
-    /// the other way. HOME AZ puts both screws on the rod, so after it nothing is a reversal.
+    /// Mirrors the firmware: the push screw is already on the peg unless the last AZ move went
+    /// the other way. HOME AZ puts both screws on the peg, so after it nothing is a reversal.
     /// </summary>
     public bool? LastAzPushWasTouching { get; private set; }
 
@@ -52,14 +52,14 @@ public sealed class FakeApaSerial : IApaSerial
     private string? _lastAzDir;
 
     /// <summary>
-    /// Test hook: both screws sit on the rod, so the firmware reports pushTouch=1 even on a
+    /// Test hook: both screws sit on the peg, so the firmware reports pushTouch=1 even on a
     /// reversal (2026-10-07: contact sensors fluttering through the TPPA restart).
     /// </summary>
-    public bool BothScrewsOnRod { get; set; }
+    public bool BothScrewsOnPeg { get; set; }
 
     private void TrackAz(string dir)
     {
-        LastAzPushWasTouching = BothScrewsOnRod || _lastAzDir is null || _lastAzDir == dir;
+        LastAzPushWasTouching = BothScrewsOnPeg || _lastAzDir is null || _lastAzDir == dir;
         _lastAzDir = dir;
     }
 

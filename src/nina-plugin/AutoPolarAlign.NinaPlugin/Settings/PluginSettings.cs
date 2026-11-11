@@ -65,7 +65,7 @@ public class PluginSettings : INotifyPropertyChanged
     // ── Convergence algorithm (alg2: level-based correction) ──────────────────
     // An axis entering an iteration between two levels has one job: get below the next
     // level down. Crossing it ends that axis's work for the iteration; crossing the
-    // lowest level converges it. See docs/alg2.md.
+    // lowest level converges it.
     public static readonly int[] DefaultLevelsArcsec = { 40, 90, 900 };
 
     /// <summary>Hard cap on level count — each one draws a reference line on the error chart.</summary>
@@ -408,7 +408,7 @@ public class PluginSettings : INotifyPropertyChanged
     /// Seeds <see cref="LevelsArcsec"/> from a pre-alg2 file's Floor and Ceiling, then drops both
     /// keys. A 15' level is appended deliberately: migrating to Floor+Ceiling alone (N=2) would
     /// ask a single TPPA session to drive an arbitrarily large error all the way down to Floor on
-    /// in-cycle reads, which is more aggressive than anything the old code did. See docs/alg2.md.
+    /// in-cycle reads, which is more aggressive than anything the old code did.
     /// </summary>
     private void MigrateLevels()
     {

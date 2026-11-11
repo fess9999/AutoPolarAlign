@@ -6,7 +6,7 @@ namespace AutoPolarAlign.NinaPlugin.Alignment;
 /// How many steps a <c>MOVE AZ</c> needs for a given movement: <c>steps = TakeUp + StepsPerArcmin × arcmin</c>.
 /// </summary>
 /// <remarks>
-/// <para><b>Why affine, not a ratio (2026-09-28).</b> The firmware counts steps only from rod
+/// <para><b>Why affine, not a ratio (2026-09-28).</b> The firmware counts steps only from peg
 /// contact, yet every move still loses ~500–700 steps before the mount moves — the loss sits
 /// downstream of the contact sensor, so counting from touch cannot remove it. Fitting all 326 AZ
 /// corrections logged since 2026-07-08 gave take-up ≈ 600 st and slope ≈ 600 st/', whether the

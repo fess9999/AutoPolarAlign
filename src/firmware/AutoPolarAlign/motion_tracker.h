@@ -8,7 +8,7 @@ void motionStartSeek(uint8_t axis, uint8_t touch_pin);
 
 // ── Directed AZ move (gAzDir) — MOVE AZ L/R ──────────────────────────────────
 // Push motor drives to contact; retract motor only moves during approach if it
-// starts out touching the rod (clears then stops). PUSH phase starts once both
+// starts out touching the peg (clears then stops). PUSH phase starts once both
 // are ready and drives both motors at normal speed. Emits DONE:AZ:L/R:<az_pos>.
 void motionStartAzDir(uint8_t pushAxis,    uint8_t retractAxis,
                       uint8_t contactPin,  uint8_t retractPin,
@@ -17,7 +17,7 @@ void motionStartAzDir(uint8_t pushAxis,    uint8_t retractAxis,
                       long    maxApproachSteps);
 
 // ── AZ home (gHomeAz) — HOME AZ ──────────────────────────────────────────────
-// Drives both X and Y toward rod contact simultaneously.
+// Drives both X and Y toward peg contact simultaneously.
 // Each axis stops the moment its touch pin fires.
 // xTouched / yTouched: pass true if the axis is already in contact at start.
 // Emits DONE:HOME:AZ:X:<x_pos>:Y:<y_pos> or ERROR:HOME:AZ:NOTOUCHED.

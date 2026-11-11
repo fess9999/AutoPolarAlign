@@ -143,7 +143,7 @@ public sealed class AutoPolarAlignVM : DockableVM
         nameof(VizMotorX), nameof(VizMotorY), nameof(VizMotorZ),
         nameof(VizArrowZUp), nameof(VizArrowZDown),
         nameof(VizStepsX), nameof(VizStepsY), nameof(VizStepsZ),
-        nameof(VizRodActive), nameof(VizPhaseLabel),
+        nameof(VizPegActive), nameof(VizPhaseLabel),
     ];
 
     // "Idle" | "Push" | "Retract" | "Home"
@@ -166,7 +166,7 @@ public sealed class AutoPolarAlignVM : DockableVM
 
     public bool VizArrowZUp   => VizMotorZ == "Alt" && _vizAltDir == "UP";
     public bool VizArrowZDown => VizMotorZ == "Alt" && _vizAltDir == "DOWN";
-    public bool VizRodActive  => _vizPhase is "MoveAZ" or "Both";
+    public bool VizPegActive  => _vizPhase is "MoveAZ" or "Both";
 
     public string VizStepsX => VizMotorX != "Idle" ? FormatVizSteps(_vizStepsAz)  : "";
     public string VizStepsY => VizMotorY != "Idle" ? FormatVizSteps(_vizStepsAz)  : "";

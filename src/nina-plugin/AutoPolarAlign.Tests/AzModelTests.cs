@@ -173,7 +173,7 @@ public class AzModelTests
     {
         // Take-up 500, slope 1000, 100 %.
         //   1.1  L 2500 (500 + 1000 × 2.0) → lands 0.5' R: learned; AZ changed sign → iteration 2.
-        //   2.1  R 1300 — the fake's push screw must reach the rod (last move was L): a reversal,
+        //   2.1  R 1300 — the fake's push screw must reach the peg (last move was L): a reversal,
         //        not learned. AZ moves only 0.05'.
         //   2.2  R 1250 — expected (1250 − 500)/1000 = 0.75', moved 0.05': still in play.
         //   2.3  R 1200 — moved 0.5' ≥ half of 0.70': AZ responded — also not learned. 0.2' converges.
@@ -200,14 +200,14 @@ public class AzModelTests
     public async Task DirectionChange_IsAReversal_EvenWhenThePushScrewReportsTouching()
     {
         // 2026-10-07 19:53: iteration 4 pushed R, iteration 5 pushed L with pushTouch=1,retractTouch=1
-        // (both screws on the rod). The loop trusted pushTouch, learned four dead-travel moves
+        // (both screws on the peg). The loop trusted pushTouch, learned four dead-travel moves
         // (6737 st, 0.13' in all) and the fit drifted 653 + 596 → 835 + 641 st/'.
         // Same script as ReversalAndItsPlay_AreNotLearned_UntilAzResponds, but the firmware never
         // reports a reversal — the change of direction alone must catch it.
         var settings = S(100, Line(500, 1000, Spread));
         int seeded   = settings.Calibration.AzMoves.Count;
 
-        var (serial, log, result) = await Run(new FakeApaSerial { BothScrewsOnRod = true }, settings,
+        var (serial, log, result) = await Run(new FakeApaSerial { BothScrewsOnPeg = true }, settings,
             R(2.0),                // [0] initial: band 3
             R(0.5,  "R"),          // [1] 1.1 L — sign change
             R(0.8,  "R"),          // [2] iter-2 initial
@@ -217,7 +217,7 @@ public class AzModelTests
 
         Assert.Equal(LoopStopReason.Converged, result.Reason);
         Assert.Equal(new[] { "AZ L 2500", "AZ R 1300", "AZ R 1250", "AZ R 1200" }, serial.MoveLog);
-        Assert.DoesNotContain(log, s => s.Contains("the push screw had to reach the rod"));
+        Assert.DoesNotContain(log, s => s.Contains("the push screw had to reach the peg"));
         Assert.Equal(seeded + 1, settings.Calibration.AzMoves.Count);   // only the L move
         Assert.Contains(log, s => s.StartsWith("AZ reversal: L→R", StringComparison.Ordinal));
         Assert.Contains(log, s => s.Contains("still taking up play"));
@@ -227,11 +227,11 @@ public class AzModelTests
     public async Task FirstMoveOfARun_AgainstThePreviousRunsLastPush_IsAReversal()
     {
         // 2026-10-15: the 10-13 run ended pushing L and homed; the next run's first three R pushes
-        // reported pushTouch=1 (HOME left both screws on the rod), moved 0.20×/0.40×/0.41× of the
+        // reported pushTouch=1 (HOME left both screws on the peg), moved 0.20×/0.40×/0.41× of the
         // model and were all learned. Two runs, each on a fresh loop the way the VM builds them:
         // R, then L — the L run's first push is a reversal and is not learned.
         var settings = S(100, Line(500, 1000, Spread));
-        var serial   = new FakeApaSerial { BothScrewsOnRod = true };
+        var serial   = new FakeApaSerial { BothScrewsOnPeg = true };
         int seeded   = settings.Calibration.AzMoves.Count;
 
         await Run(serial, settings, R(2.0, "R"), R(0.2, "R"), R(0.1, "R"));
@@ -248,7 +248,7 @@ public class AzModelTests
     public async Task FirstMoveOfARun_InThePreviousRunsDirection_IsLearned()
     {
         var settings = S(100, Line(500, 1000, Spread));
-        var serial   = new FakeApaSerial { BothScrewsOnRod = true };
+        var serial   = new FakeApaSerial { BothScrewsOnPeg = true };
         int seeded   = settings.Calibration.AzMoves.Count;
 
         await Run(serial, settings, R(2.0), R(0.2), R(0.1));
@@ -266,7 +266,7 @@ public class AzModelTests
         int seeded   = settings.Calibration.AzMoves.Count;
         Assert.Null(settings.Calibration.LastAzDir);
 
-        var (_, log, _) = await Run(new FakeApaSerial { BothScrewsOnRod = true }, settings, R(2.0), R(0.2), R(0.1));
+        var (_, log, _) = await Run(new FakeApaSerial { BothScrewsOnPeg = true }, settings, R(2.0), R(0.2), R(0.1));
 
         Assert.Equal(seeded + 1, settings.Calibration.AzMoves.Count);
         Assert.DoesNotContain(log, s => s.StartsWith("AZ reversal", StringComparison.Ordinal));
@@ -375,9 +375,9 @@ public class AzModelTests
     }
 
     [Fact]
-    public async Task PushStartingWithTheRetractScrewOnTheRod_IsNeitherLearnedNorCarried()
+    public async Task PushStartingWithTheRetractScrewOnThePeg_IsNeitherLearnedNorCarried()
     {
-        // 2026-10-17 #5.10/#5.11: CLEAR 37/44 — the rod had crept back onto the retract screw —
+        // 2026-10-17 #5.10/#5.11: CLEAR 37/44 — the peg had crept back onto the retract screw —
         // ran ~0.5× and were learned. Same script as LongPush_…: 1.1 runs long, but with the retract
         // screw touching it is no sample, so 1.2 is planned from the model: 500 + 1000 × 1.25.
         var settings = S(50, Line(500, 1000, Spread));
@@ -388,7 +388,7 @@ public class AzModelTests
 
         Assert.Equal(new[] { "AZ L 4500", "AZ L 1750" }, serial.MoveLog);
         Assert.Equal(seeded, settings.Calibration.AzMoves.Count);
-        Assert.Contains(log, s => s.StartsWith("AZ: the retract screw was on the rod (44st", StringComparison.Ordinal));
+        Assert.Contains(log, s => s.StartsWith("AZ: the retract screw was on the peg (44st", StringComparison.Ordinal));
         Assert.DoesNotContain(log, s => s.StartsWith("AZ take-up", StringComparison.Ordinal));
     }
 

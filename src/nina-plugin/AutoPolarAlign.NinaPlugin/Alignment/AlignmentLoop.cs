@@ -79,12 +79,12 @@ public sealed class AlignmentLoop
     // ALT is still a steps-per-arcmin ratio median.
     private AzMotionModel? _azModel;
     private readonly List<AzMoveSample> _azMoves = new();
-    // True from an AZ reversal until the axis responds: the push screw is on the rod again, but
+    // True from an AZ reversal until the axis responds: the push screw is on the peg again, but
     // the play past the contact sensor is still being taken up, so those moves are not samples.
     private bool _azInReversalPlay;
     // Direction of the last AZ push ("L"/"R"), seeded at run start from the one before this run
     // (CalibrationStore.LastAzDir), null if never recorded. A change of direction is a reversal even
-    // when the firmware reports pushTouch=1: with both screws on the rod (contact sensors fluttering)
+    // when the firmware reports pushTouch=1: with both screws on the peg (contact sensors fluttering)
     // the push screw touches, yet the play still has to be taken up — 2026-10-07 learned four R→L
     // dead-travel moves (6737 st, 0.13' in all) that way.
     private string? _lastAzDir;
@@ -187,7 +187,7 @@ public sealed class AlignmentLoop
         DiscardLegacyBacklashSamples();
         await ReadFirmwareAltStateAsync(ct);
         _altEpisode = null;
-        // HOME AZ brings both screws to the rod, so pushTouch=1 whichever way this run pushes first —
+        // HOME AZ brings both screws to the peg, so pushTouch=1 whichever way this run pushes first —
         // but the mount stays loaded in the direction of the last push before it. 2026-10-15: the
         // 10-13 run ended pushing L; this run's first three R pushes (9346/8317/6758 st) moved
         // 0.20×/0.40×/0.41× of the model, ~12.5k st of play, and all three were learned. Every
@@ -233,7 +233,7 @@ public sealed class AlignmentLoop
 
             // ── Per-axis band assignment, fixed for this iteration ────────────
             // Each axis has one job: get below the next level down. Band 1 (already under
-            // the lowest level) is converged and takes no corrections. See docs/alg2.md.
+            // the lowest level) is converged and takes no corrections.
             var levels = _settings.LevelsArcmin;
             var az     = AxisState.For("AZ",  initial.AzimuthError,  initial.AzDirection,  levels);
             var alt    = AxisState.For("ALT", initial.AltitudeError, initial.AltDirection, levels);
@@ -603,11 +603,11 @@ public sealed class AlignmentLoop
 
     /// <summary>
     /// Adds one AZ move to the (steps, moved) buffer and refits — unless it was a reversal, a move
-    /// still taking up a reversal's play, a push that began with the retract screw on the rod, or a
+    /// still taking up a reversal's play, a push that began with the retract screw on the peg, or a
     /// push planned from a carried take-up.
     /// </summary>
     /// <remarks>
-    /// The firmware counts steps from rod contact, but on a reversal the mount still does not move
+    /// The firmware counts steps from peg contact, but on a reversal the mount still does not move
     /// until play past the contact sensor is taken up. That extra loss ranged −500…15,000 steps
     /// over the logged history — it depends on how the screws were loaded before, so it is neither
     /// learned nor compensated; the closed loop keeps correcting through it. Such moves would drag
@@ -615,7 +615,7 @@ public sealed class AlignmentLoop
     /// approach), and every same-direction move after it until AZ responds.
     /// <para>A reversal is the firmware's pushTouch=0, or a change of direction from the previous
     /// AZ push — this run's, or for its first push the last one before it. pushTouch alone misses
-    /// the case where both screws sit on the rod, which is every first push after HOME AZ.</para>
+    /// the case where both screws sit on the peg, which is every first push after HOME AZ.</para>
     /// </remarks>
     private string LearnAz(TppaResult before, TppaResult current, long azSteps, string dir, bool? pushWasTouching)
     {
@@ -632,7 +632,7 @@ public sealed class AlignmentLoop
         {
             _azInReversalPlay = true;
             StatusChanged?.Invoke(
-                $"AZ reversal: the push screw had to reach the rod — {azSteps}st moved {moved:+0.00;-0.00}', " +
+                $"AZ reversal: the push screw had to reach the peg — {azSteps}st moved {moved:+0.00;-0.00}', " +
                 "not learned (reversal play is not a constant).");
             return "reversal (push screw approached)";
         }
@@ -640,10 +640,10 @@ public sealed class AlignmentLoop
         {
             _azInReversalPlay = true;
             StatusChanged?.Invoke(
-                $"AZ reversal: {lastDir}→{dir} with the push screw already touching (both screws on the rod" +
+                $"AZ reversal: {lastDir}→{dir} with the push screw already touching (both screws on the peg" +
                 (earlierRun ? $"; {lastDir} was the last push before this run" : "") + ") — " +
                 $"{azSteps}st moved {moved:+0.00;-0.00}', not learned (reversal play is not a constant).");
-            return earlierRun ? "reversal (against the previous run)" : "reversal (both screws on the rod)";
+            return earlierRun ? "reversal (against the previous run)" : "reversal (both screws on the peg)";
         }
         if (_azInReversalPlay)
         {
@@ -656,14 +656,14 @@ public sealed class AlignmentLoop
             return responded ? "reversal play, responded" : "reversal play";
         }
 
-        // The retract screw was still on the rod when the push began (firmware 1.2 cleared it first,
-        // after HOME AZ or when the rod crept back onto it): the rod sat between both screws and the
+        // The retract screw was still on the peg when the push began (firmware 1.2 cleared it first,
+        // after HOME AZ or when the peg crept back onto it): the peg sat between both screws and the
         // response is anyone's guess — 2026-10-15/17 such pushes ran 0.62×, 0.48×, 0.53×, 1.58× of
         // the model. Neither a sample nor a carry.
         if (_arduino.LastAzTrace.ClearSteps is > 0 and var clear)
         {
             StatusChanged?.Invoke(
-                $"AZ: the retract screw was on the rod ({clear}st to clear) — {azSteps}st moved " +
+                $"AZ: the retract screw was on the peg ({clear}st to clear) — {azSteps}st moved " +
                 $"{moved:+0.00;-0.00}', not learned.");
             return "retract screw touching";
         }
@@ -787,7 +787,7 @@ public sealed class AlignmentLoop
     }
 
     // ── ALT backlash detection ────────────────────────────────────────────────
-    // AZ has no backlash — MOVE AZ L/R always starts from physical rod contact.
+    // AZ has no backlash — MOVE AZ L/R always starts from physical peg contact.
     // ALT backlash is detected by comparing expected vs actual error reduction
     // on direction reversals, then sent to firmware via SET BACKLASH Z.
 
@@ -1219,8 +1219,8 @@ public sealed class AlignmentLoop
     // ── Post-PA homing ────────────────────────────────────────────────────────
 
     /// <summary>
-    /// After convergence: drive both AZ screws to rod contact simultaneously
-    /// (HOME AZ command) so the rod is clamped from both sides and the mount
+    /// After convergence: drive both AZ screws to peg contact simultaneously
+    /// (HOME AZ command) so the peg is clamped from both sides and the mount
     /// is mechanically stable. Travel limit = firmware's max_approach_steps.
     /// </summary>
     public async Task HomeScrewsAsync(CancellationToken ct)

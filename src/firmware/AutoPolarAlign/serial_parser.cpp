@@ -294,7 +294,7 @@ static void handleSeek() {
         return;
     }
 
-    // Drive in the "extend toward rod" direction.
+    // Drive in the "extend toward peg" direction.
     // MOVE AZ is differential: X extends in az_map_x direction, Y *retracts* in az_map_y direction.
     // For SEEK both motors must extend, so both use the az_map_x sign
     // (az_map_y is always -az_map_x for a differential mechanism, so az_map_x = -az_map_y = Y extend dir).
@@ -307,7 +307,7 @@ static void handleSeek() {
 // ── HOME AZ handler ───────────────────────────────────────────────────────────
 
 static void handleHomeAz() {
-    // HOME AZ — drive both X and Y toward rod contact simultaneously.
+    // HOME AZ — drive both X and Y toward peg contact simultaneously.
     // Uses max_approach_steps as travel limit (same as MOVE AZ).
     // Each axis stops as soon as its touch pin fires.
     // Axes already in contact at start are treated as immediately homed.
@@ -318,7 +318,7 @@ static void handleHomeAz() {
     long maxSteps = gConfig.max_approach_steps;
 
     motorsEnable();
-    // Both extend toward rod in the az_map_x direction (same as SEEK X/Y).
+    // Both extend toward peg in the az_map_x direction (same as SEEK X/Y).
     if (!touchL) motorsMove(AXIS_X, maxSteps * (long)gConfig.az_map_x);
     if (!touchR) motorsMove(AXIS_Y, maxSteps * (long)gConfig.az_map_x);
 
@@ -336,8 +336,8 @@ static void handleHomeAz() {
 
 static void handleMoveAzDirected() {
     // MOVE AZ L|R <steps>
-    // L = TPAA "left": Y (right screw) pushes rod, X (left screw) retracts.
-    // R = TPAA "right": X (left screw) pushes rod, Y (right screw) retracts.
+    // L = TPAA "left": Y (right screw) pushes the peg, X (left screw) retracts.
+    // R = TPAA "right": X (left screw) pushes the peg, Y (right screw) retracts.
     // Firmware handles approach-to-contact and push in one command.
     if (tokenCount < 4) { replyErr(F("ARGS")); return; }
     if (motionIsActive()) { replyErr(F("BUSY")); return; }
@@ -351,7 +351,7 @@ static void handleMoveAzDirected() {
     int8_t  pushSign, retractSign;
 
     if (isLeft) {
-        // Y (right) extends toward rod from the right side.
+        // Y (right) extends toward peg from the right side.
         // Y's extend direction = -az_map_y  (az_map_y is Y's multiplier for a
         // positive MOVE AZ; "extend" is the opposite of MOVE AZ's Y direction).
         // X retracts: opposite of its MOVE AZ direction → -az_map_x.
@@ -362,7 +362,7 @@ static void handleMoveAzDirected() {
         pushSign     = (int8_t)(-gConfig.az_map_y);
         retractSign  = (int8_t)(-gConfig.az_map_x);
     } else {
-        // X (left) extends toward rod from the left side.
+        // X (left) extends toward peg from the left side.
         // X's extend direction = az_map_x.
         // Y retracts: az_map_y direction (which is -az_map_x for standard config).
         pushAxis     = AXIS_X;

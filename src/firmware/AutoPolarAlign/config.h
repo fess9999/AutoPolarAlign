@@ -22,7 +22,7 @@
 #define PIN_TMC_RX  10    // → same junction (for future reads, unused with DRV8825)
 
 // ── Touch feedback inputs (contact detection) ────────────────────────────────
-// Pulled HIGH internally; rod contact pulls pin to GND → LOW = touching
+// Pulled HIGH internally; peg contact pulls pin to GND → LOW = touching
 // NOTE: TOUCH_R (D10) reuses PIN_TMC_RX — if TMC2208 UART is ever re-enabled,
 // PIN_TMC_RX must be reassigned to a free pin first.
 #define PIN_TOUCH_L  11   // AZ-left  screw (X motor) contact
@@ -62,7 +62,7 @@
 #define DEFAULT_LED_ENABLED        true
 #define DEFAULT_MAX_APPROACH_STEPS 20000L  // steps before NOTOUCHED error
 #define DEFAULT_ALT_UP_SIGN        (-1)    // -1 = CCW raises alt; verify on mount
-// Extra steps pushed into the rod after first contact during HOME AZ.
+// Extra steps pushed into the peg after first contact during HOME AZ.
 // Ensures firm contact rather than stopping right at the touch threshold,
 // which causes the sensor to oscillate (TOUCH/RELEASE flutter) after motor release.
 #define HOME_AZ_SETTLE_STEPS       10
