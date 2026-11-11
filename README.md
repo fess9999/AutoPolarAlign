@@ -45,11 +45,12 @@ AutoPolarAlign plugin ──USB serial──► Arduino Nano + CNC Shield ──
 | Shield | CNC Shield V4 (Nano version) |
 | Drivers | 3× DRV8825, full step (MS1–MS3 low) |
 | Motors | 3× NEMA 17 worm-gear stepper, 200:1 (e.g. 5840-42BY, ~7 N·m), 12–24 V |
-| AZ contact sensors | One per AZ screw tip: the screw closes a contact to the rod and pulls the input to GND |
+| AZ contact sensors | Two steel plates on the printed central rod, one per AZ push rod. The grounded push rod touches its plate and pulls the input to GND |
 | Power | 12 V or 24 V supply for the shield |
 
-Printable brackets will be in `hardware/` (STEP + STL). Expect to adapt them to your
-mount.
+The printed parts, bought parts and print settings are in [hardware/](hardware/README.md):
+STEP files in the repo, STLs on the release page and the Onshape model. They fit a
+JUWEI-17. Expect to adapt them to another mount.
 
 ### Wiring
 
@@ -138,6 +139,7 @@ dotnet test  -c Release src\nina-plugin\AutoPolarAlign.Tests\AutoPolarAlign.Test
 | `src/nina-plugin/AutoPolarAlign.NinaPlugin/` | NINA plugin (.NET 8, WPF) |
 | `src/nina-plugin/AutoPolarAlign.Tests/` | xUnit tests |
 | `external/AstroCore/` | Shared code (submodule) |
+| `hardware/` | Printed parts (STEP), renders, bill of materials |
 | `docs/` | Algorithm notes and the serial protocol |
 | `tools/push-analysis/` | Python scripts used to analyse session logs |
 
@@ -146,3 +148,5 @@ dotnet test  -c Release src\nina-plugin\AutoPolarAlign.Tests\AutoPolarAlign.Test
 - NINA plugin, tools and docs: **MIT**, see [LICENSE](LICENSE).
 - Firmware (`src/firmware/`): **GPL-3.0-or-later**, see [src/firmware/LICENSE](src/firmware/LICENSE),
   because it links AccelStepper (GPL-3.0).
+- Hardware design files (`hardware/`, the STLs and the Onshape model): **CERN-OHL-S-2.0**, see
+  [hardware/LICENSE](hardware/LICENSE).

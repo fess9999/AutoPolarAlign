@@ -25,6 +25,8 @@ AutoPolarAlign\
 ├── .claude\memory\                        ← private memory repo (gitignored here; load at start)
 ├── docs\                                  ← alg.md, alg2.md (live loop spec), proposal.txt, protocol.md
 ├── external\AstroCore\                    ← git submodule: shared C# source + NINA build props
+├── hardware\                              ← printed parts: step\ (AP242), images\, README (BOM), LICENSE (CERN-OHL-S-2.0);
+│                                            STLs only as a Release zip; source = Onshape "Polar Alignment" v1.0
 │
 └── src\
     ├── firmware\AutoPolarAlign\           ← Arduino sketch (flash via Arduino IDE)
@@ -130,7 +132,7 @@ The test suite sets `AUTOPOLARALIGN_DATA_DIR` to a temp folder (`TestDataDir.cs`
 touches the real files.
 
 Licences: plugin/tools/docs MIT (`LICENSE`), firmware GPL-3.0-or-later (`src/firmware/LICENSE`,
-because of AccelStepper). Design docs (`alg.md`, `alg2.md`, `proposal.txt`) and the serial
+because of AccelStepper), hardware CERN-OHL-S-2.0 (`hardware/LICENSE`). Design docs (`alg.md`, `alg2.md`, `proposal.txt`) and the serial
 protocol (`protocol.md`) are in `docs/`.
 
 Firmware: flash `src\firmware\AutoPolarAlign\AutoPolarAlign.ino` via Arduino IDE to the Arduino Nano on the CNC Shield.
