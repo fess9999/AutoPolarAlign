@@ -58,6 +58,8 @@ AutoPolarAlign plugin ──USB serial──► Arduino Nano + CNC Shield ──
 
 ## Hardware
 
+![The printed housing and motors on a JUWEI-17](hardware/images/photo-mount-head-front.jpg)
+
 | Part | Used here |
 |---|---|
 | Controller | Arduino Nano 3.0 (ATmega328P; CH340 clones are fine) |

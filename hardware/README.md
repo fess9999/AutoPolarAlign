@@ -4,6 +4,13 @@ Printed parts that put three worm-gear steppers on the polar-alignment screws of
 **JUWEI-17** mount. They are made for that mount's head. On another mount, start from
 the Onshape model and adapt it.
 
+Fitted to the mount, with the motors in place:
+
+![The printed housing and motors on a JUWEI-17, front](images/photo-mount-head-front.jpg)
+![The same from the side, under the scope](images/photo-mount-head-side.jpg)
+
+The model:
+
 ![Assembly, front](images/assembly-iso.png)
 ![Assembly, back](images/assembly-back.png)
 ![Assembly, top](images/assembly-top.png)
