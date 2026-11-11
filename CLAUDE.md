@@ -1,11 +1,12 @@
 # AutoPolarAlign
 
-## Memory
+## Memory (maintainer only)
 
-Project memory lives in `.claude/memory/`, which is the maintainer's **private** repo
-(`fess9999/AutoPolarAlign-memory`) checked out inside this one and gitignored here. It is not
-in the public repo, so a public clone has no memory folder. Commit and push memory changes
-there, never here. If it exists, load it at the start of every session:
+**Skip this section if `.claude/memory/` does not exist**, which is the case in any public
+clone. It is the maintainer's private dev memory (its own git repo, gitignored here).
+
+If it exists, load it at the start of every session, and commit and push memory changes in
+that repo (`git -C .claude/memory`), never in this one:
 
 1. Read `.claude/memory/MEMORY.md` for the index.
 2. Read any memory files relevant to the current task.
@@ -13,16 +14,16 @@ there, never here. If it exists, load it at the start of every session:
 Key memory files:
 - `.claude/memory/project_autopolaralign.md` — hardware, firmware, serial protocol, plugin architecture, persistence, live run history
 - `.claude/memory/algorithm_alignment_loop.md` — the alignment algorithm branch by branch + coverage gaps
-- `.claude/memory/test_cases_alignment_loop.md` — unit test catalogue (43 tests, all passing)
+- `.claude/memory/test_cases_alignment_loop.md` — unit test catalogue
 
 ---
 
 ## Project structure
 
 ```
-AutoPolarAlign\
+AutoPolarAlign\                            (repo root)
 ├── CLAUDE.md                              ← you are here
-├── .claude\memory\                        ← private memory repo (gitignored here; load at start)
+├── .claude\memory\                        ← maintainer's private memory (gitignored; absent in public clones)
 ├── docs\                                  ← alg.md, alg2.md (live loop spec), proposal.txt, protocol.md
 ├── external\AstroCore\                    ← git submodule: shared C# source + NINA build props
 ├── hardware\                              ← printed parts: step\ (AP242), images\, README (BOM), LICENSE (CERN-OHL-S-2.0);
@@ -107,8 +108,8 @@ The plugin builds against the **AstroCore** submodule (`external\AstroCore`, git
 shared with CloudSensor. Its C# (`LineSerialPort`, `JsonFile`, `RelayCommand`) is compiled *into* this
 DLL as source — never a separate AstroCore.dll, since NINA loads every plugin into one process. The NINA
 references and all three deploy targets come from its `build\NinaPlugin.props` / `.targets`.
-After a fresh clone run `git submodule update --init`. Change shared code in `<your AstroCore clone>`, then
-bump the submodule here. The firmware does not use AstroCore's Arduino library (yet).
+After a fresh clone run `git submodule update --init`. Change shared code in your own AstroCore
+checkout (a clone of that repo, not the submodule folder), push it, then bump the submodule here. The firmware does not use AstroCore's Arduino library (yet).
 
 ```powershell
 # Build plugin + auto-deploy DLL to NINA
