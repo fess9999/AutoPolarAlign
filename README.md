@@ -16,6 +16,26 @@ are fitted. On the author's rig, runs starting tens of arcminutes out usually fi
 > with small `JOG` moves and the scope off the mount before the first automatic run, and keep the
 > power switch within reach.
 
+## Screenshots
+
+A real run, East preset, from 43′ to 20″ in two iterations and about three minutes. The
+AutoPolarAlign dock panel is on the left, with TPPA running beside it.
+
+**Correcting.** TPPA reads 43′ in azimuth and the plugin is pushing: the right screw
+(Y) advances against the azimuth peg while the left (X) backs off.
+
+![Correcting a 43′ azimuth error](docs/images/plugin-correcting.png)
+
+**Mid-run.** After the first iteration the error is down to 12′. The Error Trend chart
+shows each reading against the alignment levels (dashed lines).
+
+![Mid-run at 12′](docs/images/plugin-mid-run.png)
+
+**Converged.** Total error 20.5″. Both AZ screws are homed onto the peg, and the motors
+are released.
+
+![Converged at 20″](docs/images/plugin-converged.png)
+
 ## How it works
 
 ```
@@ -139,7 +159,7 @@ dotnet test  -c Release src\nina-plugin\AutoPolarAlign.Tests\AutoPolarAlign.Test
 | `src/nina-plugin/AutoPolarAlign.Tests/` | xUnit tests |
 | `external/AstroCore/` | Shared code (submodule) |
 | `hardware/` | Printed parts (STEP), renders, bill of materials |
-| `docs/` | The serial protocol |
+| `docs/` | The serial protocol and screenshots |
 | `tools/push-analysis/` | Python scripts used to analyse session logs |
 
 ## Licence
