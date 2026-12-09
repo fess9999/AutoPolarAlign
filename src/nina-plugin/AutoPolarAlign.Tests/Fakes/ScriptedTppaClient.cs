@@ -45,7 +45,19 @@ public sealed class ScriptedTppaClient : ITppaClient
 
     public Task StartAlignmentAsync(CancellationToken ct)
         => HangOnStart ? Task.Delay(Timeout.Infinite, ct) : Task.CompletedTask;
-    public Task StopAsync(CancellationToken ct = default)    => Task.CompletedTask;
+    /// <summary>How many times StopAsync was called, and whether its token was already cancelled each time.</summary>
+    public int StopCalls { get; private set; }
+    public bool StopTokenWasCancelled { get; private set; }
+
+    /// <summary>Test hook: StopAsync throws this, as a dropped socket would.</summary>
+    public Exception? ThrowOnStop { get; init; }
+
+    public Task StopAsync(CancellationToken ct = default)
+    {
+        StopCalls++;
+        StopTokenWasCancelled |= ct.IsCancellationRequested;
+        return ThrowOnStop is null ? Task.CompletedTask : Task.FromException(ThrowOnStop);
+    }
     public void DrainMessages() { }
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 }

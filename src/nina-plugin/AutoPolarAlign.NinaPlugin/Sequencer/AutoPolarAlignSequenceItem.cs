@@ -8,6 +8,7 @@ using AutoPolarAlign.NinaPlugin.Hardware;
 using AutoPolarAlign.NinaPlugin.Settings;
 using AutoPolarAlign.NinaPlugin.Tppa;
 using NINA.Core.Model;
+using NINA.Core.Utility;
 using NINA.Equipment.Interfaces.Mediator;
 using NINA.Sequencer.SequenceItem;
 using NINA.Sequencer.Validations;
@@ -122,20 +123,24 @@ public sealed class AutoPolarAlignSequenceItem : SequenceItem, IValidatable
             preset.ApplyTo(settings);
         }
 
+        // The sequencer path has no session log (that is the dock panel's), so its record of an
+        // unattended run goes to NINA's own log.
+        static void Log(string s) => Logger.Info($"AutoPolarAlign: {s}");
+        Log($"Sequencer run, preset '{PresetName}'.");
+
         await using var tppa = new TppaWsClient(settings);
-        await tppa.ConnectAsync(token);
+        tppa.LogMessage += Log;
 
-        var loop = new AlignmentLoop(serial, tppa, settings);
-        loop.StatusChanged      += s  => progress.Report(new ApplicationStatus { Status = s });
-        loop.IterationCompleted += r  => progress.Report(new ApplicationStatus
-            { Status = $"Iteration {r.Iteration}: {r.ErrorAfter:F2} arcmin  ×{r.ImprovementFactor:F1}" });
-        loop.LoopCompleted += args =>
+        // Stopping the sequence (or skipping this item) cancels the token. The dock panel's Stop
+        // halts the motors at once; do the same here rather than letting a push run on.
+        using var stopMotors = token.Register(() =>
         {
-            if (args.Reason == LoopStopReason.Error)
-                throw new Exception($"AutoPolarAlign: {args.ErrorMessage}");
-        };
+            Log("Cancelled: STOP + RELEASE sent to the controller.");
+            serial.EmergencyStop();
+        });
 
-        await loop.RunAsync(token);
+        await SequenceRun.RunAsync(serial, tppa, settings,
+            s => progress.Report(new ApplicationStatus { Status = s }), Log, token);
     }
 
     // ── Clone ─────────────────────────────────────────────────────────────────
