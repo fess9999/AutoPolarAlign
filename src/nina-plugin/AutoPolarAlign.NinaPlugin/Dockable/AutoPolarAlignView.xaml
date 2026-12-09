@@ -740,6 +740,12 @@
                         <TextBlock Text="ALT up sign:" Style="{StaticResource Lbl}" Margin="0,0,3,0"/>
                         <ComboBox Width="46" ItemsSource="{Binding AltUpSignOptions}" SelectedItem="{Binding FwAltUpSign}" FontSize="11"/>
                     </StackPanel>
+                    <StackPanel Orientation="Horizontal" Margin="0,3,0,0" IsEnabled="{Binding FwHasHomePreload}"
+                                ToolTip="HOME AZ preload (firmware 1.3+): steps both screws are driven into the peg together once both touch. 0 = stop at contact.">
+                        <TextBlock Text="Home preload:" Style="{StaticResource Lbl}" Margin="0,0,3,0" VerticalAlignment="Center"/>
+                        <TextBox Width="50" Text="{Binding FwHomePreload}" FontSize="11"/>
+                        <TextBlock Text=" st" Style="{StaticResource Lbl}" VerticalAlignment="Center"/>
+                    </StackPanel>
                     <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
                         <Button Content="Read from Arduino"  Margin="0,0,4,0" Command="{Binding ReadFirmwareCommand}"/>
                         <Button Content="Apply to Arduino"                    Command="{Binding ApplyFirmwareCommand}"/>

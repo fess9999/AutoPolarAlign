@@ -4,6 +4,7 @@
 #include <EEPROM.h>
 
 FirmwareConfig gConfig;
+int16_t        gHomePreload = DEFAULT_HOME_PRELOAD;
 
 void configLoadDefaults() {
     gConfig.magic               = EEPROM_MAGIC;
@@ -27,8 +28,23 @@ void configLoad() {
         configLoadDefaults();
         configSave();
     }
+    preloadLoad();
 }
 
 void configSave() {
     EEPROM.put(EEPROM_BASE_ADDR, gConfig);
+}
+
+void preloadLoad() {
+    int16_t v;
+    EEPROM.get(EEPROM_PRELOAD_ADDR + 1, v);
+    if (EEPROM.read(EEPROM_PRELOAD_ADDR) == EEPROM_PRELOAD_MAGIC && v >= 0 && v <= HOME_PRELOAD_MAX)
+        gHomePreload = v;
+    else
+        gHomePreload = DEFAULT_HOME_PRELOAD;
+}
+
+void preloadSave() {
+    EEPROM.update(EEPROM_PRELOAD_ADDR, EEPROM_PRELOAD_MAGIC);
+    EEPROM.put(EEPROM_PRELOAD_ADDR + 1, gHomePreload);
 }

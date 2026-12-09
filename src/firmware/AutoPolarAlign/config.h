@@ -34,7 +34,9 @@
 
 // ── Firmware identity ────────────────────────────────────────────────────────
 #define FW_NAME    "APA"
-#define FW_VERSION "1.2"   // 1.2: AZ moves report approach/clear steps and screw positions;
+#define FW_VERSION "1.3"   // 1.3: HOME AZ stops each screw at contact, then preloads both together
+                           //      (SET HOME_PRELOAD, kept in EEPROM outside FirmwareConfig)
+                           // 1.2: AZ moves report approach/clear steps and screw positions;
                            //      TOUCH/RELEASE carry X/Y positions
                            // 1.1: last backlash direction kept in EEPROM, reported by GET BACKLASH
 
@@ -52,6 +54,12 @@
 // persisting X/Y would only spend EEPROM writes.
 #define PERSIST_DIR_MASK  (1 << AXIS_Z)
 
+// HOME AZ preload steps (1.3), also outside FirmwareConfig for the same reason: a magic bump would reset
+// BACKLASH_Z, AZ_MAP etc. Layout: [EEPROM_PRELOAD_ADDR] = EEPROM_PRELOAD_MAGIC, then an int16.
+// A blank or pre-1.3 EEPROM has no magic there and gets DEFAULT_HOME_PRELOAD.
+#define EEPROM_PRELOAD_ADDR   72
+#define EEPROM_PRELOAD_MAGIC  0xB7
+
 // ── Motion defaults ──────────────────────────────────────────────────────────
 #define DEFAULT_SPEED   1500.0f   // steps/sec (full step DRV8825)
 #define DEFAULT_ACCEL   2000.0f   // steps/sec²
@@ -62,7 +70,12 @@
 #define DEFAULT_LED_ENABLED        true
 #define DEFAULT_MAX_APPROACH_STEPS 20000L  // steps before NOTOUCHED error
 #define DEFAULT_ALT_UP_SIGN        (-1)    // -1 = CCW raises alt; verify on mount
-// Extra steps pushed into the peg after first contact during HOME AZ.
-// Ensures firm contact rather than stopping right at the touch threshold,
-// which causes the sensor to oscillate (TOUCH/RELEASE flutter) after motor release.
-#define HOME_AZ_SETTLE_STEPS       10
+// HOME AZ preload (1.3): once BOTH screws touch the peg, both are driven this many more steps into it
+// together. The opposing pushes squeeze the peg instead of turning the mount, and load each M6 rod's
+// thread flanks toward the peg, so the thread play no longer lets the mount rock after homing.
+// Until 1.2 each screw got a 10-step target the moment it touched; AccelStepper decelerates past such a
+// target and comes back (2026-12-09 log: 25-36 steps past, then back), so the screw ended having just
+// reversed, with its flanks loaded AWAY from the peg.
+// Bounded by the reversal clearing seen on 2026-12-09 (~1400 st = all the play on one side).
+#define DEFAULT_HOME_PRELOAD       300   // chosen on the bench 2026-12-09 (100 / 200 / 300 tried)
+#define HOME_PRELOAD_MAX           5000

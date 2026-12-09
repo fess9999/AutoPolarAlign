@@ -101,16 +101,20 @@ static AzDirectedMove gAzDir = { false };
 
 struct HomeAzMove {
     bool active;
-    bool xTouched;   // X axis has made contact
-    bool yTouched;   // Y axis has made contact
+    bool xTouched;    // X axis has made contact
+    bool yTouched;    // Y axis has made contact
+    bool approached;  // at least one screw started off the peg (else no preload: see below)
+    bool preloading;  // both touched; both screws are running the preload
 };
 
 static HomeAzMove gHomeAz = { false };
 
 void motionStartHomeAz(bool xTouched, bool yTouched) {
-    gHomeAz.active   = true;
-    gHomeAz.xTouched = xTouched;
-    gHomeAz.yTouched = yTouched;
+    gHomeAz.active     = true;
+    gHomeAz.xTouched   = xTouched;
+    gHomeAz.yTouched   = yTouched;
+    gHomeAz.approached = !(xTouched && yTouched);
+    gHomeAz.preloading = false;
 }
 
 void motionStartAzDir(uint8_t pushAxis,    uint8_t retractAxis,
@@ -304,23 +308,37 @@ static void motionUpdateAzDir() {
 
 // ── AZ home state machine ─────────────────────────────────────────────────────
 
+static void motionHomeAzDone() {
+    Serial.print(F("DONE:HOME:AZ:X:"));
+    Serial.print(motorsGetPos(AXIS_X));
+    Serial.print(F(":Y:"));
+    Serial.println(motorsGetPos(AXIS_Y));
+    gHomeAz.active = false;
+    motorsRelease();          // worm gears self-lock: the preload stays in after release
+    ledSetState(LED_IDLE);
+}
+
 static void motionUpdateHomeAz() {
     if (!gHomeAz.active) return;
 
-    bool touchL = (digitalRead(PIN_TOUCH_L) == LOW);
-    bool touchR = (digitalRead(PIN_TOUCH_R) == LOW);
+    // ── Preload phase: both screws were driven gHomePreload steps into the peg together ──
+    if (gHomeAz.preloading) {
+        if (!motorsIsRunning(AXIS_X) && !motorsIsRunning(AXIS_Y)) motionHomeAzDone();
+        return;
+    }
 
-    // On first contact: redirect motor to push HOME_AZ_SETTLE_STEPS more steps
-    // into the peg instead of stopping dead at the threshold.  This ensures firm
-    // contact and prevents the sensor from oscillating (TOUCH/RELEASE flutter)
-    // after the motor releases.  Both axes use az_map_x as the extend direction
-    // (same as HOME AZ approach — see handleHomeAz in serial_parser.cpp).
+    // Debounced reads, as in MOVE AZ: a contact bounce must not stop a screw short of the peg.
+    bool touchL = touchIsLeft();
+    bool touchR = touchIsRight();
+
+    // Stop each screw dead at contact (setCurrentPosition, no deceleration run-on). It then waits,
+    // self-locked, for the other: a screw that pushed on alone would turn the mount.
     if (!gHomeAz.xTouched && touchL) {
-        motorsMove(AXIS_X, HOME_AZ_SETTLE_STEPS * (long)gConfig.az_map_x);
+        motorsStopAxis(AXIS_X);
         gHomeAz.xTouched = true;
     }
     if (!gHomeAz.yTouched && touchR) {
-        motorsMove(AXIS_Y, HOME_AZ_SETTLE_STEPS * (long)gConfig.az_map_x);
+        motorsStopAxis(AXIS_Y);
         gHomeAz.yTouched = true;
     }
 
@@ -342,17 +360,21 @@ static void motionUpdateHomeAz() {
         return;
     }
 
-    // Success: both axes contacted and settle moves complete.
-    if (gHomeAz.xTouched && gHomeAz.yTouched
-        && !motorsIsRunning(AXIS_X) && !motorsIsRunning(AXIS_Y)) {
-        Serial.print(F("DONE:HOME:AZ:X:"));
-        Serial.print(motorsGetPos(AXIS_X));
-        Serial.print(F(":Y:"));
-        Serial.println(motorsGetPos(AXIS_Y));
-        gHomeAz.active = false;
-        motorsRelease();
-        ledSetState(LED_IDLE);
+    if (!gHomeAz.xTouched || !gHomeAz.yTouched) return;
+
+    // Both on the peg. Preload only if this HOME brought a screw in: with both already touching at
+    // start the peg is most likely clamped by an earlier HOME, and a second preload would stack.
+    if (gHomeAz.approached && gHomePreload > 0) {
+        Serial.print(F("DBG:HOME:AZ:PRELOAD:steps=")); Serial.print(gHomePreload);
+        Serial.print(F(",X="));                        Serial.print(motorsGetPos(AXIS_X));
+        Serial.print(F(",Y="));                        Serial.println(motorsGetPos(AXIS_Y));
+        // Both extend in the az_map_x direction, same as the approach (see handleHomeAz).
+        motorsMove(AXIS_X, (long)gHomePreload * gConfig.az_map_x);
+        motorsMove(AXIS_Y, (long)gHomePreload * gConfig.az_map_x);
+        gHomeAz.preloading = true;
+        return;
     }
+    motionHomeAzDone();
 }
 
 // ── Standard motion update ────────────────────────────────────────────────────

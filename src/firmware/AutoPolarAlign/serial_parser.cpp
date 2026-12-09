@@ -5,6 +5,7 @@
 #include "motion_tracker.h"
 #include "led_fsm.h"
 #include "tmc_config.h"
+#include "touch.h"
 #include <Arduino.h>
 #include <stdlib.h>
 #include <string.h>
@@ -133,7 +134,8 @@ static void handleGetConfig() {
     Serial.print(F("|BACKLASH_Z:"));    Serial.print(gConfig.backlash[AXIS_Z]);
     Serial.print(F("|LED:"));           Serial.print(gConfig.led_enabled ? F("ON") : F("OFF"));
     Serial.print(F("|MAX_APPROACH:"));  Serial.print(gConfig.max_approach_steps);
-    Serial.print(F("|ALT_UP_SIGN:"));   Serial.println(gConfig.alt_up_sign > 0 ? F("+1") : F("-1"));
+    Serial.print(F("|ALT_UP_SIGN:"));   Serial.print(gConfig.alt_up_sign > 0 ? F("+1") : F("-1"));
+    Serial.print(F("|HOME_PRELOAD:"));  Serial.println(gHomePreload);
 }
 
 static void handleGetBacklash() {
@@ -226,6 +228,16 @@ static void handleSetMaxApproach() {
     replyOK();
 }
 
+static void handleSetHomePreload() {
+    // SET HOME_PRELOAD <steps>   0 = off (stop at contact), at most HOME_PRELOAD_MAX
+    if (tokenCount < 3) { replyErr(F("ARGS")); return; }
+    long v = tokenLong(2);
+    if (v < 0 || v > HOME_PRELOAD_MAX) { replyErr(F("ARGS")); return; }
+    gHomePreload = (int16_t)v;
+    preloadSave();
+    replyOK();
+}
+
 static void handleSetAltUpSign() {
     // SET ALT_UP_SIGN +1|-1
     if (tokenCount < 3) { replyErr(F("ARGS")); return; }
@@ -311,10 +323,12 @@ static void handleHomeAz() {
     // Uses max_approach_steps as travel limit (same as MOVE AZ).
     // Each axis stops as soon as its touch pin fires.
     // Axes already in contact at start are treated as immediately homed.
+    // Once both touch, both are driven HOME_PRELOAD steps further together (1.3) — unless both
+    // touched at start, so a repeated HOME doesn't stack preloads.
     if (motionIsActive()) { replyErr(F("BUSY")); return; }
 
-    bool touchL = (digitalRead(PIN_TOUCH_L) == LOW);
-    bool touchR = (digitalRead(PIN_TOUCH_R) == LOW);
+    bool touchL = touchIsLeft();    // debounced, as the state machine reads them (1.3)
+    bool touchR = touchIsRight();
     long maxSteps = gConfig.max_approach_steps;
 
     motorsEnable();
@@ -509,6 +523,7 @@ void serialDispatch(char* buf, uint8_t len) {
     else if (tokenIs(0, "SET") && tokenIs(1, "LED"))           handleSetLed();
     else if (tokenIs(0, "SET") && tokenIs(1, "MAX_APPROACH"))  handleSetMaxApproach();
     else if (tokenIs(0, "SET") && tokenIs(1, "ALT_UP_SIGN"))   handleSetAltUpSign();
+    else if (tokenIs(0, "SET") && tokenIs(1, "HOME_PRELOAD"))  handleSetHomePreload();
     else replyErr(F("UNKNOWN"));
 }
 

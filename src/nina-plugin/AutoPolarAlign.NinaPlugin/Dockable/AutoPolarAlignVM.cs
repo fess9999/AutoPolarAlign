@@ -85,6 +85,8 @@ public sealed class AutoPolarAlignVM : DockableVM
     private int  _fwMicrostep = 8;
     private int  _fwMaxApproach = 20000;
     private int  _fwAltUpSign  = -1;
+    private int  _fwHomePreload = 300;
+    private bool _fwHasHomePreload;   // firmware ≥ 1.3 reported HOME_PRELOAD in GET CONFIG
 
     public int FwSpeedX       { get => _fwSpeedX;      set { _fwSpeedX      = value; RaisePropertyChanged(); } }
     public int FwSpeedY       { get => _fwSpeedY;      set { _fwSpeedY      = value; RaisePropertyChanged(); } }
@@ -100,6 +102,9 @@ public sealed class AutoPolarAlignVM : DockableVM
     public int FwMicrostep    { get => _fwMicrostep;   set { _fwMicrostep   = value; RaisePropertyChanged(); } }
     public int FwMaxApproach  { get => _fwMaxApproach; set { _fwMaxApproach = value; RaisePropertyChanged(); } }
     public int FwAltUpSign    { get => _fwAltUpSign;   set { _fwAltUpSign   = value; RaisePropertyChanged(); } }
+    /// <summary>HOME AZ preload (fw 1.3): steps both screws are driven into the peg together once both touch.</summary>
+    public int FwHomePreload  { get => _fwHomePreload; set { _fwHomePreload = value; RaisePropertyChanged(); } }
+    public bool FwHasHomePreload { get => _fwHasHomePreload; private set { _fwHasHomePreload = value; RaisePropertyChanged(); } }
 
     public int[] MicrostepOptions { get; } = { 1, 2, 4, 8, 16, 32 };
     public int[] AzMapOptions     { get; } = { 1, -1 };
@@ -538,12 +543,16 @@ public sealed class AutoPolarAlignVM : DockableVM
         await _serial.SendAsync($"SET MAX_APPROACH {FwMaxApproach}", ct);
         string altSign = FwAltUpSign > 0 ? "+1" : "-1";
         await _serial.SendAsync($"SET ALT_UP_SIGN {altSign}", ct);
+        // Firmware before 1.3 has no HOME_PRELOAD and would answer ERROR — send only when it reported one.
+        if (FwHasHomePreload)
+            await _serial.SendAsync($"SET HOME_PRELOAD {FwHomePreload}", ct);
     }
 
     // ── Parsing helpers ───────────────────────────────────────────────────────
 
     private void ParseConfig(string cfg)
     {
+        bool hasPreload = false;
         foreach (var part in cfg.Split('|'))
         {
             var kv = part.Split(':');
@@ -573,8 +582,10 @@ public sealed class AutoPolarAlignVM : DockableVM
                     break;
                 case "MAX_APPROACH": if (int.TryParse(val, out int ma)) FwMaxApproach = ma; break;
                 case "ALT_UP_SIGN": FwAltUpSign = val.Contains('-') ? -1 : 1; break;
+                case "HOME_PRELOAD": if (int.TryParse(val, out int hp)) { FwHomePreload = hp; hasPreload = true; } break;
             }
         }
+        FwHasHomePreload = hasPreload;
     }
 
     private void ParsePositions(string pos)

@@ -19,3 +19,8 @@ extern FirmwareConfig gConfig;
 void configLoadDefaults();
 void configLoad();
 void configSave();
+
+// HOME AZ preload steps (1.3) — stored outside FirmwareConfig, see config.h.
+extern int16_t gHomePreload;
+void preloadLoad();
+void preloadSave();
