@@ -24,11 +24,11 @@ The model:
 
 | Where | What |
 |---|---|
-| [Onshape, version v1.1](https://cad.onshape.com/documents/6aabb251c06fb8d4a211ed7f/v/281da67d6973f42ff695a24e/e/8c6e0f940a75dbc122ab8a1d) | The source model (Part Studio **PA**). Copy the document to edit it |
+| [Onshape, version v1.2](https://cad.onshape.com/documents/6aabb251c06fb8d4a211ed7f/v/9d1e22f4c54143e09b458897/e/8c6e0f940a75dbc122ab8a1d) | The source model (Part Studio **PA**). Copy the document to edit it |
 | `step/` | One STEP AP242 file per printed part, in mm |
-| [Releases](https://github.com/fess9999/AutoPolarAlign/releases) | `AutoPolarAlign-hardware-v1.1-stl.zip`: one STL per printed part, in mm |
+| [Releases](https://github.com/fess9999/AutoPolarAlign/releases) | `AutoPolarAlign-hardware-v1.2-stl.zip`: one STL per printed part, in mm |
 
-The STLs are only on the release page because they are large (77 MB). File names
+The STLs are only on the release page because they are large (75 MB). File names
 end in the quantity to print, e.g. `az-coupler_x2`.
 
 ## Printed parts
@@ -52,6 +52,7 @@ PETG, 15 % infill. Load-bearing parts get 8 walls (perimeters), the rest 4.
 | Right Wall | 1 | 4 | 15 % | |
 | CNC Plate | 1 | 4 | 15 % | Holds the Nano + CNC Shield |
 | CNC Cover | 1 | 4 | 15 % | |
+| Peg Washer | 1 | 8 | **100 %** | Sits at the foot of the azimuth peg, under the contact pads. See [AZ contact sensors](#az-contact-sensors) |
 
 Use PETG, not PLA. PLA creeps under steady screw load and softens in the sun.
 
@@ -85,14 +86,15 @@ The two AZ push rods press against the mount's own azimuth peg from either side:
 steel peg that screws into the head with M6. A brass pad on each side of the peg is the
 contact. To make them:
 
-1. Wrap the peg in Kapton tape, straight round.
-2. Cut two pads from the brass strip, about 20 mm long, and curve each into a half shell
+1. Slide the printed Peg Washer over the foot of the peg, onto the head. The pads stand on it.
+2. Wrap the peg in Kapton tape, straight round.
+3. Cut two pads from the brass strip, about 20 mm long, and curve each into a half shell
    that fits the peg. File the edges smooth. Solder a wire to each pad before fitting it.
-3. Fit the pads on the left and right sides, where the push rods meet the peg, with a gap
+4. Fit the pads on the left and right sides, where the push rods meet the peg, with a gap
    front and back so the pads never touch each other. Leave the Kapton at least 2.5 mm
    proud of every brass edge, so a push rod can never touch bare steel.
-4. Fix the pads with epoxy and heat-shrink bands.
-5. Round or chamfer the sawn tips of the M6 push rods, so they don't dig into the brass.
+5. Fix the pads with epoxy and heat-shrink bands.
+6. Round or chamfer the sawn tips of the M6 push rods, so they don't dig into the brass.
 
 - Left pad → **D11**, right pad → **D10**. Both inputs use the internal pull-up.
 - The push rods are grounded through the mount. When a push rod touches its pad, the

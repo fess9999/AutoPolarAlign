@@ -27,7 +27,7 @@ AutoPolarAlign\                            (repo root)
 ├── docs\                                  ← protocol.md (serial protocol); design notes are private (.claude\memory\docs\)
 ├── external\AstroCore\                    ← git submodule: shared C# source + NINA build props
 ├── hardware\                              ← printed parts: step\ (AP242), images\, README (BOM), LICENSE (CERN-OHL-S-2.0);
-│                                            STLs only as a Release zip; source = Onshape "Polar Alignment" v1.1
+│                                            STLs only as a Release zip; source = Onshape "Polar Alignment" v1.2
 │
 └── src\
     ├── firmware\AutoPolarAlign\           ← Arduino sketch (flash via Arduino IDE)
