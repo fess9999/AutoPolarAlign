@@ -25,7 +25,7 @@ The model:
 | Where | What |
 |---|---|
 | [Onshape, version v1.2](https://cad.onshape.com/documents/6aabb251c06fb8d4a211ed7f/v/9d1e22f4c54143e09b458897/e/8c6e0f940a75dbc122ab8a1d) | The source model (Part Studio **PA**). Copy the document to edit it |
-| `step/` | One STEP AP242 file per printed part, in mm |
+| `step/` | One STEP AP242 file per printed part. Each file declares its own unit (metres or mm), which CAD and slicers read |
 | [Releases](https://github.com/fess9999/AutoPolarAlign/releases) | `AutoPolarAlign-hardware-v1.2-stl.zip`: one STL per printed part, in mm |
 
 The STLs are only on the release page because they are large (75 MB). File names
@@ -103,9 +103,11 @@ contact. To make them:
   little contact grease.
 
 Check each sensor before the first run: short its pad to GND with a wire and watch for
-the `TOUCH` line in a serial terminal. Then wind both push rods in by hand until they
-nearly touch the pads: `HOME AZ` gives up after `MAX_APPROACH` steps (20000 by default,
-about 0.5 mm of rod travel).
+the `TOUCH` line in a serial terminal. Fit the push rods close to their pads: the worm gears
+self-lock, so once the motors are on the rods only move under power. `HOME AZ` then brings
+them onto the pads, at most `MAX_APPROACH` steps per try (20,000 by default, about 0.5 mm of
+rod), so repeat it if a screw starts further away. See *First setup* in the
+[main README](../README.md#first-setup).
 
 ## Licence
 

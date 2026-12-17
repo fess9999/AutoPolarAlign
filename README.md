@@ -97,8 +97,9 @@ here died.
 [AccelStepper](https://www.airspayce.com/mikem/arduino/AccelStepper/) library. Flash it
 from the Arduino IDE:
 
-- Board **Arduino Nano**. On CH340 clones choose Processor **"ATmega328P (Old
-  Bootloader)"**. `avrdude: not in sync: resp=0x41` means the wrong bootloader setting.
+- Board **Arduino Nano**, Processor **ATmega328P** or **ATmega328P (Old Bootloader)**: many
+  CH340 clones need the old one. `avrdude: not in sync: resp=0x41` means the wrong one, so
+  try the other.
 - Close the Serial Monitor (and NINA) first. The port must be free.
 - Settings (speeds, AZ direction map, ALT up-sign, backlash) live in EEPROM and survive
   re-flashing.
@@ -107,9 +108,11 @@ The firmware speaks a line-based ASCII protocol at 115200 baud. `IDENTIFY` answe
 `APA:<version>`. The full command set, for testing axes by hand from a serial terminal,
 is in [docs/protocol.md](docs/protocol.md).
 
-**After a first flash,** check the directions with small moves: `JOG X 200`, `JOG Y 200`,
-`JOG Z 200`, then `MOVE AZ L 200` and `MOVE ALT UP 200`. Fix them with `SET ALT_UP_SIGN` and
-the AZ map until `MOVE AZ L` moves the polar axis the way TPPA calls "left".
+A first flash prints `WARN:EEPROM_RESET` once: there were no settings yet, so it loaded the
+defaults. That's expected. Then set up the directions, see [First setup](#first-setup).
+
+`src/firmware/PinTest/` is an optional sketch that only prints the two contact pads' state
+(D11 = L, D10 = R) twice a second. Flash it to check the pads before the real firmware.
 
 ## NINA plugin
 
@@ -134,6 +137,66 @@ NINA, then:
 Settings, learned calibration, presets and session logs are kept in
 `%LocalAppData%\NINA\AutoPolarAlign\`.
 
+## First setup
+
+Do this once, after flashing and installing the plugin, before the first run. Everything
+is in the dock panel's **Advanced** section (click it to expand), which works while NINA owns
+the COM port. The serial commands in brackets do the same from a terminal with NINA closed
+(see [docs/protocol.md](docs/protocol.md)).
+
+At full step a 200:1 motor makes 40,000 steps per output turn, so small moves are invisible.
+Set **Steps** to **4000** (a tenth of a turn) for the checks below.
+
+1. **Read the controller.** Press **Read from Arduino** under *Firmware Settings*. **Apply to
+   Arduino** stays disabled until a read has worked, so it can never send the panel's own
+   defaults over yours.
+2. **Contact pads.** With nothing touching, the dock's AZ diagram shows both TCH-L and TCH-R
+   open (`GET TOUCH` → `L:0|R:0`). Touch the left pad with a wire to the Nano's GND: TCH-L
+   lights green (a terminal shows `TOUCH L`). Same for the right pad.
+3. **AZ motor direction.** Press **>** on the *X (AZ-L)* row and watch the left screw.
+   - If it moved towards the peg, set **AZ X** to **+1**; if away, **−1**. Y follows
+     automatically as the opposite sign, which is what the firmware needs. Press **Apply**.
+   - Press **>** on the *Y (AZ-R)* row too. With **AZ X = +1** the right screw must also
+     move towards the peg on **>** (with −1, on **<**). If it goes the other way, swap the two
+     wires of one coil on the right motor's plug: the firmware assumes both screws extend on
+     the same jog sign.
+   - Jog each screw back out a little afterwards (**<** with +1, **>** with −1).
+4. **ALT direction.** Press **>** on the *Z (ALT)* row. If the altitude went up, set **ALT up
+   sign** to **+1**; if down, **−1**. Press **Apply**.
+5. **Bring the screws onto the peg.** Press **Home AZ**. Each screw advances at most
+   `MAX_APPROACH` steps (20,000, about 0.5 mm of rod) and stops at its pad. If the log shows
+   `ERROR:HOME:AZ:NOTOUCHED`, the screw is further away: press **Home AZ** again until both
+   touch. The push rods must close the circuit themselves: if a pad only reacts to the GND
+   wire and never to its rod, the rods have no ground path back to the Nano.
+6. **AZ and ALT against TPPA.** Start NINA's **Three Point Polar Alignment** on its own and
+   let it reach the adjustment screen, where it tells you which way to move. Press **AZ L**:
+   the azimuth must move the way TPPA calls *left* (its azimuth error shrinks when TPPA asks
+   for left). If it moves right, swap the X and Y motor plugs **and** the D10 and D11 pad
+   wires, then repeat steps 3 and 5. Press **ALT UP** the same way: if the altitude goes down,
+   flip **ALT up sign**.
+7. **Leave the rest at the defaults.** `HOME_PRELOAD` 300 suits the brass pads (*Home
+   preload* in the panel). The plugin learns the AZ steps per arcminute and the ALT backlash
+   on its first runs; **Reset Learning** clears them if the mechanics change.
+
+Then close TPPA, set a preset's TPPA exposure and starting point, and press **Start**.
+
+## Troubleshooting
+
+| Symptom | Cause and fix |
+|---|---|
+| `avrdude: not in sync` when flashing | Wrong bootloader option: switch Processor between ATmega328P and ATmega328P (Old Bootloader). Close NINA and any serial terminal first |
+| The COM port won't open | Another program has it: NINA, the Arduino Serial Monitor or a terminal. Only one at a time |
+| `WARN:EEPROM_RESET` after flashing | Normal on a new Nano or after a settings-layout change. Redo [First setup](#first-setup) steps 3–4 |
+| **Apply to Arduino** is greyed out | Press **Read from Arduino** first |
+| `ERROR:ARGS` on `SET AZ_MAP` | The two signs must be opposite (`-1 +1` or `+1 -1`), see `AZ_MAP` in [docs/protocol.md](docs/protocol.md) |
+| A motor hums or doesn't turn | Vref too low or too high, a coil pair swapped, or no 12 V on the shield |
+| `ERROR:AZ:NOTOUCHED` / `ERROR:HOME:AZ:NOTOUCHED` | The screw didn't reach its pad within `MAX_APPROACH`. Press **Home AZ** again. If it keeps happening with the screw on the pad, the touch isn't seen: check the pad wire, and that the rod has a ground path |
+| A pad reads touching with nothing on it | The pad is shorted to the steel peg (Kapton cut through) or its wire is pinched to ground |
+| Touches flicker | Tarnished brass: clean the pads or wipe on a little contact grease |
+| `ERROR:AZ:RETRACT_STUCK` | The retract screw backed off but its pad never opened: usually a pad shorted to the peg, as above |
+| The mount moves the wrong way during a run | Redo [First setup](#first-setup) steps 3, 4 and 6 |
+| TPPA timeouts, or a run that ends without converging | Check that TPPA works on its own (plate solving, the mount can slew to the start point). Clouds make TPPA stall; the plugin stops after its timeout |
+
 ### Building
 
 ```powershell
@@ -156,7 +219,7 @@ dotnet test  -c Release src\nina-plugin\AutoPolarAlign.Tests\AutoPolarAlign.Test
 | Path | What |
 |---|---|
 | `src/firmware/AutoPolarAlign/` | Arduino firmware |
-| `src/firmware/PinTest/` | Wiring check sketch |
+| `src/firmware/PinTest/` | Contact-pad check sketch (D11/D10), optional |
 | `src/nina-plugin/AutoPolarAlign.NinaPlugin/` | NINA plugin (.NET 8, WPF) |
 | `src/nina-plugin/AutoPolarAlign.Tests/` | xUnit tests |
 | `external/AstroCore/` | Shared code (submodule) |

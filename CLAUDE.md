@@ -1,5 +1,8 @@
 # AutoPolarAlign
 
+> Instructions for an AI coding assistant (Claude Code): project layout, build and deploy commands.
+> Building the hardware? Start at [README.md](README.md).
+
 ## Memory (maintainer only)
 
 **Skip this section if `.claude/memory/` does not exist**, which is the case in any public
@@ -90,7 +93,7 @@ AutoPolarAlign\                            (repo root)
         │
         └── AutoPolarAlign.Tests\          xUnit test project (.NET 8)
             ├── AutoPolarAlign.Tests.csproj
-            ├── AlignmentLoopTests.cs      AlignmentLoop tests (suite total 161, all passing)
+            ├── AlignmentLoopTests.cs      AlignmentLoop tests (suite total 166, all passing)
             ├── PluginSettingsPersistenceTests.cs
             │                              9 tests: settings/calibration file split, migration,
             │                              anti-clobber guard, .tmp recovery
