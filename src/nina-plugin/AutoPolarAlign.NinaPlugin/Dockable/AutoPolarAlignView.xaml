@@ -727,10 +727,12 @@
                         <TextBox   Grid.Row="3" Grid.Column="5" Text="{Binding FwBacklashZ}" FontSize="11" Margin="2,2"/>
                     </Grid>
                     <StackPanel Orientation="Horizontal" Margin="0,3,0,0">
-                        <TextBlock Text="AZ X:" Style="{StaticResource Lbl}" Margin="0,0,3,0"/>
+                        <TextBlock Text="AZ X:" Style="{StaticResource Lbl}" Margin="0,0,3,0"
+                                   ToolTip="AZ map: the JOG sign that drives the X (left) screw towards the peg. Y is always the opposite sign."/>
                         <ComboBox Width="42" ItemsSource="{Binding AzMapOptions}" SelectedItem="{Binding FwAzMapX}" FontSize="11"/>
                         <TextBlock Text=" Y:" Style="{StaticResource Lbl}" Margin="4,0,3,0"/>
-                        <ComboBox Width="42" ItemsSource="{Binding AzMapOptions}" SelectedItem="{Binding FwAzMapY}" FontSize="11"/>
+                        <TextBlock Text="{Binding FwAzMapY, StringFormat=+0;-0}" Style="{StaticResource Lbl}" VerticalAlignment="Center"
+                                   ToolTip="Always the opposite of X (set by the X choice)."/>
                     </StackPanel>
                     <StackPanel Orientation="Horizontal" Margin="0,3,0,0">
                         <TextBlock Text="Microstep:" Style="{StaticResource Lbl}" Margin="0,0,3,0"/>

@@ -78,15 +78,18 @@ public sealed class AutoPolarAlignVM : DockableVM
 
     // ── Firmware config (loaded from GET CONFIG on connect) ───────────────────
 
-    private int  _fwSpeedX = 200, _fwSpeedY = 200, _fwSpeedZ = 200;
-    private int  _fwAccelX = 100, _fwAccelY = 100, _fwAccelZ = 100;
+    // Defaults match the firmware's (config.h), so the panel never shows values the controller doesn't have.
+    // Apply stays disabled until GET CONFIG has filled them in from the controller (_fwConfigRead).
+    private int  _fwSpeedX = 1500, _fwSpeedY = 1500, _fwSpeedZ = 1500;
+    private int  _fwAccelX = 2000, _fwAccelY = 2000, _fwAccelZ = 2000;
     private int  _fwBacklashX, _fwBacklashY, _fwBacklashZ;
-    private int  _fwAzMapX = 1, _fwAzMapY = -1;
-    private int  _fwMicrostep = 8;
+    private int  _fwAzMapX = -1, _fwAzMapY = 1;
+    private int  _fwMicrostep = 1;
     private int  _fwMaxApproach = 20000;
     private int  _fwAltUpSign  = -1;
     private int  _fwHomePreload = 300;
     private bool _fwHasHomePreload;   // firmware ≥ 1.3 reported HOME_PRELOAD in GET CONFIG
+    private bool _fwConfigRead;       // GET CONFIG succeeded since the last connect: Apply is allowed
 
     public int FwSpeedX       { get => _fwSpeedX;      set { _fwSpeedX      = value; RaisePropertyChanged(); } }
     public int FwSpeedY       { get => _fwSpeedY;      set { _fwSpeedY      = value; RaisePropertyChanged(); } }
@@ -97,8 +100,10 @@ public sealed class AutoPolarAlignVM : DockableVM
     public int FwBacklashX    { get => _fwBacklashX;   set { _fwBacklashX   = value; RaisePropertyChanged(); } }
     public int FwBacklashY    { get => _fwBacklashY;   set { _fwBacklashY   = value; RaisePropertyChanged(); } }
     public int FwBacklashZ    { get => _fwBacklashZ;   set { _fwBacklashZ   = value; RaisePropertyChanged(); } }
-    public int FwAzMapX       { get => _fwAzMapX;      set { _fwAzMapX      = value; RaisePropertyChanged(); } }
-    public int FwAzMapY       { get => _fwAzMapY;      set { _fwAzMapY      = value; RaisePropertyChanged(); } }
+    /// <summary>JOG sign that drives the X (left) screw towards the peg. The firmware's MOVE AZ needs the Y
+    /// sign to be its opposite (Y's retract direction), so setting X sets Y as well.</summary>
+    public int FwAzMapX       { get => _fwAzMapX;      set { _fwAzMapX = value; _fwAzMapY = -value; RaisePropertyChanged(); RaisePropertyChanged(nameof(FwAzMapY)); } }
+    public int FwAzMapY       { get => _fwAzMapY;      private set { _fwAzMapY = value; RaisePropertyChanged(); } }
     public int FwMicrostep    { get => _fwMicrostep;   set { _fwMicrostep   = value; RaisePropertyChanged(); } }
     public int FwMaxApproach  { get => _fwMaxApproach; set { _fwMaxApproach = value; RaisePropertyChanged(); } }
     public int FwAltUpSign    { get => _fwAltUpSign;   set { _fwAltUpSign   = value; RaisePropertyChanged(); } }
@@ -252,7 +257,7 @@ public sealed class AutoPolarAlignVM : DockableVM
         ResetLearningCommand    = new RelayCommand(ResetLearning,         () => !IsRunning);
         StopCommand             = new RelayCommand(StopLoop,              () => IsRunning);
         RefreshPositionsCommand = new AsyncRelayCommand(RefreshPositionsAsync, () => IsConnected && !IsMoving);
-        ApplyFirmwareCommand    = new AsyncRelayCommand(ApplyFirmwareAsync,  () => IsConnected && !IsMoving);
+        ApplyFirmwareCommand    = new AsyncRelayCommand(ApplyFirmwareAsync,  () => IsConnected && !IsMoving && _fwConfigRead);
         ReadFirmwareCommand     = new AsyncRelayCommand(ReadFirmwareAsync,   () => IsConnected && !IsMoving);
         MoveAzLCommand          = new AsyncRelayCommand(() => MoveAzManualAsync("L"),    () => IsConnected && !IsMoving);
         MoveAzRCommand          = new AsyncRelayCommand(() => MoveAzManualAsync("R"),    () => IsConnected && !IsMoving);
@@ -387,6 +392,7 @@ public sealed class AutoPolarAlignVM : DockableVM
             _ = OnConnectedAsync();
             return;
         }
+        _fwConfigRead = false;
         StatusText = Connection.State == ConnectionState.Disconnected
             ? "Disconnected." : "Controller disconnected — waiting for it to come back.";
         _loop = null;
@@ -525,7 +531,12 @@ public sealed class AutoPolarAlignVM : DockableVM
 
     private async Task ApplyFirmwareAsync()
     {
-        if (!IsConnected) return;
+        if (!IsConnected || !_fwConfigRead) return;
+        if (FwAzMapX == FwAzMapY)
+        {
+            WriteToLog("Not applied: AZ map X and Y must have opposite signs, or both screws drive into the peg together.");
+            return;
+        }
         var ct = CancellationToken.None;
         await _serial.SendAsync($"SET SPEED X {FwSpeedX}",    ct);
         await _serial.SendAsync($"SET SPEED Y {FwSpeedY}",    ct);
@@ -576,8 +587,11 @@ public sealed class AutoPolarAlignVM : DockableVM
                     var parts = val.Split(',');
                     if (parts.Length == 2)
                     {
-                        FwAzMapX = parts[0].Trim().Contains('-') ? -1 : 1;
+                        // Show what the controller holds, even an invalid same-sign pair (Apply refuses it).
+                        _fwAzMapX = parts[0].Trim().Contains('-') ? -1 : 1;
+                        RaisePropertyChanged(nameof(FwAzMapX));
                         FwAzMapY = parts[1].Trim().Contains('-') ? -1 : 1;
+                        _fwConfigRead = true;
                     }
                     break;
                 case "MAX_APPROACH": if (int.TryParse(val, out int ma)) FwMaxApproach = ma; break;
@@ -586,6 +600,7 @@ public sealed class AutoPolarAlignVM : DockableVM
             }
         }
         FwHasHomePreload = hasPreload;
+        InvokeOnUI(CommandManager.InvalidateRequerySuggested);   // Apply may now be enabled
     }
 
     private void ParsePositions(string pos)

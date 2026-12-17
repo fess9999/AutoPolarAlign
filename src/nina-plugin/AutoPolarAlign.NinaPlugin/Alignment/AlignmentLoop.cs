@@ -203,7 +203,7 @@ public sealed class AlignmentLoop
 
         Diagnostic?.Invoke(
             $"Post-move read policy: discard TPPA results received before a move's DONE, then skip " +
-            $"{Math.Max(0, _settings.PostMoveResultsToSkip)} received after it (TEMPORARY item-15 workaround: " +
+            $"{Math.Max(0, _settings.PostMoveResultsToSkip)} received after it (" +
             $"the first one comes from an exposure TPPA started while the motors were running). " +
             $"Lines tagged [post-move #I.K].");
 

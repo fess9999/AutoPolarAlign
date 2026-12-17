@@ -1,36 +1,31 @@
-// PinTest — standalone touch-pin diagnostic
-// Reads A0..A3 with internal pull-ups and prints digital + analog values.
+// PinTest — standalone check of the two AZ contact pads, before flashing the real firmware.
 //
-// Interpreting analog counts (rail ~4.5V over USB → ~920 counts = healthy HIGH):
-//   ~900-1023  pull-up holding HIGH  → pin healthy, not touching
-//   ~0-50      pin pulled to GND     → touching, OR shorted/damaged if nothing connected
-//   in between marginal / noisy / partial short
+// Reads D11 (left pad) and D10 (right pad) with the internal pull-ups, the same way the
+// AutoPolarAlign firmware does, and prints their state twice a second:
+//   L:1  = the left pad is pulled to GND (a push rod is touching it, or it is shorted)
+//   L:0  = open (pull-up holds the pin HIGH)
 //
-// Digital column: 1 = LOW (touching), 0 = HIGH (idle), matching firmware convention.
+// Test: touch each pad with a wire to the Nano's GND, then bring each push rod onto its pad.
+// Each must read 1 only while touching. A pad that reads 1 with nothing touching is shorted to
+// the peg (check the Kapton); one that never reads 1 from its rod has no ground path back to
+// the Nano (see "AZ contact sensors" in hardware/README.md).
+// The motors stay off: this sketch never drives the shield.
 
-const uint8_t PINS[] = { A0, A1, A2, A3 };
-const char*   NAMES[] = { "A0", "A1", "A2", "A3" };
-const uint8_t N = 4;
+const uint8_t PIN_L = 11;   // AZ left contact  (config.h PIN_TOUCH_L)
+const uint8_t PIN_R = 10;   // AZ right contact (config.h PIN_TOUCH_R)
 
 void setup() {
     Serial.begin(115200);
-    for (uint8_t i = 0; i < N; i++) pinMode(PINS[i], INPUT_PULLUP);
+    pinMode(PIN_L, INPUT_PULLUP);
+    pinMode(PIN_R, INPUT_PULLUP);
     delay(50);
-    Serial.println(F("PinTest ready — A0..A3 INPUT_PULLUP"));
+    Serial.println(F("PinTest ready: D11 = L, D10 = R, 1 = touching"));
 }
 
 void loop() {
-     for (uint8_t i = 0; i < N; i++) pinMode(PINS[i], INPUT_PULLUP);
-     
-    for (uint8_t i = 0; i < N; i++) {
-        int adc = analogRead(PINS[i]);          // 0..1023
-        int dig = (digitalRead(PINS[i]) == LOW) ? 1 : 0;
-        Serial.print(NAMES[i]);
-        Serial.print(F(": adc="));
-        Serial.print(adc);
-        Serial.print(F(" dig="));
-        Serial.print(dig);
-        Serial.print(i < N - 1 ? F("  |  ") : F("\n"));
-    }
-    delay(1000);
+    Serial.print(F("L:"));
+    Serial.print(digitalRead(PIN_L) == LOW ? 1 : 0);
+    Serial.print(F("  R:"));
+    Serial.println(digitalRead(PIN_R) == LOW ? 1 : 0);
+    delay(500);
 }

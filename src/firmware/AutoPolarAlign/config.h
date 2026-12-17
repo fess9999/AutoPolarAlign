@@ -34,7 +34,8 @@
 
 // ── Firmware identity ────────────────────────────────────────────────────────
 #define FW_NAME    "APA"
-#define FW_VERSION "1.3"   // 1.3: HOME AZ stops each screw at contact, then preloads both together
+#define FW_VERSION "1.4"   // 1.4: SET AZ_MAP refuses a same-sign pair (y must be -x); TMC commands off (D10 = pad)
+                           // 1.3: HOME AZ stops each screw at contact, then preloads both together
                            //      (SET HOME_PRELOAD, kept in EEPROM outside FirmwareConfig)
                            // 1.2: AZ moves report approach/clear steps and screw positions;
                            //      TOUCH/RELEASE carry X/Y positions

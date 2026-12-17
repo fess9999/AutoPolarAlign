@@ -158,7 +158,7 @@ public sealed class TppaResult
     public DateTime ReceivedAt  { get; init; }
 
     /// <summary>
-    /// Converts a signed <see cref="TppaAlignmentResponse"/> (positive = L / UP)
+    /// Converts a signed <see cref="TppaAlignmentResponse"/> (positive = L / DOWN)
     /// into the magnitude + direction form used by the alignment algorithm.
     /// </summary>
     public static TppaResult From(TppaAlignmentResponse r) => new()

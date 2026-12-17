@@ -195,10 +195,14 @@ static void handleSetMicrostep() {
 }
 
 static void handleSetAzMap() {
-    // SET AZ_MAP +1/-1 +1/-1
+    // SET AZ_MAP <x> <y>: x = the JOG sign that drives X towards the peg; y = Y's sign in MOVE AZ, which is
+    // its RETRACT direction, so it must be -x (SEEK and HOME AZ extend both screws with x). A same-sign pair
+    // would drive both screws into the peg at once in MOVE AZ: refused.
     if (tokenCount < 4) { replyErr(F("ARGS")); return; }
-    gConfig.az_map_x = (int8_t)tokenLong(2);
-    gConfig.az_map_y = (int8_t)tokenLong(3);
+    long mx = tokenLong(2), my = tokenLong(3);
+    if ((mx != 1 && mx != -1) || my != -mx) { replyErr(F("ARGS")); return; }
+    gConfig.az_map_x = (int8_t)mx;
+    gConfig.az_map_y = (int8_t)my;
     configSave();
     replyOK();
 }
@@ -500,9 +504,12 @@ void serialDispatch(char* buf, uint8_t len) {
     else if (tokenIs(0, "GET")  && tokenIs(1, "POS"))     handleGetPos();
     else if (tokenIs(0, "GET")  && tokenIs(1, "CONFIG"))  handleGetConfig();
     else if (tokenIs(0, "GET")  && tokenIs(1, "BACKLASH"))handleGetBacklash();
-    else if (tokenIs(0, "GET")  && tokenIs(1, "TMC"))     tmcPrintStatus();
-    else if (tokenIs(0, "SET")  && tokenIs(1, "TMC"))     tmcApply();
-    else if (tokenIs(0, "TEST") && tokenIs(1, "TMC"))     tmcLoopbackTest();
+    // GET/SET/TEST TMC are off: the drivers are DRV8825 (no UART), and the TMC2208 code drives D9 and
+    // reconfigures D10, which is the right contact pad (PIN_TOUCH_R). Re-enable only with TMC2208 drivers
+    // and PIN_TMC_RX moved to a free pin.
+    // else if (tokenIs(0, "GET")  && tokenIs(1, "TMC"))     tmcPrintStatus();
+    // else if (tokenIs(0, "SET")  && tokenIs(1, "TMC"))     tmcApply();
+    // else if (tokenIs(0, "TEST") && tokenIs(1, "TMC"))     tmcLoopbackTest();
     else if (tokenIs(0, "MOVE") && tokenIs(1, "AZ")  && (tokenIs(2, "L") || tokenIs(2, "R")))
                                                            handleMoveAzDirected();
     else if (tokenIs(0, "MOVE") && tokenIs(1, "ALT") && (tokenIs(2, "UP") || tokenIs(2, "DOWN")))
