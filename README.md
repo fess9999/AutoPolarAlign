@@ -66,7 +66,7 @@ AutoPolarAlign plugin ──USB serial──► Arduino Nano + CNC Shield ──
 | Shield | CNC Shield V4 (Nano version) |
 | Drivers | 3× DRV8825, full step (MS1–MS3 low) |
 | Motors | 3× NEMA 17 worm-gear stepper, 200:1 (e.g. 5840-42BY, ~7 N·m), run at 12 V |
-| AZ contact sensors | Two steel plates on the printed azimuth peg, one per AZ push rod. The grounded push rod touches its plate and pulls the input to GND |
+| AZ contact sensors | Two brass pads on the mount's steel azimuth peg, insulated from it with Kapton, one per AZ push rod. The grounded push rod touches its pad and pulls the input to GND |
 | Power | **12 V** supply for the shield (this CNC Shield V4 takes 12 V only). The shield's power line to the Nano is unsoldered, so the Nano runs from USB only and the motor supply stays separate from it |
 
 The printed parts, bought parts and print settings are in [hardware/](hardware/README.md):
