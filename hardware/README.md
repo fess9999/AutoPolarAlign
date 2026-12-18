@@ -127,9 +127,11 @@ steel peg that screws into the head with M6. A brass pad on each side of the peg
 contact. Do this first, while the peg is easy to reach:
 
 1. Wrap the peg in Kapton tape, straight round.
-2. Cut two pads from the brass strip, about 11 mm × 20 mm (around the peg × along it). Curve
-   each into a shell that wraps about **150°** of the peg, leaving two gaps of about 2 mm
-   between them, front and back. File the edges smooth. Solder a wire to each pad.
+2. Cut two pads from the brass strip, about 11 mm × 25 mm (around the peg × along it, the
+   full width of the strip). 25 mm suits this build's peg: on another pier or tripod, check
+   that the pads cover the height where the push rods meet your peg. Curve each into a
+   shell that wraps about **150°** of the peg, leaving two gaps of about 2 mm between them,
+   front and back. File the edges smooth. Solder a wire to each pad.
 3. Slide the printed **Peg Washer** over the foot of the peg. Its two **splitters** fit in
    the gaps: they position the pads and keep them apart. It also catches a pad if the glue
    ever lets go under the push rod, so a loose pad can't drop and short.
@@ -150,7 +152,7 @@ contact. Do this first, while the peg is easy to reach:
 1. **Disconnect the shield's 12 V feed to the Nano** before the Nano goes on. The shield
    powers the Nano from the motor supply through a small regulator. If that regulator fails
    it puts 12 V on the Nano and kills it (it happened to the first Nano in this build). On
-   that build the link removed was the small SMD diode beside the barrel jack. Your board
+   that build it was most likely the small SMD diode beside the barrel jack. Your board
    may differ, so **test it**: with the Nano fitted, 12 V connected and USB unplugged, the
    Nano's power LED must stay off and its 5V pin must read 0 V. The Nano then runs from USB
    only.
