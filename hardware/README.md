@@ -32,10 +32,11 @@ The model:
 |---|---|
 | [Onshape, version v1.2](https://cad.onshape.com/documents/6aabb251c06fb8d4a211ed7f/v/9d1e22f4c54143e09b458897/e/8c6e0f940a75dbc122ab8a1d) | The source model (Part Studio **PA**). Copy the document to edit it |
 | `step/` | One STEP AP242 file per printed part. Each file declares its own unit (metres or mm), which CAD and slicers read |
-| [Releases](https://github.com/fess9999/AutoPolarAlign/releases) | `AutoPolarAlign-hardware-v1.2-stl.zip`: one STL per printed part, in mm |
+| [Releases](https://github.com/fess9999/AutoPolarAlign/releases) | `AutoPolarAlign-hardware-v1.2-stl.zip`: one STL per printed part, in mm, already in print orientation |
 
 The STLs are only on the release page because they are large (75 MB). File names
-end in the quantity to print, e.g. `az-coupler_x2`.
+end in the quantity to print, e.g. `az-coupler_x2`. Each STL is already turned to print,
+flat face on the bed, so it can go straight into the slicer.
 
 ## Printed parts
 
@@ -43,8 +44,8 @@ PETG, 15 % infill. Load-bearing parts get 8 walls (perimeters), the rest 4.
 
 | Part | Qty | Walls | Infill | Notes |
 |---|---|---|---|---|
-| Left Bracket | 1 | 8 | 15 % | |
-| Right Bracket | 1 | 8 | 15 % | |
+| Left Bracket | 1 | 8 | 15 % | The STL lies with its long arm flat on the bed, 66 mm tall. The prototype was printed on its other big face, which needs supports under the whole arm |
+| Right Bracket | 1 | 8 | 15 % | As the Left Bracket |
 | Left Az Motor Plate | 1 | 8 | 15 % | |
 | Right Az Motor Plate | 1 | 8 | 15 % | |
 | Alt Motor Plate | 1 | 8 | 15 % | |
