@@ -99,16 +99,28 @@ here died.
 
 ## Firmware
 
-`src/firmware/AutoPolarAlign/` is an Arduino sketch that needs the
+**Prebuilt:** each [release](https://github.com/fess9999/AutoPolarAlign/releases) has
+`AutoPolarAlign-firmware-<version>.zip` with the firmware as a `.hex`, plus the PinTest
+sketch (below). Flash it with avrdude (it comes with the Arduino IDE, or get it from
+[its releases](https://github.com/avrdudes/avrdude/releases)):
+
+```
+avrdude -c arduino -p atmega328p -P COM5 -b 115200 -D -U flash:w:AutoPolarAlign-1.4.hex:i
+```
+
+Use your Nano's COM port. `-b 57600` is for a Nano with the old bootloader: if 115200 gives
+`not in sync`, try 57600.
+
+**From source:** `src/firmware/AutoPolarAlign/` is an Arduino sketch that needs the
 [AccelStepper](https://www.airspayce.com/mikem/arduino/AccelStepper/) library. Flash it
 from the Arduino IDE:
 
 - Board **Arduino Nano**, Processor **ATmega328P** or **ATmega328P (Old Bootloader)**: many
   CH340 clones need the old one. `avrdude: not in sync: resp=0x41` means the wrong one, so
   try the other.
-- Close the Serial Monitor (and NINA) first. The port must be free.
-- Settings (speeds, AZ direction map, ALT up-sign, backlash) live in EEPROM and survive
-  re-flashing.
+
+Either way, close the Serial Monitor and NINA first, so the port is free. Settings
+(speeds, AZ direction map, ALT up-sign, backlash) live in EEPROM and survive re-flashing.
 
 The firmware speaks a line-based ASCII protocol at 115200 baud. `IDENTIFY` answers
 `APA:<version>`. The full command set, for testing axes by hand from a serial terminal,
@@ -128,9 +140,11 @@ Requirements:
 - **Three Point Polar Alignment** plugin
 - **Advanced API** plugin (ninaAPI) with its WebSocket server enabled (default port 1888)
 
-Install: build the plugin (below) or take the DLL from a release, and put
-`AutoPolarAlign.NinaPlugin.dll` in `%LocalAppData%\NINA\Plugins\3.0.0\AutoPolarAlign\`. Restart
-NINA, then:
+Install: unzip `AutoPolarAlign-plugin-<version>.zip` from a
+[release](https://github.com/fess9999/AutoPolarAlign/releases) into
+`%LocalAppData%\NINA\Plugins\3.0.0\`. It holds an `AutoPolarAlign` folder with
+`AutoPolarAlign.NinaPlugin.dll`. Or build the plugin ([Building](#building)), which copies the
+DLL there for you. Restart NINA, then:
 
 1. **Options → Plugins → AutoPolarAlign:** choose the COM port. It connects automatically
    at NINA start and after a re-plug.
@@ -191,7 +205,7 @@ Then close TPPA, set a preset's TPPA exposure and starting point, and press **St
 
 | Symptom | Cause and fix |
 |---|---|
-| `avrdude: not in sync` when flashing | Wrong bootloader option: switch Processor between ATmega328P and ATmega328P (Old Bootloader). Close NINA and any serial terminal first |
+| `avrdude: not in sync` when flashing | Wrong bootloader option: switch Processor between ATmega328P and ATmega328P (Old Bootloader), or with avrdude `-b` between 115200 and 57600. Close NINA and any serial terminal first |
 | The COM port won't open | Another program has it: NINA, the Arduino Serial Monitor or a terminal. Only one at a time |
 | `WARN:EEPROM_RESET` after flashing | Normal on a new Nano or after a settings-layout change. Redo [First setup](#first-setup) steps 3–4 |
 | **Apply to Arduino** is greyed out | Press **Read from Arduino** first |
