@@ -12,9 +12,10 @@ are fitted. On the author's rig, runs starting tens of arcminutes out usually fi
 10–25″ total error in 1–5 iterations (2–6 minutes), East or West of the meridian.
 
 > **Safety.** These motors produce about 7 N·m at the screw. They will happily bend a bracket or
-> strip a thread if the wiring, direction settings or travel limits are wrong. Test every axis
-> with small `JOG` moves and the scope off the mount before the first automatic run, and keep the
-> power switch within reach.
+> strip a thread if the wiring, the direction settings or the travel limits (`MAX_APPROACH` in
+> the firmware, **Max steps** in the plugin) are wrong. Do [First setup](#first-setup) steps 1–5
+> with small jogs and the scope off the mount; only step 6 needs the scope on and a clear sky.
+> Keep the power switch within reach.
 
 ## Screenshots
 
@@ -67,7 +68,7 @@ AutoPolarAlign plugin ──USB serial──► Arduino Nano + CNC Shield ──
 | Drivers | 3× DRV8825, full step (MS1–MS3 low) |
 | Motors | 3× NEMA 17 worm-gear stepper, 200:1 (e.g. 5840-42BY, ~7 N·m), run at 12 V |
 | AZ contact sensors | Two brass pads on the mount's steel azimuth peg, insulated from it with Kapton, one per AZ push rod. A ground wire from the shield to a bracket bolt grounds the mount and rods, so a rod touching its pad pulls the input to GND |
-| Power | **12 V** supply for the shield (this CNC Shield V4 takes 12 V only). The shield's power line to the Nano is unsoldered, so the Nano runs from USB only and the motor supply stays separate from it |
+| Power | **12 V** supply for the shield (this CNC Shield V4 takes 12 V only). The shield's power line to the Nano must be cut ([assembly step 4](hardware/README.md#4-the-board)), so the Nano runs from USB only and the motor supply stays separate from it |
 
 The printed parts, bought parts, fasteners, print settings and a step-by-step **assembly
 guide** are in [hardware/](hardware/README.md): STEP files in the repo, STLs on the release
@@ -91,18 +92,30 @@ Left and right are as seen from the push-bolt side, facing north. The full wirin
 in the [assembly guide](hardware/README.md#7-wiring).
 
 This shield variant has STEP on D5/D6/D7 and DIR on D2/D3/D4. Check `config.h` against
-your board: if no motor moves, try swapping those two sets of defines.
+your board: if no motor moves, try swapping those two sets of defines. That needs a build
+from source: the prebuilt `.hex` has this board's pins.
 
 **Set the DRV8825 current limit before connecting the motors.** Vref = I × 5 × Rs
 (Rs = 0.1 Ω), so **0.65 V for a 1.3 A motor**. A wrong Vref is how the first set of drivers
 here died.
 
+- Check the small resistors on the driver read **R100** (0.1 Ω). If they don't, redo the sum
+  with their value.
+- Fit each driver the right way round: its **EN** pin goes to the shield's **EN** marking. A
+  reversed DRV8825 dies the moment power goes on.
+- Measure with 12 V on and the motors unplugged: meter between the driver's trimpot and
+  GND. Turn the pot with an insulated screwdriver, a little at a time.
+- **Never plug or unplug a motor with 12 V on.** It kills the driver.
+
 ## Firmware
 
-**Prebuilt:** each [release](https://github.com/fess9999/AutoPolarAlign/releases) has
+**Prebuilt:** the software release
+([v1.0.0](https://github.com/fess9999/AutoPolarAlign/releases/tag/v1.0.0)) has
 `AutoPolarAlign-firmware-<version>.zip` with the firmware as a `.hex`, plus the PinTest
-sketch (below). Flash it with avrdude (it comes with the Arduino IDE, or get it from
-[its releases](https://github.com/avrdudes/avrdude/releases)):
+sketch (below). The `hardware-v…` releases only hold the STLs. Flash it with avrdude. It
+comes with the Arduino IDE but isn't on the PATH: it's in
+`%LocalAppData%\Arduino15\packages\arduino\tools\avrdude\<version>\bin\`. Or get it from
+[its releases](https://github.com/avrdudes/avrdude/releases):
 
 ```
 avrdude -c arduino -p atmega328p -P COM5 -b 115200 -D -U flash:w:AutoPolarAlign-1.4.hex:i
@@ -137,11 +150,12 @@ defaults. That's expected. Then set up the directions, see [First setup](#first-
 Requirements:
 
 - [N.I.N.A.](https://nighttime-imaging.eu/) 3.x
-- **Three Point Polar Alignment** plugin
-- **Advanced API** plugin (ninaAPI) with its WebSocket server enabled (default port 1888)
+- **Three Point Polar Alignment** plugin (tested with 2.2.6.2)
+- **Advanced API** plugin (ninaAPI, tested with 2.2.15.1) with its WebSocket server enabled
+  (default port 1888). The plugin talks to its v2 TPPA socket, `ws://localhost:1888/v2/tppa`
 
-Install: unzip `AutoPolarAlign-plugin-<version>.zip` from a
-[release](https://github.com/fess9999/AutoPolarAlign/releases) into
+Install: unzip `AutoPolarAlign-plugin-<version>.zip` from the software release
+([v1.0.0](https://github.com/fess9999/AutoPolarAlign/releases/tag/v1.0.0)) into
 `%LocalAppData%\NINA\Plugins\3.0.0\`. It holds an `AutoPolarAlign` folder with
 `AutoPolarAlign.NinaPlugin.dll`. Or build the plugin ([Building](#building)), which copies the
 DLL there for you. Restart NINA, then:
@@ -149,7 +163,8 @@ DLL there for you. Restart NINA, then:
 1. **Options → Plugins → AutoPolarAlign:** choose the COM port. It connects automatically
    at NINA start and after a re-plug.
 2. Set the TPPA exposure, filter and starting point, and the alignment levels. Save them
-   as presets (e.g. *East*, *West*).
+   as presets (e.g. *East*, *West*). The default starting point, azimuth 300° and altitude
+   45°, is a clear patch of the author's sky: pick one that's clear from your site.
 3. Run from the **AutoPolarAlign** dock panel in Imaging, or add the **AutoPolarAlign**
    instruction to a sequence. The instruction checks the controller, camera, mount, TPPA and
    Advanced API are all present before it runs.
@@ -175,15 +190,21 @@ Set **Steps** to **4000** (a tenth of a turn) for the checks below.
    lights green (a terminal shows `TOUCH L`). Same for the right pad.
 3. **AZ motor direction.** Press **>** on the *X (AZ-L)* row and watch the left screw.
    - If it moved towards the peg, set **AZ X** to **+1**; if away, **−1**. Y follows
-     automatically as the opposite sign, which is what the firmware needs. Press **Apply**.
+     automatically as the opposite sign, which is what the firmware needs. Press **Apply to
+     Arduino**.
    - Press **>** on the *Y (AZ-R)* row too. With **AZ X = +1** the right screw must also
      move towards the peg on **>** (with −1, on **<**). If it goes the other way, swap the two
      wires of one coil on the right motor's plug: the firmware assumes both screws extend on
      the same jog sign.
    - Jog each screw back out a little afterwards (**<** with +1, **>** with −1).
 4. **ALT direction.** Press **>** on the *Z (ALT)* row. If the altitude went up, set **ALT up
-   sign** to **+1**; if down, **−1**. Press **Apply**.
-5. **Bring the screws onto the peg.** Press **Home AZ**. Each screw advances at most
+   sign** to **+1**; if down, **−1**. Press **Apply to Arduino**.
+5. **Bring the screws onto the peg.** First by hand: jog each screw towards the peg in
+   4000-step jogs and watch it. When the rod meets its pad, its TCH light must come on. If
+   the rod visibly touches and TCH stays dark, **stop**: the ground path is broken, and
+   **Home AZ** would drive the screw into the peg with nothing to stop it. Check the meter
+   test in [assembly step 5](hardware/README.md#5-push-rods-and-az-motors). Jog
+   both screws back a little, then press **Home AZ**. Each screw advances at most
    `MAX_APPROACH` steps (20,000, about 0.5 mm of rod) and stops at its pad. If the log shows
    `ERROR:HOME:AZ:NOTOUCHED`, the screw is further away: press **Home AZ** again until both
    touch. The push rods must close the circuit themselves: if a pad only reacts to the GND
@@ -193,8 +214,9 @@ Set **Steps** to **4000** (a tenth of a turn) for the checks below.
    let it reach the adjustment screen, where it tells you which way to move. Press **AZ L**:
    the azimuth must move the way TPPA calls *left* (its azimuth error shrinks when TPPA asks
    for left). If it moves right, swap the X and Y motor plugs **and** the D10 and D11 pad
-   wires, then repeat steps 3 and 5. Press **ALT UP** the same way: if the altitude goes down,
-   flip **ALT up sign**.
+   wires, then repeat steps 3 and 5. From then on the screw on X and D11 is the one on your
+   right: where these docs say *left*, read *the X screw*. Press **ALT UP** the same way: if
+   the altitude goes down, flip **ALT up sign**.
 7. **Leave the rest at the defaults.** `HOME_PRELOAD` 300 suits the brass pads (*Home
    preload* in the panel). The plugin learns the AZ steps per arcminute and the ALT backlash
    on its first runs; **Reset Learning** clears them if the mechanics change.

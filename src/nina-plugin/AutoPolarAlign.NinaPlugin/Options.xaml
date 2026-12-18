@@ -135,8 +135,8 @@
                             ToolTip="Save all current settings as a named preset"/>
                 </Grid>
 
-                <!-- ── Advanced API / TPAA Imaging ── -->
-                <TextBlock Text="Advanced API / TPAA Imaging" Style="{StaticResource OptH}"/>
+                <!-- ── Advanced API / TPPA Imaging ── -->
+                <TextBlock Text="Advanced API / TPPA Imaging" Style="{StaticResource OptH}"/>
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="140"/>

@@ -79,7 +79,7 @@ check the description, not just the link.
 | 5840-42BY worm-gear stepper, **200:1, single shaft** | 3 | NEMA 17, **1.3 A** rated current, max 7 N·m, rated 12–24 V but run at 12 V here. They come with a cable with bare ends. Two for AZ, one for ALT. About €33 each in 2026 ([example source](https://www.aliexpress.com/item/1005009935366305.html): pick **"Single shaft"** and **"Gearbox ratio 200"**. The listing photo shows 1:50, and the plugin's defaults assume 200:1) |
 | 12 V power supply | 1 | **12 V, 3 A**, plug **5.5 × 2.1 mm, centre positive** (the shield's barrel jack). 12 V only: the shield is not rated above it |
 | USB cable | 1 | For the Nano: Mini-B on the usual Nano 3.0. The housing's USB cut-out fits a Mini-B Nano; a USB-C Nano needs a changed wall |
-| Dupont connectors | 3 × 4-pin, 3 × 1-pin | To plug the motor cables, the two pad wires and the ground wire onto the shield's pin headers |
+| Dupont connectors | 3 × 4-pin, 3 × 1-pin | **Female** housings with crimp pins, to plug the motor cables, the two pad wires and the ground wire onto the shield's pin headers |
 | AZ push rods | 2 | M6 stainless threaded rod, cut to about 50 mm. They replace the mount's own azimuth push bolts |
 | Brass strip | 1 | 25 mm wide, 0.25–0.3 mm thick. Makes the two contact pads |
 | Kapton (polyimide) tape | 1 roll | About 30 mm wide, silicone adhesive. Insulates the pads from the steel peg |
@@ -87,6 +87,10 @@ check the description, not just the link.
 | Screws, nuts, washers | | See [Fasteners](#fasteners) |
 | Hook-up wire | | Two wires from the contact pads to the shield, one ground wire to the mount, with a ring terminal for an M6 bolt |
 | Grease | | A little, for the motor plates' dovetails |
+
+**Tools:** a multimeter (Vref, the power-link test, the ground path), a soldering iron, a
+Dupont crimp tool, a heat gun or lighter for the heat-shrink, a hacksaw and file (push rods,
+pads), and hex keys for M3–M6 screws plus 2 mm for the M4 grub screws.
 
 ## Fasteners
 
@@ -154,13 +158,16 @@ contact. Do this first, while the peg is easy to reach:
    powers the Nano from the motor supply through a small regulator. If that regulator fails
    it puts 12 V on the Nano and kills it (it happened to the first Nano in this build). On
    that build it was most likely the small SMD diode beside the barrel jack. Your board
-   may differ, so **test it**: with the Nano fitted, 12 V connected and USB unplugged, the
-   Nano's power LED must stay off and its 5V pin must read 0 V. The Nano then runs from USB
+   may differ, so **test it, first without the Nano**: with 12 V connected, the Nano
+   socket's **5V** and **VIN** pins must both read 0 V to GND. Only then fit the Nano and
+   check again with USB unplugged: its power LED must stay off. The Nano then runs from USB
    only.
 2. Remove all three microstep jumpers under each driver (full step).
 3. Set each DRV8825's current limit **before connecting a motor**: Vref = 0.65 V for the
    1.3 A motors (see the main README).
-4. Fit the CNC Plate to the brackets (4 × M4 × 10), and the Nano and shield onto its bosses.
+4. Flash the firmware now, on the bench over USB (main README, *Firmware*). PinTest, the
+   pad-check sketch, is optional: the plugin's panel checks the pads too.
+5. Fit the CNC Plate to the brackets (4 × M4 × 10), and the Nano and shield onto its bosses.
 
 ### 5. Push rods and AZ motors
 
@@ -182,6 +189,10 @@ contact. Do this first, while the peg is easy to reach:
    ![The Az Coupler's two grub screws](images/assembly-az-coupler-grubs.png)
 
 5. Run the motor cables through the channels inside the brackets.
+6. **Check the ground path with a meter:** continuity from each push rod to the ground
+   wire's free end. If there is none, the coating on the mount is in the way: scrape it to
+   bare metal under the ring terminal and washer (step 3). Without this path the contact
+   pads never see the rods, and homing has nothing to stop it.
 
 ### 6. ALT motor
 
