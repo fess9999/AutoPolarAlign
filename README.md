@@ -66,12 +66,14 @@ AutoPolarAlign plugin ──USB serial──► Arduino Nano + CNC Shield ──
 | Shield | CNC Shield V4 (Nano version) |
 | Drivers | 3× DRV8825, full step (MS1–MS3 low) |
 | Motors | 3× NEMA 17 worm-gear stepper, 200:1 (e.g. 5840-42BY, ~7 N·m), run at 12 V |
-| AZ contact sensors | Two brass pads on the mount's steel azimuth peg, insulated from it with Kapton, one per AZ push rod. The grounded push rod touches its pad and pulls the input to GND |
+| AZ contact sensors | Two brass pads on the mount's steel azimuth peg, insulated from it with Kapton, one per AZ push rod. A ground wire from the shield to a bracket bolt grounds the mount and rods, so a rod touching its pad pulls the input to GND |
 | Power | **12 V** supply for the shield (this CNC Shield V4 takes 12 V only). The shield's power line to the Nano is unsoldered, so the Nano runs from USB only and the motor supply stays separate from it |
 
-The printed parts, bought parts and print settings are in [hardware/](hardware/README.md):
-STEP files in the repo, STLs on the release page and the Onshape model. They fit a
-JUWEI-17. Expect to adapt them to another mount.
+The printed parts, bought parts, fasteners, print settings and a step-by-step **assembly
+guide** are in [hardware/](hardware/README.md): STEP files in the repo, STLs on the release
+page and the Onshape model. They fit a JUWEI-17 **without drilling or modifying it**: the
+altitude knob and the two azimuth push bolts come off and can go back on. Expect to adapt
+the parts to another mount.
 
 ### Wiring
 
@@ -80,12 +82,16 @@ JUWEI-17. Expect to adapt them to another mount.
 | X | AZ left screw motor |
 | Y | AZ right screw motor |
 | Z | ALT motor |
-| D11 | AZ left contact (INPUT_PULLUP, LOW = touching) |
-| D10 | AZ right contact (INPUT_PULLUP, LOW = touching) |
+| D11 (end-stop header Z+ / Z−) | AZ left contact (INPUT_PULLUP, LOW = touching) |
+| D10 (end-stop header Y+ / Y−) | AZ right contact (INPUT_PULLUP, LOW = touching) |
+| GND (end-stop header) | Ground wire to a bracket bolt: grounds the mount and the push rods |
 | D13 | Status LED |
 
+Left and right are as seen from the push-bolt side, facing north. The full wiring table is
+in the [assembly guide](hardware/README.md#7-wiring).
+
 This shield variant has STEP on D5/D6/D7 and DIR on D2/D3/D4. Check `config.h` against
-your board.
+your board: if no motor moves, try swapping those two sets of defines.
 
 **Set the DRV8825 current limit before connecting the motors.** Vref = I × 5 × Rs
 (Rs = 0.1 Ω), so **0.65 V for a 1.3 A motor**. A wrong Vref is how the first set of drivers
@@ -167,7 +173,8 @@ Set **Steps** to **4000** (a tenth of a turn) for the checks below.
    `MAX_APPROACH` steps (20,000, about 0.5 mm of rod) and stops at its pad. If the log shows
    `ERROR:HOME:AZ:NOTOUCHED`, the screw is further away: press **Home AZ** again until both
    touch. The push rods must close the circuit themselves: if a pad only reacts to the GND
-   wire and never to its rod, the rods have no ground path back to the Nano.
+   wire and never to its rod, the rods have no ground path back to the Nano: check the
+   ground wire on the bracket bolt ([assembly step 3](hardware/README.md#3-brackets-links-and-the-ground-wire)).
 6. **AZ and ALT against TPPA.** Start NINA's **Three Point Polar Alignment** on its own and
    let it reach the adjustment screen, where it tells you which way to move. Press **AZ L**:
    the azimuth must move the way TPPA calls *left* (its azimuth error shrinks when TPPA asks
@@ -190,7 +197,7 @@ Then close TPPA, set a preset's TPPA exposure and starting point, and press **St
 | **Apply to Arduino** is greyed out | Press **Read from Arduino** first |
 | `ERROR:ARGS` on `SET AZ_MAP` | The two signs must be opposite (`-1 +1` or `+1 -1`), see `AZ_MAP` in [docs/protocol.md](docs/protocol.md) |
 | A motor hums or doesn't turn | Vref too low or too high, a coil pair swapped, or no 12 V on the shield |
-| `ERROR:AZ:NOTOUCHED` / `ERROR:HOME:AZ:NOTOUCHED` | The screw didn't reach its pad within `MAX_APPROACH`. Press **Home AZ** again. If it keeps happening with the screw on the pad, the touch isn't seen: check the pad wire, and that the rod has a ground path |
+| `ERROR:AZ:NOTOUCHED` / `ERROR:HOME:AZ:NOTOUCHED` | The screw didn't reach its pad within `MAX_APPROACH`. Press **Home AZ** again. If it keeps happening with the screw on the pad, the touch isn't seen: check the pad wire, and the ground wire from the shield to the bracket bolt |
 | A pad reads touching with nothing on it | The pad is shorted to the steel peg (Kapton cut through) or its wire is pinched to ground |
 | Touches flicker | Tarnished brass: clean the pads or wipe on a little contact grease |
 | `ERROR:AZ:RETRACT_STUCK` | The retract screw backed off but its pad never opened: usually a pad shorted to the peg, as above |

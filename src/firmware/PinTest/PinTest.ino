@@ -8,7 +8,7 @@
 // Test: touch each pad with a wire to the Nano's GND, then bring each push rod onto its pad.
 // Each must read 1 only while touching. A pad that reads 1 with nothing touching is shorted to
 // the peg (check the Kapton); one that never reads 1 from its rod has no ground path back to
-// the Nano (see "AZ contact sensors" in hardware/README.md).
+// the Nano: check the ground wire (hardware/README.md, Assembly step 3).
 // The motors stay off: this sketch never drives the shield.
 
 const uint8_t PIN_L = 11;   // AZ left contact  (config.h PIN_TOUCH_L)
