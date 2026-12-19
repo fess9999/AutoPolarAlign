@@ -56,13 +56,13 @@ public sealed class JsonFileTests : IDisposable
     }
 
     [Fact]
-    public void RenameDeniedBriefly_RetrySucceeds()
+    public async Task RenameDeniedBriefly_RetrySucceeds()
     {
         var handle = HoldWithoutShareDelete();
         var release = Task.Delay(120).ContinueWith(_ => handle.Dispose());
 
         Assert.True(_files.TryWrite(_path, "new"));
-        release.Wait();
+        await release;
 
         Assert.Equal("new", File.ReadAllText(_path));
         Assert.False(File.Exists(JsonFile.TmpOf(_path)));

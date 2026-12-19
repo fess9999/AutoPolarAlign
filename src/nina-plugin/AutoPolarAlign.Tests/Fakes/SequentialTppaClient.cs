@@ -13,8 +13,9 @@ public sealed class SequentialTppaClient : ITppaClient
     private readonly Queue<TppaResult> _results;
 
     public TppaStatus Status => TppaStatus.Stopped;
-    public event Action<TppaStatus>?           StatusChanged;
-    public event Action<TppaProgressResponse>? ProgressReceived;
+    // Never raised: this fake only replays results. Empty accessors say so (and keep CS0067 quiet).
+    public event Action<TppaStatus>?           StatusChanged    { add { } remove { } }
+    public event Action<TppaProgressResponse>? ProgressReceived { add { } remove { } }
 
     public SequentialTppaClient(IEnumerable<TppaResult> results)
         => _results = new Queue<TppaResult>(results);
@@ -29,6 +30,7 @@ public sealed class SequentialTppaClient : ITppaClient
     private async IAsyncEnumerable<TppaWsResponse> DequeueAsync(
         [EnumeratorCancellation] CancellationToken ct = default)
     {
+        await Task.CompletedTask;   // an async iterator with nothing to await (CS1998)
         while (_results.TryDequeue(out var r))
         {
             ct.ThrowIfCancellationRequested();
