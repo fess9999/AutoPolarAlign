@@ -31,14 +31,14 @@ public class AlignPreset
     [JsonPropertyName("FloorArcmin")]   public double? LegacyFloorArcmin   { get; set; }
     [JsonPropertyName("CeilingArcmin")] public double? LegacyCeilingArcmin { get; set; }
 
-    // ── TPAA imaging ──────────────────────────────────────────────────────────
+    // ── TPPA imaging ──────────────────────────────────────────────────────────
     public double ExposureSeconds   { get; set; } = 3;
     public int    Gain              { get; set; } = 100;
     public int    Binning           { get; set; } = 1;
-    public int    TpaaAzimuthDeg    { get; set; } = 300;
-    public int    TpaaAltitudeDeg   { get; set; } = 45;
-    public int    TpaaTimeoutSeconds { get; set; } = 120;
-    public string TpaaFilterName    { get; set; } = "Current";
+    public int    TppaAzimuthDeg    { get; set; } = 300;
+    public int    TppaAltitudeDeg   { get; set; } = 45;
+    public int    TppaTimeoutSeconds { get; set; } = 120;
+    public string TppaFilterName    { get; set; } = "Current";
 
     public static AlignPreset From(string name, PluginSettings s) => new()
     {
@@ -52,10 +52,10 @@ public class AlignPreset
         ExposureSeconds           = s.ExposureSeconds,
         Gain                      = s.Gain,
         Binning                   = s.Binning,
-        TpaaAzimuthDeg            = s.TpaaAzimuthDeg,
-        TpaaAltitudeDeg           = s.TpaaAltitudeDeg,
-        TpaaTimeoutSeconds        = s.TpaaTimeoutSeconds,
-        TpaaFilterName            = s.TpaaFilterName,
+        TppaAzimuthDeg            = s.TppaAzimuthDeg,
+        TppaAltitudeDeg           = s.TppaAltitudeDeg,
+        TppaTimeoutSeconds        = s.TppaTimeoutSeconds,
+        TppaFilterName            = s.TppaFilterName,
     };
 
     public void ApplyTo(PluginSettings s)
@@ -69,10 +69,10 @@ public class AlignPreset
         s.ExposureSeconds           = ExposureSeconds;
         s.Gain                      = Gain;
         s.Binning                   = Binning;
-        s.TpaaAzimuthDeg            = TpaaAzimuthDeg;
-        s.TpaaAltitudeDeg           = TpaaAltitudeDeg;
-        s.TpaaTimeoutSeconds        = TpaaTimeoutSeconds;
-        s.TpaaFilterName            = TpaaFilterName;
+        s.TppaAzimuthDeg            = TppaAzimuthDeg;
+        s.TppaAltitudeDeg           = TppaAltitudeDeg;
+        s.TppaTimeoutSeconds        = TppaTimeoutSeconds;
+        s.TppaFilterName            = TppaFilterName;
     }
 
     /// <summary>

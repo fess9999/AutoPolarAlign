@@ -7,7 +7,7 @@ using Xunit;
 namespace AutoPolarAlign.Tests;
 
 /// <summary>
-/// Item 17: every TPPA wait runs under <see cref="PluginSettings.TpaaTimeoutSeconds"/>. A
+/// Item 17: every TPPA wait runs under <see cref="PluginSettings.TppaTimeoutSeconds"/>. A
 /// clouded-out TPPA keeps the socket open and never publishes a result, so without a deadline the
 /// run hangs until someone presses Stop (2026-09-15: 7 min, 166 failed solves).
 /// </summary>
@@ -25,7 +25,7 @@ public class TppaTimeoutTests
             AggressivenessPercent      = 100,
             PostMoveResultsToSkip      = 0,
             PostMoveSettleReads        = 0,
-            TpaaTimeoutSeconds         = timeoutSeconds,
+            TppaTimeoutSeconds         = timeoutSeconds,
         };
         s.Calibration.CoeffSamplesAz.Add(1000);
         s.Calibration.CoeffSamplesAlt.Add(1000);

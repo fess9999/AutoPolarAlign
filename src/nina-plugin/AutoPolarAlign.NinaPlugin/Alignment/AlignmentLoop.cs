@@ -974,7 +974,7 @@ public sealed class AlignmentLoop
     // ── Single measurement ────────────────────────────────────────────────────
 
     /// <summary>
-    /// Runs one TPPA wait under <see cref="PluginSettings.TpaaTimeoutSeconds"/> (≤ 0 = no limit).
+    /// Runs one TPPA wait under <see cref="PluginSettings.TppaTimeoutSeconds"/> (≤ 0 = no limit).
     /// A clouded-out run otherwise waits forever — 2026-09-15 sat 7 min on 166 failed solves until
     /// stopped by hand, and a sequencer run has no one to press Stop (project memory, item 17).
     /// The deadline firing is turned into a <see cref="TimeoutException"/>, so it ends the run as an
@@ -982,7 +982,7 @@ public sealed class AlignmentLoop
     /// </summary>
     private async Task<T> WithTppaTimeout<T>(string what, Func<CancellationToken, Task<T>> wait, CancellationToken ct)
     {
-        int seconds = _settings.TpaaTimeoutSeconds;
+        int seconds = _settings.TppaTimeoutSeconds;
         if (seconds <= 0) return await wait(ct);
 
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);

@@ -311,7 +311,7 @@ public class PluginSettings : INotifyPropertyChanged
     public string? LevelsHint => DescribeBands(LevelsArcsec, AggressivenessPercent, MaxCorrectionsPerIteration);
 
     private int _maxCorrectionsPerIteration = 5;
-    /// <summary>Cap on inner-loop TPAA cycles per outer iteration.</summary>
+    /// <summary>Cap on inner-loop TPPA cycles per outer iteration.</summary>
     public int MaxCorrectionsPerIteration
     {
         get => _maxCorrectionsPerIteration;
@@ -352,7 +352,7 @@ public class PluginSettings : INotifyPropertyChanged
     /// </summary>
     public int PostMoveSettleReads { get => _postMoveSettleReads; set => Set(ref _postMoveSettleReads, Math.Clamp(value, 0, 5)); }
 
-    // ── TPAA imaging ──────────────────────────────────────────────────────────
+    // ── TPPA imaging ──────────────────────────────────────────────────────────
     private double _exposureSeconds = 3.0;
     public double ExposureSeconds { get => _exposureSeconds; set => Set(ref _exposureSeconds, value); }
 
@@ -362,18 +362,18 @@ public class PluginSettings : INotifyPropertyChanged
     private int _binning = 1;
     public int Binning { get => _binning; set => Set(ref _binning, value); }
 
-    private int _tpaaAzimuthDeg = 300;
-    public int TpaaAzimuthDeg { get => _tpaaAzimuthDeg; set => Set(ref _tpaaAzimuthDeg, value); }
+    private int _tppaAzimuthDeg = 300;
+    public int TppaAzimuthDeg { get => _tppaAzimuthDeg; set => Set(ref _tppaAzimuthDeg, value); }
 
-    private int _tpaaAltitudeDeg = 45;
-    public int TpaaAltitudeDeg { get => _tpaaAltitudeDeg; set => Set(ref _tpaaAltitudeDeg, value); }
+    private int _tppaAltitudeDeg = 45;
+    public int TppaAltitudeDeg { get => _tppaAltitudeDeg; set => Set(ref _tppaAltitudeDeg, value); }
 
-    private int _tpaaTimeoutSeconds = 120;
-    public int TpaaTimeoutSeconds { get => _tpaaTimeoutSeconds; set => Set(ref _tpaaTimeoutSeconds, value); }
+    private int _tppaTimeoutSeconds = 120;
+    public int TppaTimeoutSeconds { get => _tppaTimeoutSeconds; set => Set(ref _tppaTimeoutSeconds, value); }
 
-    private string _tpaaFilterName = "Current";
+    private string _tppaFilterName = "Current";
     /// <summary>"Current" means keep the active filter; any other value switches to that filter before imaging.</summary>
-    public string TpaaFilterName { get => _tpaaFilterName; set => Set(ref _tpaaFilterName, value); }
+    public string TppaFilterName { get => _tppaFilterName; set => Set(ref _tppaFilterName, value); }
 
     // ── Step cap ──────────────────────────────────────────────────────────────
     private long _maxSteps = 100_000L;

@@ -181,14 +181,14 @@ public sealed class TppaWsClient : ITppaClient
         if (Status != TppaStatus.Stopped)
             await StopAlignmentAsync(ct);
 
-        var filterName = _settings.TpaaFilterName;
+        var filterName = _settings.TppaFilterName;
         var request = new TppaStartRequest
         {
             ExposureTime = _settings.ExposureSeconds,
             Gain         = _settings.Gain,
             Binning      = _settings.Binning,
-            AzDegrees    = _settings.TpaaAzimuthDeg,
-            AltDegrees   = _settings.TpaaAltitudeDeg,
+            AzDegrees    = _settings.TppaAzimuthDeg,
+            AltDegrees   = _settings.TppaAltitudeDeg,
             FilterName   = string.IsNullOrEmpty(filterName) || filterName == "Current" ? null : filterName,
         };
         var payload = JsonSerializer.Serialize(request);
@@ -196,7 +196,7 @@ public sealed class TppaWsClient : ITppaClient
         await SendAsync(payload, ct);
 
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeout.CancelAfter(TimeSpan.FromSeconds(_settings.TpaaTimeoutSeconds));
+        timeout.CancelAfter(TimeSpan.FromSeconds(_settings.TppaTimeoutSeconds));
 
         // Phase 1: wait for start acknowledgement string.
         await foreach (var msg in Messages.WithCancellation(timeout.Token))

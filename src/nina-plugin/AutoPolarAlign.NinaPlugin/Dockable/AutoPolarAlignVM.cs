@@ -408,7 +408,7 @@ public sealed class AutoPolarAlignVM : DockableVM
             ParseConfig(await _serial.QueryAsync("GET CONFIG", timeout.Token));
             ParsePositions(await _serial.QueryAsync("GET POS", timeout.Token));
             ParseTouch(await _serial.QueryAsync("GET TOUCH", timeout.Token));
-            RebuildTpaaAndLoop();
+            RebuildTppaAndLoop();
             StatusText = "Ready.";
         }
         catch (Exception ex)
@@ -424,7 +424,7 @@ public sealed class AutoPolarAlignVM : DockableVM
     /// Creates (or recreates) _tppa and _loop. Safe to call at connect time and at every
     /// Start — ensures a fresh client/loop pair with the current Settings each run.
     /// </summary>
-    private void RebuildTpaaAndLoop()
+    private void RebuildTppaAndLoop()
     {
         _ = _tppa?.DisposeAsync();
 
@@ -446,7 +446,7 @@ public sealed class AutoPolarAlignVM : DockableVM
         if (!IsConnected) return;
 
         // Rebuild client + loop with the current Settings each run.
-        RebuildTpaaAndLoop();
+        RebuildTppaAndLoop();
 
         _loopCts         = new CancellationTokenSource();
         IsRunning        = true;

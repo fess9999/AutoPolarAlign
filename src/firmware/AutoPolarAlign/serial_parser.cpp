@@ -354,8 +354,8 @@ static void handleHomeAz() {
 
 static void handleMoveAzDirected() {
     // MOVE AZ L|R <steps>
-    // L = TPAA "left": Y (right screw) pushes the peg, X (left screw) retracts.
-    // R = TPAA "right": X (left screw) pushes the peg, Y (right screw) retracts.
+    // L = TPPA "left": Y (right screw) pushes the peg, X (left screw) retracts.
+    // R = TPPA "right": X (left screw) pushes the peg, Y (right screw) retracts.
     // Firmware handles approach-to-contact and push in one command.
     if (tokenCount < 4) { replyErr(F("ARGS")); return; }
     if (motionIsActive()) { replyErr(F("BUSY")); return; }
@@ -422,7 +422,7 @@ static void handleMoveAzDirected() {
 
 static void handleMoveAltDirected() {
     // MOVE ALT UP|DOWN <steps>
-    // Direction is TPAA-reported: UP/DOWN map to physical Z sign via alt_up_sign config.
+    // Direction is TPPA-reported: UP/DOWN map to physical Z sign via alt_up_sign config.
     if (tokenCount < 4) { replyErr(F("ARGS")); return; }
     if (motionIsActive()) { replyErr(F("BUSY")); return; }
 

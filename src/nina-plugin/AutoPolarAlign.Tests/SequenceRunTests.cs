@@ -26,7 +26,7 @@ public class SequenceRunTests
             AggressivenessPercent      = 100,
             PostMoveResultsToSkip      = 0,
             PostMoveSettleReads        = 0,
-            TpaaTimeoutSeconds         = timeoutSeconds,
+            TppaTimeoutSeconds         = timeoutSeconds,
         };
         s.Calibration.CoeffSamplesAz.Add(1000);
         s.Calibration.CoeffSamplesAlt.Add(1000);

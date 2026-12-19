@@ -163,12 +163,12 @@
                     <ComboBox  Grid.Row="4" Grid.Column="1" Grid.ColumnSpan="2" Width="160" HorizontalAlignment="Left"
                                IsEditable="True" ToolTip="{StaticResource TipFilter}"
                                ItemsSource="{Binding FilterNames}"
-                               Text="{Binding Settings.TpaaFilterName, UpdateSourceTrigger=PropertyChanged}"/>
+                               Text="{Binding Settings.TppaFilterName, UpdateSourceTrigger=PropertyChanged}"/>
                     <TextBlock Grid.Row="5" Grid.Column="0" Text="Slew azimuth:" Style="{StaticResource OptLbl}" ToolTip="{StaticResource TipSlewAz}"/>
-                    <TextBox   Grid.Row="5" Grid.Column="1" Width="80" HorizontalAlignment="Left" ToolTip="{StaticResource TipSlewAz}" Text="{Binding Settings.TpaaAzimuthDeg}"/>
+                    <TextBox   Grid.Row="5" Grid.Column="1" Width="80" HorizontalAlignment="Left" ToolTip="{StaticResource TipSlewAz}" Text="{Binding Settings.TppaAzimuthDeg}"/>
                     <TextBlock Grid.Row="5" Grid.Column="2" Text="°" Style="{StaticResource OptLbl}" Margin="4,0,0,0"/>
                     <TextBlock Grid.Row="6" Grid.Column="0" Text="Slew altitude:" Style="{StaticResource OptLbl}" ToolTip="{StaticResource TipSlewAlt}"/>
-                    <TextBox   Grid.Row="6" Grid.Column="1" Width="80" HorizontalAlignment="Left" ToolTip="{StaticResource TipSlewAlt}" Text="{Binding Settings.TpaaAltitudeDeg}"/>
+                    <TextBox   Grid.Row="6" Grid.Column="1" Width="80" HorizontalAlignment="Left" ToolTip="{StaticResource TipSlewAlt}" Text="{Binding Settings.TppaAltitudeDeg}"/>
                     <TextBlock Grid.Row="6" Grid.Column="2" Text="°" Style="{StaticResource OptLbl}" Margin="4,0,0,0"/>
                 </Grid>
 
