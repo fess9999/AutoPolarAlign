@@ -13,5 +13,11 @@
 
   <Import Project="$(AstroCoreRoot)build\NinaPlugin.props" />
   <Import Project="$(AstroCoreRoot)build\AstroCore.props" />
+  <!-- Plugin logo: the manifest's FeaturedImageURL points at it with a pack URI, so NINA's
+       plugin list shows it offline, with no web host. -->
+  <ItemGroup>
+    <Resource Include="Resources\logo.png" />
+  </ItemGroup>
+
   <Import Project="$(AstroCoreRoot)build\NinaPlugin.targets" />
 </Project>

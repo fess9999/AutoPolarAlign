@@ -64,6 +64,8 @@ public class Plugin : IPluginManifest
 
     public IPluginDescription Descriptions => new PluginDescription
     {
+        // Embedded in this DLL (Resources\logo.png), so it shows offline and needs no web host.
+        FeaturedImageURL = "pack://application:,,,/AutoPolarAlign.NinaPlugin;component/Resources/logo.png",
         ShortDescription = "Closed-loop motorized polar alignment using TPPA plate-solving.",
         LongDescription =
             "AutoPolarAlign drives a motorized polar-alignment rig — twin azimuth lead-screw motors " +
@@ -81,16 +83,22 @@ public class Plugin : IPluginManifest
     // Resource key referenced by ExportMetadata("Icon") on the sequence item.
     public const string IconKey = "AutoPolarAlignIconGeometry";
 
-    // Polar-scope reticle path (20×20 grid, EvenOdd):
-    //   outer ring  = polar scope circular frame
-    //   north arrow = align to celestial north pole
+    // Polar-scope reticle with Polaris, the same design as Resources\logo.png (20×20 grid, EvenOdd,
+    // so no two parts may overlap except where a hole is meant):
+    //   ring        = the reticle circle, broken where the Polaris circle sits on it
+    //   4 ticks     = crosshair, inside the ring; centre dot = the pole
+    //   small ring  = the Polaris circle, at about 1 o'clock
+    //   4-point star = Polaris
     public const string IconPathData =
-        "M 10,1.5 A 8.5,8.5 0 0,1 18.5,10 A 8.5,8.5 0 0,1 10,18.5 " +
-        "A 8.5,8.5 0 0,1 1.5,10 A 8.5,8.5 0 0,1 10,1.5 Z " +
-        "M 10,3.5 A 6.5,6.5 0 0,0 3.5,10 A 6.5,6.5 0 0,0 10,16.5 " +
-        "A 6.5,6.5 0 0,0 16.5,10 A 6.5,6.5 0 0,0 10,3.5 Z " +
-        "M 10,4.5 L 13,9.5 L 7,9.5 Z " +
-        "M 8.5,9.5 L 11.5,9.5 L 11.5,15.5 L 8.5,15.5 Z";
+        "M 15.89,8.03 A 7.5,7.5 0 1,1 10.73,3.7 L 10.38,5.16 A 6,6 0 1,0 14.51,8.63 Z " +
+        "M 11.2,10.45 L 14.95,10.45 L 14.95,11.55 L 11.2,11.55 Z " +
+        "M 8.45,13.2 L 8.45,16.95 L 9.55,16.95 L 9.55,13.2 Z " +
+        "M 6.8,10.45 L 3.05,10.45 L 3.05,11.55 L 6.8,11.55 Z " +
+        "M 8.45,8.8 L 8.45,5.05 L 9.55,5.05 L 9.55,8.8 Z " +
+        "M 8.1,11 A 0.9,0.9 0 1,1 9.9,11 A 0.9,0.9 0 1,1 8.1,11 Z " +
+        "M 11.11,4.91 A 3,3 0 1,1 17.11,4.91 A 3,3 0 1,1 11.11,4.91 Z " +
+        "M 12.06,4.91 A 2.05,2.05 0 1,1 16.16,4.91 A 2.05,2.05 0 1,1 12.06,4.91 Z " +
+        "M 14.11,3.36 L 14.41,4.61 L 15.66,4.91 L 14.41,5.21 L 14.11,6.46 L 13.81,5.21 L 12.56,4.91 L 13.81,4.61 Z";
 
     /// <summary>
     /// Runs at NINA start, whether or not the dock panel is ever opened — so this is where the
