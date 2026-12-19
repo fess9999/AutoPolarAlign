@@ -40,7 +40,8 @@ flat face on the bed, so it can go straight into the slicer.
 
 ## Printed parts
 
-PETG, 15 % infill. Load-bearing parts get 8 walls (perimeters), the rest 4.
+PETG, 15 % infill. Load-bearing parts get 8 walls (perimeters), the rest 4. The largest
+parts, the Upper Link (191 mm) and the brackets (165 mm), need a print bed of at least 200 mm.
 
 | Part | Qty | Walls | Infill | Notes |
 |---|---|---|---|---|
@@ -97,24 +98,23 @@ pads), and hex keys for M3–M6 screws plus 2 mm for the M4 grub screws.
 ## Fasteners
 
 The printed parts have **modelled threads**: nearly every screw goes straight into the
-plastic, with no inserts. Use **countersunk heads** for most of them, as the original build
-did; the bracket bolts are socket caps, and the couplers take grub screws. Lengths are
-measured from the model.
+plastic, with no inserts. Every screw is **countersunk** except the four bracket bolts
+(socket caps) and the couplers' grub screws. Lengths are measured from the model.
 
-| Joint | Fastener | Qty |
-|---|---|---|
-| Brackets → mount head | M6 × 20 socket cap, with a washer and nut. Two per bracket; the heads sit in the bracket's counterbores | 4 |
-| Bottom Link → brackets | M6 × 12 | 4 |
-| Upper Link → brackets | M6 × 20, M6 × 12 and M6 × 8 on each side (the link is a different thickness at each hole) | 6 |
-| Motor → Az / Alt Motor Plate | M4 × 10 into the gearbox's M4 threaded holes | 12 (4 per motor) |
-| Alt Motor Plate → Alt Motor Support | M4 × 12 countersunk, 3 per side | 6 |
-| Alt Motor Support → mount | The two **printed Alt Bolts** (M7.8 × 0.75, made to fit the mount's own thread) | 2 |
-| Az Coupler: motor shaft and push rod | M4 grub screws, about 4–5 mm | 4 (2 per coupler) |
-| Alt Coupler: motor shaft and alt axis | M4 grub screws, about 6 mm (motor side) and 4 mm (axis side) | 2 |
-| CNC Plate → brackets | M4 × 10 | 4 |
-| Nano + shield → CNC Plate | M3 × 6 into the plate's bosses | up to 5 |
-| Left / Right Wall → CNC Plate and CNC Cover | M3 × 8 | 8 |
-| CNC Cover → brackets | M3 × 10 | 4 |
+| Joint | Fastener | Head | Qty |
+|---|---|---|---|
+| Brackets → mount head | M6 × 20, with a washer and nut. Two per bracket; the heads sit in the bracket's counterbores | Socket cap | 4 |
+| Bottom Link → brackets | M6 × 12 | Countersunk | 4 |
+| Upper Link → brackets | M6 × 20, M6 × 12 and M6 × 8 on each side (the link is a different thickness at each hole) | Countersunk | 6 |
+| Motor → Az / Alt Motor Plate | M4 × 10 into the gearbox's M4 threaded holes | Countersunk | 12 (4 per motor) |
+| Alt Motor Plate → Alt Motor Support | M4 × 12, 3 per side | Countersunk | 6 |
+| Alt Motor Support → mount | The two **printed Alt Bolts** (M7.8 × 0.75, made to fit the mount's own thread) | – | 2 |
+| Az Coupler: motor shaft and push rod | M4 grub screws, about 4–5 mm | Grub | 4 (2 per coupler) |
+| Alt Coupler: motor shaft and alt axis | M4 grub screws, about 6 mm (motor side) and 4 mm (axis side) | Grub | 2 |
+| CNC Plate → brackets | M4 × 10 | Countersunk | 4 |
+| Nano + shield → CNC Plate | M3 × 6 into the plate's bosses | Countersunk | up to 5 |
+| Left / Right Wall → CNC Plate and CNC Cover | M3 × 8 | Countersunk | 8 |
+| CNC Cover → brackets | M3 × 10 | Countersunk | 4 |
 
 ## Assembly
 
@@ -125,6 +125,7 @@ motor **Y**. Follow this order; the wiring has to go in before the housing close
 ### 1. Prepare the mount
 
 Remove the altitude knob and the two azimuth push bolts. Keep them to restore the mount.
+The knob is held by a grub screw: loosen it and pull the knob off the axis.
 
 ### 2. The azimuth peg and its contact pads
 
@@ -132,7 +133,7 @@ Remove the altitude knob and the two azimuth push bolts. Keep them to restore th
 
 The two push rods press against the azimuth peg from either side. The peg is not part of
 the mount: it screws into the tripod or pier, or its mount adapter. On this build it is a
-steel peg 8 mm across and 300 mm long, with an M6 thread. Yours depends on your tripod or
+steel peg 8 mm across and 30 mm long, with an M6 thread. Yours depends on your tripod or
 adapter, and the pads below are sized for 8 mm. A brass pad on each side of the peg is the
 contact. Do this first, while the peg is easy to reach:
 
@@ -154,6 +155,7 @@ contact. Do this first, while the peg is easy to reach:
 ### 3. Brackets, links and the ground wire
 
 1. Fit the Left and Right Bracket to the head with **4 × M6 × 20**, a washer and nut on each.
+   They go through holes the JUWEI-17 head already has: no drilling.
 2. Put the **ground wire's ring terminal under one of these bolts**. It is the return path
    for the contact sensors: push rod → mount → bracket bolt → shield GND.
 3. Fit the Bottom Link (4 × M6 × 12) and the Upper Link (6 screws, see
@@ -161,14 +163,14 @@ contact. Do this first, while the peg is easy to reach:
 
 ### 4. The board
 
-1. **Disconnect the shield's 12 V feed to the Nano** before the Nano goes on. The shield
+1. **Break the shield's 12 V feed to the Nano** before the Nano goes on. The shield
    powers the Nano from the motor supply through a small regulator. If that regulator fails
-   it puts 12 V on the Nano and kills it (it happened to the first Nano in this build). On
-   that build it was most likely the small SMD diode beside the barrel jack. Your board
-   may differ, so **test it, first without the Nano**: with 12 V connected, the Nano
-   socket's **5V** and **VIN** pins must both read 0 V to GND. Only then fit the Nano and
-   check again with USB unplugged: its power LED must stay off. The Nano then runs from USB
-   only.
+   it puts 12 V on the Nano and kills it (it happened to the first Nano in this build). What
+   to remove depends on the board: on this build it was most likely the small SMD diode
+   beside the barrel jack. The test is what counts. **First without the Nano:** with 12 V
+   connected, the Nano socket's **5V** and **VIN** pins must both read 0 V to GND. Then fit
+   the Nano and check again with USB unplugged: its 5V pin reads 0 V and its power LED stays
+   off. The Nano then runs from USB only.
 2. Remove all three microstep jumpers under each driver (full step).
 3. Set each DRV8825's current limit **before connecting a motor**: Vref = 0.65 V for the
    1.3 A motors (see the main README).
@@ -214,7 +216,8 @@ The grey cylinder is the mount's own altitude adjustment axis, where the knob wa
 2. Fit the ALT motor to the **Alt Motor Plate** (4 × M4 × 10), and the plate to the **Alt
    Motor Support** (6 × M4 × 12 countersunk, 3 per side).
 3. Fix the support to the mount with the two printed **Alt Bolts** (1 in the picture),
-   screwed into the threaded holes beside the axis. Hand tight is enough.
+   screwed into the threaded holes beside the axis. On a stock JUWEI-17 these holes are
+   empty. Hand tight is enough.
 
    ![Alt Motor Support (2) and the two printed Alt Bolts (1)](images/assembly-alt-support.png)
 
@@ -248,12 +251,14 @@ header. A meter finds the pairs: a few ohms between the two wires of one coil, o
 between coils. Which way the motors turn is set in software in
 [first setup](../README.md#first-setup) step 3. The one case software can't fix: both AZ
 screws must move towards the peg on the same jog button. If the right one goes the other
-way, swap the two wires of one coil on its plug.
+way, switch off the 12 V and swap the two wires of one coil on its plug.
 
 ### 8. Test, then close
 
-Power up and go through [First setup](../README.md#first-setup) in the main README, with
-the housing still open. The pad wires, ground and motor directions are easy to fix now.
+Power up and go through [First setup](../README.md#first-setup) steps 1–5 in the main
+README, with the housing still open: the pad wires, ground and motor directions are easy to
+fix now. Step 6 needs the scope on and a clear sky, and can still mean swapping the X and Y
+plugs, so leave the cover off until it has passed, or be ready to open it again.
 Then fit the Left and Right Wall (8 × M3 × 8) and the CNC Cover (4 × M3 × 10).
 
 ### Using it

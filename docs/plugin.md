@@ -212,8 +212,9 @@ Everything lives in `%LocalAppData%\NINA\AutoPolarAlign\`:
 | `logs\session_<date>_<time>.log` | One per **Start**: the preset and its parameters, the learned values carried in, every reading and every move |
 | `logs\run_<date>_<time>.log` | One per NINA start: everything the panel logged while NINA was open, including the controller's serial lines |
 
-When asking for help, send the session log of the run in question, and NINA's own log from
-the same time.
+To ask for help or report a bug, [open an issue](https://github.com/fess9999/AutoPolarAlign/issues/new/choose)
+on GitHub. Attach the session log of the run in question, and NINA's own log from the same
+time.
 
 ## Troubleshooting
 

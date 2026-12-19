@@ -73,7 +73,7 @@ AutoPolarAlign plugin ──USB serial──► Arduino Nano + CNC Shield ──
 | Drivers | 3× DRV8825, full step (MS1–MS3 low) |
 | Motors | 3× NEMA 17 worm-gear stepper, 200:1 (e.g. 5840-42BY, ~7 N·m), run at 12 V |
 | AZ contact sensors | Two brass pads on the steel azimuth peg (screwed into the tripod or pier), insulated from it with Kapton, one per AZ push rod. A ground wire from the shield to a bracket bolt grounds the mount and rods, so a rod touching its pad pulls the input to GND |
-| Power | **12 V** supply for the shield (this CNC Shield V4 takes 12 V only). The shield's power line to the Nano must be cut ([assembly step 4](hardware/README.md#4-the-board)), so the Nano runs from USB only and the motor supply stays separate from it |
+| Power | **12 V** supply for the shield (this CNC Shield V4 takes 12 V only). The shield's power line to the Nano must be broken, so the Nano runs from USB only and the motor supply stays separate from it. The test: with 12 V on and USB unplugged, the Nano's 5V pin reads 0 V ([assembly step 4](hardware/README.md#4-the-board)) |
 
 The printed parts, bought parts, fasteners, print settings and a step-by-step **assembly
 guide** are in [hardware/](hardware/README.md): STEP files in the repo, STLs on the release
@@ -91,7 +91,7 @@ the parts to another mount.
 | D11 (end-stop header Z+ / Z−) | AZ left contact (INPUT_PULLUP, LOW = touching) |
 | D10 (end-stop header Y+ / Y−) | AZ right contact (INPUT_PULLUP, LOW = touching) |
 | GND (end-stop header) | Ground wire to a bracket bolt: grounds the mount and the push rods |
-| D13 | Status LED |
+| D13 | Status LED: the Nano's own built-in LED, nothing to wire |
 
 Left and right are as seen from the push-bolt side, facing north. The full wiring table is
 in the [assembly guide](hardware/README.md#7-wiring).
@@ -126,12 +126,13 @@ comes with the Arduino IDE but isn't on the PATH: it's in
 avrdude -c arduino -p atmega328p -P COM5 -b 115200 -D -U flash:w:AutoPolarAlign-1.4.hex:i
 ```
 
-Use your Nano's COM port. `-b 57600` is for a Nano with the old bootloader: if 115200 gives
-`not in sync`, try 57600.
+Run it in the folder where you unzipped the `.hex`, with your Nano's COM port. `-b 57600`
+is for a Nano with the old bootloader: if 115200 gives `not in sync`, try 57600.
 
 **From source:** `src/firmware/AutoPolarAlign/` is an Arduino sketch that needs the
-[AccelStepper](https://www.airspayce.com/mikem/arduino/AccelStepper/) library. Flash it
-from the Arduino IDE:
+[AccelStepper](https://www.airspayce.com/mikem/arduino/AccelStepper/) library: install it
+from the Arduino IDE's Library Manager (*Tools → Manage Libraries*, search "AccelStepper").
+Flash it from the Arduino IDE:
 
 - Board **Arduino Nano**, Processor **ATmega328P** or **ATmega328P (Old Bootloader)**: many
   CH340 clones need the old one. `avrdude: not in sync: resp=0x41` means the wrong one, so
@@ -176,8 +177,10 @@ is in the dock panel's **Advanced** section (click it to expand), which works wh
 the COM port. The serial commands in brackets do the same from a terminal with NINA closed
 (see [docs/protocol.md](docs/protocol.md)).
 
-At full step a 200:1 motor makes 40,000 steps per output turn, so small moves are invisible.
-Set **Steps** to **4000** (a tenth of a turn) for the checks below.
+At full step a 200:1 motor makes 40,000 steps per output turn, so small moves are hard to
+see. Set **Steps** to **5000–10000** (an eighth to a quarter of a turn) for the direction
+checks below. Judge each move by eye: only the screw you jog turns, so watch it against the
+other push bolt, which stays still.
 
 1. **Read the controller.** Press **Read from Arduino** under *Firmware Settings*. **Apply to
    Arduino** stays disabled until a read has worked, so it can never send the panel's own
@@ -190,9 +193,9 @@ Set **Steps** to **4000** (a tenth of a turn) for the checks below.
      automatically as the opposite sign, which is what the firmware needs. Press **Apply to
      Arduino**.
    - Press **>** on the *Y (AZ-R)* row too. With **AZ X = +1** the right screw must also
-     move towards the peg on **>** (with −1, on **<**). If it goes the other way, swap the two
-     wires of one coil on the right motor's plug: the firmware assumes both screws extend on
-     the same jog sign.
+     move towards the peg on **>** (with −1, on **<**). If it goes the other way, **switch off
+     the 12 V**, then swap the two wires of one coil on the right motor's plug: the firmware
+     assumes both screws extend on the same jog sign.
    - Jog each screw back out a little afterwards (**<** with +1, **>** with −1).
 4. **ALT direction.** Press **>** on the *Z (ALT)* row. If the altitude went up, set **ALT up
    sign** to **+1**; if down, **−1**. Press **Apply to Arduino**.
@@ -210,10 +213,10 @@ Set **Steps** to **4000** (a tenth of a turn) for the checks below.
 6. **AZ and ALT against TPPA.** Start NINA's **Three Point Polar Alignment** on its own and
    let it reach the adjustment screen, where it tells you which way to move. Press **AZ L**:
    the azimuth must move the way TPPA calls *left* (its azimuth error shrinks when TPPA asks
-   for left). If it moves right, swap the X and Y motor plugs **and** the D10 and D11 pad
-   wires, then repeat steps 3 and 5. From then on the screw on X and D11 is the one on your
-   right: where these docs say *left*, read *the X screw*. Press **ALT UP** the same way: if
-   the altitude goes down, flip **ALT up sign**.
+   for left). If it moves right, **switch off the 12 V**, swap the X and Y motor plugs
+   **and** the D10 and D11 pad wires, then repeat steps 3 and 5. From then on the screw on X
+   and D11 is the one on your right: where these docs say *left*, read *the X screw*. Press
+   **ALT UP** the same way: if the altitude goes down, flip **ALT up sign**.
 7. **Leave the rest at the defaults.** `HOME_PRELOAD` 300 suits the brass pads (*Home
    preload* in the panel). The plugin learns the AZ steps per arcminute and the ALT backlash
    on its first runs; **Reset Learning** clears them if the mechanics change.
@@ -253,6 +256,9 @@ dotnet test  -c Release src\nina-plugin\AutoPolarAlign.Tests\AutoPolarAlign.Test
   [AstroCore](https://github.com/fess9999/AstroCore) submodule. Copying to a separate
   imaging PC is opt-in, see its README.
 - Tests run against a temp folder and never touch your real settings.
+- `src/nina-plugin/AutoPolarAlign.slnx` opens both projects in Visual Studio 2022 17.13 or
+  later; `dotnet build` on the `.slnx` needs the .NET SDK 9.0.200 or later. The commands
+  above build the project files directly and work with the .NET 8 SDK.
 
 ## Repository layout
 
@@ -265,11 +271,10 @@ dotnet test  -c Release src\nina-plugin\AutoPolarAlign.Tests\AutoPolarAlign.Test
 | `external/AstroCore/` | Shared code (submodule) |
 | `hardware/` | Printed parts (STEP), renders, bill of materials |
 | `docs/` | The plugin guide (`plugin.md`), the serial protocol (`protocol.md`) and screenshots |
-| `tools/push-analysis/` | Python scripts used to analyse session logs |
 
 ## Licence
 
-- NINA plugin, tools and docs: **MIT**, see [LICENSE](LICENSE).
+- NINA plugin and docs: **MIT**, see [LICENSE](LICENSE).
 - Firmware (`src/firmware/`): **GPL-3.0-or-later**, see [src/firmware/LICENSE](src/firmware/LICENSE),
   because it links AccelStepper (GPL-3.0).
 - Hardware design files (`hardware/`, the STLs and the Onshape model): **CERN-OHL-S-2.0**, see
