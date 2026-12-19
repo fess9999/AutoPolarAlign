@@ -22,6 +22,12 @@ are fitted. On the author's rig, runs starting tens of arcminutes out usually fi
 A real run, East preset, from 43′ to 20″ in two iterations and about three minutes. The
 AutoPolarAlign dock panel is on the left, with TPPA running beside it.
 
+The whole run in one minute. TPPA's measuring is sped up 8× and its solving 4×, as the
+labels show; the screw pushes play in real time. The dock still says *ROD*: the video was
+recorded before the rod was renamed *peg*.
+
+https://github.com/user-attachments/assets/b44dc264-d4de-49a6-92c8-99688389d28b
+
 **Correcting.** TPPA reads 43′ in azimuth and the plugin is pushing: the right screw
 (Y) advances against the azimuth peg while the left (X) backs off.
 
