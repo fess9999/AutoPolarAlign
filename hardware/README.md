@@ -238,7 +238,8 @@ The grey cylinder is the mount's own altitude adjustment axis, where the knob wa
 | Nano USB (Mini-B) | The imaging PC, directly or through a hub |
 
 The end-stop header is the yellow two-row header marked `D12 D13 X+ X- Y+ Y- Z+ Z-`, with
-GND in the second row. X+/X− (D9) is not used.
+GND in the second row. X+/X− (D9) is not used. Leave about **1 cm of slack** in each pad
+wire between the peg and the housing.
 
 On this build the motors' cables worked as they came, plugged straight onto the shield's
 4-pin headers: no pins moved, no coils swapped. That depends on the motors and their
