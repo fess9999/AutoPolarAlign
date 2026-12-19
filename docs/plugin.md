@@ -37,9 +37,14 @@ elsewhere (see [Files and logs](#files-and-logs)) and are kept.
 
 **Options → Plugins → AutoPolarAlign**, section *Controller*:
 
+![The plugin's Options page: Controller, Presets, TPPA imaging and Alignment loop](images/plugin-options.png)
+
+*The Options page. The levels and aggressiveness in this picture are a test setup, not the
+defaults: the defaults are in the tables under [Settings](#settings).*
+
 - Pick the **COM port** and press **Connect**. The dot turns green and the status reads
   *Connected — COM5 (firmware 1.4)*, with your port.
-- **Connect automatically** (on by default) connects at NINA start and reconnects by itself
+- **Connect automatically** (the ON switch under the buttons, on by default) connects at NINA start and reconnects by itself
   after the USB cable is unplugged and plugged back in. **Disconnect** pauses that until you
   press Connect or restart NINA.
 - **Scan** tries every free COM port and keeps the first that answers as the controller. Every
@@ -51,7 +56,8 @@ The dock panel shows the same connection state at its top.
 
 ## Settings
 
-Everything below is on the same Options page. Hover over any row for a short explanation.
+Everything below is on the same Options page ([picture above](#connect-the-controller)).
+Hover over any row for a short explanation.
 
 ### TPPA imaging
 
