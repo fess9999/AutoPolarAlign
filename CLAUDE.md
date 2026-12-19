@@ -27,31 +27,44 @@ Key memory files:
 AutoPolarAlign\                            (repo root)
 ├── CLAUDE.md                              ← you are here
 ├── .claude\memory\                        ← maintainer's private memory (gitignored; absent in public clones)
-├── docs\                                  ← plugin.md (user guide), protocol.md (serial protocol); design notes are private (.claude\memory\docs\)
+├── .github\ISSUE_TEMPLATE\                ← bug-report template (help requests go to GitHub issues)
+├── docs\                                  ← plugin.md (user guide), protocol.md (serial protocol), images\;
+│                                            design notes are private (.claude\memory\docs\)
 ├── external\AstroCore\                    ← git submodule: shared C# source + NINA build props
-├── hardware\                              ← printed parts: step\ (AP242), images\, README (BOM), LICENSE (CERN-OHL-S-2.0);
+├── hardware\                              ← printed parts: step\ (AP242), images\, README (assembly, BOM,
+│                                            fasteners, wiring), LICENSE (CERN-OHL-S-2.0);
 │                                            STLs only as a Release zip; source = Onshape "Polar Alignment" v1.2
 │
 └── src\
-    ├── firmware\AutoPolarAlign\           ← Arduino sketch (flash via Arduino IDE)
-    │   ├── AutoPolarAlign.ino             Main entry point, loop(), serial dispatch
-    │   ├── config.h                       Pin assignments, defaults (DEFAULT_SPEED etc.)
-    │   ├── motion_tracker.cpp/.h          Three motion slots: gAzDir, gMove, gHomeAz
-    │   ├── motors.cpp/.h                  motorsInit() / motorsEnable() / motorsRelease()
-    │   ├── serial_parser.cpp/.h           Command parsing, ACK/DONE/ERROR responses
-    │   ├── touch.cpp/.h                   Debounced contact sensors D11/D10 → TOUCH L/R events
-    │   ├── eeprom_config.cpp/.h           EEPROM persistence (MAGIC 0xA185)
-    │   ├── led_fsm.cpp/.h                 LED state machine
-    │   └── tmc_config.cpp/.h             TMC2208 driver config (not active — using DRV8825)
+    ├── firmware\
+    │   ├── LICENSE                        GPL-3.0-or-later (AccelStepper)
+    │   ├── PinTest\PinTest.ino            Optional sketch: prints the two pads' state (D11/D10)
+    │   └── AutoPolarAlign\                ← Arduino sketch (flash via Arduino IDE or avrdude)
+    │       ├── AutoPolarAlign.ino         Main entry point, loop(), serial dispatch
+    │       ├── config.h                   Pin assignments, defaults (DEFAULT_SPEED etc.)
+    │       ├── motion_tracker.cpp/.h      Three motion slots: gAzDir, gMove, gHomeAz
+    │       ├── motors.cpp/.h              motorsInit() / motorsEnable() / motorsRelease()
+    │       ├── serial_parser.cpp/.h       Command parsing, ACK/DONE/ERROR responses
+    │       ├── touch.cpp/.h               Debounced contact sensors D11/D10 → TOUCH L/R events
+    │       ├── eeprom_config.cpp/.h       EEPROM persistence (MAGIC 0xA185)
+    │       ├── led_fsm.cpp/.h             LED state machine (D13)
+    │       ├── tmc_config.cpp/.h          TMC2208 driver config (not active — using DRV8825;
+    │       │                              its commands are disabled: TMC code reconfigures D10)
+    │       └── sketch.json
     │
     └── nina-plugin\
+        ├── AutoPolarAlign.slnx            Both projects (VS 2022 17.13+ / .NET SDK 9.0.200+)
         ├── AutoPolarAlign.NinaPlugin\     NINA plugin (.NET 8 / WPF)
         │   ├── AutoPolarAlign.NinaPlugin.csproj
-        │   ├── Plugin.cs                  NINA plugin entry point, DI registration
+        │   ├── Plugin.cs                  NINA plugin entry point (manifest, logo, icon path), DI registration
+        │   ├── Options.xaml(.cs)          Options page: Controller, Presets, TPPA imaging, Alignment loop
+        │   ├── Dms.cs                     Arcminutes → D° M' S" formatting
+        │   ├── Resources\logo.png         Plugin-list logo (embedded; FeaturedImageURL is a pack URI)
         │   │
         │   ├── Alignment\
-        │   │   └── AlignmentLoop.cs       Core state machine — probe, inner/outer loops,
-        │   │                              ConvergenceN gate, backlash detection, HOME AZ
+        │   │   ├── AlignmentLoop.cs       Core state machine: probe, inner/outer loops, levels,
+        │   │   │                          backlash detection, HOME AZ
+        │   │   └── AzMotionModel.cs       AZ steps = TakeUp + StepsPerArcmin × arcmin
         │   │
         │   ├── Hardware\
         │   │   ├── IApaSerial.cs          Interface: MoveAzAsync, MoveAltAsync,
@@ -68,39 +81,39 @@ AutoPolarAlign\                            (repo root)
         │   │                              ws://localhost:1888/v2/tppa
         │   │
         │   ├── Settings\
-        │   │   ├── PluginSettings.cs     All tunable params: floor, ceiling, aggressiveness,
-        │   │   │                         damper, probeSteps, TPPA imaging, etc.
-        │   │   │                         → %LocalAppData%\NINA\AutoPolarAlign\settings.json
+        │   │   ├── PluginSettings.cs     All tunable params (levels, aggressiveness, probe steps,
+        │   │   │                         TPPA imaging, …) → %LocalAppData%\NINA\AutoPolarAlign\settings.json
         │   │   ├── CalibrationStore.cs   Learned state only (AZ/ALT coefficient buffers, ALT
-        │   │   │                         backlash) → calibration.json in the same folder,
+        │   │   │                         backlash, LastAzDir) → calibration.json in the same folder,
         │   │   │                         written independently of settings.json
         │   │   ├── ApaFiles.cs           The plugin's data folder as an AstroCore JsonFile
         │   │   │                         (atomic write / .tmp recovery / persistence log)
         │   │   ├── AlignPreset.cs        Named parameter set (East, West, …)
-        │   │   └── PresetManager.cs      Preset file I/O → Presets\<name>.json
+        │   │   ├── PresetManager.cs      Preset file I/O → Presets\<name>.json
+        │   │   └── PresetsController.cs  Shared preset commands for the Options page and the dock panel
         │   │
         │   ├── Dockable\
         │   │   ├── AutoPolarAlignVM.cs    Main ViewModel — runs AlignmentLoop, exposes UI state
-        │   │   ├── AutoPolarAlignView.xaml WPF dock panel (start/stop, status log, settings)
-        │   │   ├── AutoPolarAlignView.xaml.cs  Code-behind
-        │   │   ├── DataTemplates.xaml     Resource dictionary
-        │   │   └── DataTemplates.xaml.cs  Code-behind
+        │   │   ├── AutoPolarAlignView.xaml(.cs)  WPF dock panel (start/stop, status, AZ/ALT diagram, Advanced)
+        │   │   ├── ErrorChartControl.cs   The Error Trend chart (custom FrameworkElement)
+        │   │   └── DataTemplates.xaml(.cs) Resource dictionary (icon geometry)
         │   │
         │   └── Sequencer\
         │       ├── AutoPolarAlignSequenceItem.cs   NINA sequence instruction wrapper
-        │       ├── AutoPolarAlignSequenceItemView.xaml
-        │       └── AutoPolarAlignSequenceItemView.xaml.cs
+        │       ├── AutoPolarAlignSequenceItemView.xaml(.cs)
+        │       └── SequenceRun.cs                  The item's run, free of NINA types (testable)
         │
-        └── AutoPolarAlign.Tests\          xUnit test project (.NET 8)
-            ├── AutoPolarAlign.Tests.csproj
-            ├── AlignmentLoopTests.cs      AlignmentLoop tests (suite total 166, all passing)
-            ├── PluginSettingsPersistenceTests.cs
-            │                              9 tests: settings/calibration file split, migration,
-            │                              anti-clobber guard, .tmp recovery
+        └── AutoPolarAlign.Tests\          xUnit test project (.NET 8), suite total 166, all passing
+            ├── AlignmentLoopTests.cs, AzModelTests.cs, AltBacklashTests.cs, LevelsTests.cs,
+            │   PostMoveReadTests.cs, DataLoggingTests.cs, SequenceRunTests.cs, TppaTimeoutTests.cs,
+            │   TppaWireContractTests.cs, SerialConnectionTests.cs, JsonFileTests.cs,
+            │   PluginSettingsPersistenceTests.cs (settings/calibration split, migration, .tmp recovery)
+            ├── TestDataDir.cs             Points AUTOPOLARALIGN_DATA_DIR at a temp folder
             └── Fakes\
                 ├── FakeApaSerial.cs       In-memory IApaSerial; tracks move counts,
                 │                          HomeAzCalls, SentCommands
-                └── SequentialTppaClient.cs  Returns pre-programmed TppaResults in order
+                ├── SequentialTppaClient.cs  Returns pre-programmed TppaResults in order
+                └── ScriptedTppaClient.cs    Yields scripted raw TPPA messages
 ```
 
 ---
@@ -135,7 +148,7 @@ Plugin data (both machines): `%LocalAppData%\NINA\AutoPolarAlign\` — `settings
 The test suite sets `AUTOPOLARALIGN_DATA_DIR` to a temp folder (`TestDataDir.cs`), so it never
 touches the real files.
 
-Licences: plugin/tools/docs MIT (`LICENSE`), firmware GPL-3.0-or-later (`src/firmware/LICENSE`,
+Licences: plugin/docs MIT (`LICENSE`), firmware GPL-3.0-or-later (`src/firmware/LICENSE`,
 because of AccelStepper), hardware CERN-OHL-S-2.0 (`hardware/LICENSE`). The serial protocol
 (`protocol.md`) is in `docs/`. The design notes (`alg2.md` = live loop spec, `alg.md`, `proposal.txt`,
 `motor-viz-prototype.html`) are private: `.claude/memory/docs/`.
