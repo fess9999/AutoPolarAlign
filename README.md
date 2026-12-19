@@ -23,8 +23,7 @@ A real run, East preset, from 43′ to 20″ in two iterations and about three m
 AutoPolarAlign dock panel is on the left, with TPPA running beside it.
 
 The whole run in one minute. TPPA's measuring is sped up 8× and its solving 4×, as the
-labels show; the screw pushes play in real time. The dock still says *ROD*: the video was
-recorded before the rod was renamed *peg*.
+labels show; the screw pushes play in real time.
 
 https://github.com/user-attachments/assets/b44dc264-d4de-49a6-92c8-99688389d28b
 
