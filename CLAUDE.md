@@ -27,7 +27,7 @@ Key memory files:
 AutoPolarAlign\                            (repo root)
 ├── CLAUDE.md                              ← you are here
 ├── .claude\memory\                        ← maintainer's private memory (gitignored; absent in public clones)
-├── docs\                                  ← protocol.md (serial protocol); design notes are private (.claude\memory\docs\)
+├── docs\                                  ← plugin.md (user guide), protocol.md (serial protocol); design notes are private (.claude\memory\docs\)
 ├── external\AstroCore\                    ← git submodule: shared C# source + NINA build props
 ├── hardware\                              ← printed parts: step\ (AP242), images\, README (BOM), LICENSE (CERN-OHL-S-2.0);
 │                                            STLs only as a Release zip; source = Onshape "Polar Alignment" v1.2

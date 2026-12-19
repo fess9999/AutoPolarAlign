@@ -147,30 +147,22 @@ defaults. That's expected. Then set up the directions, see [First setup](#first-
 
 ## NINA plugin
 
-Requirements:
+**The full guide is in [docs/plugin.md](docs/plugin.md):** installing, connecting, every
+setting, presets, running from the dock panel or a sequence, what it learns, and the log files.
 
-- [N.I.N.A.](https://nighttime-imaging.eu/) 3.x
-- **Three Point Polar Alignment** plugin (tested with 2.2.6.2)
-- **Advanced API** plugin (ninaAPI, tested with 2.2.15.1) with its WebSocket server enabled
-  (default port 1888). The plugin talks to its v2 TPPA socket, `ws://localhost:1888/v2/tppa`
+In short:
 
-Install: unzip `AutoPolarAlign-plugin-<version>.zip` from the software release
-([v1.0.0](https://github.com/fess9999/AutoPolarAlign/releases/tag/v1.0.0)) into
-`%LocalAppData%\NINA\Plugins\3.0.0\`. It holds an `AutoPolarAlign` folder with
-`AutoPolarAlign.NinaPlugin.dll`. Or build the plugin ([Building](#building)), which copies the
-DLL there for you. Restart NINA, then:
-
-1. **Options → Plugins → AutoPolarAlign:** choose the COM port. It connects automatically
-   at NINA start and after a re-plug.
-2. Set the TPPA exposure, filter and starting point, and the alignment levels. Save them
-   as presets (e.g. *East*, *West*). The default starting point, azimuth 300° and altitude
-   45°, is a clear patch of the author's sky: pick one that's clear from your site.
-3. Run from the **AutoPolarAlign** dock panel in Imaging, or add the **AutoPolarAlign**
-   instruction to a sequence. The instruction checks the controller, camera, mount, TPPA and
-   Advanced API are all present before it runs.
-
-Settings, learned calibration, presets and session logs are kept in
-`%LocalAppData%\NINA\AutoPolarAlign\`.
+- Needs [N.I.N.A.](https://nighttime-imaging.eu/) 3.x with the **Three Point Polar
+  Alignment** plugin (tested with 2.2.6.2) and the **Advanced API** plugin (ninaAPI, tested
+  with 2.2.15.1) with its WebSocket server enabled (default port 1888).
+- Install: unzip `AutoPolarAlign-plugin-<version>.zip` from the software release
+  ([v1.0.0](https://github.com/fess9999/AutoPolarAlign/releases/tag/v1.0.0)) into
+  `%LocalAppData%\NINA\Plugins\3.0.0\`, or build it ([Building](#building)), which copies the
+  DLL there for you. Restart NINA.
+- **Options → Plugins → AutoPolarAlign:** choose the COM port, set the TPPA exposure, filter
+  and slew target and the alignment levels, and save them as presets (e.g. *East*, *West*).
+- Run from the **AutoPolarAlign** dock panel in Imaging, or with the **Auto Polar Align**
+  instruction (Telescope category) in a sequence.
 
 ## First setup
 
@@ -267,7 +259,7 @@ dotnet test  -c Release src\nina-plugin\AutoPolarAlign.Tests\AutoPolarAlign.Test
 | `src/nina-plugin/AutoPolarAlign.Tests/` | xUnit tests |
 | `external/AstroCore/` | Shared code (submodule) |
 | `hardware/` | Printed parts (STEP), renders, bill of materials |
-| `docs/` | The serial protocol and screenshots |
+| `docs/` | The plugin guide (`plugin.md`), the serial protocol (`protocol.md`) and screenshots |
 | `tools/push-analysis/` | Python scripts used to analyse session logs |
 
 ## Licence
