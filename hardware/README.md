@@ -63,9 +63,11 @@ PETG, 15 % infill. Load-bearing parts get 8 walls (perimeters), the rest 4.
 
 Use PETG, not PLA. PLA creeps under steady screw load and softens in the sun.
 
+Some parts need supports and some don't. Check each one in your slicer's preview and decide.
+
 The model also contains parts you do **not** print. They are there for fit only: the
 JUWEI-17 head, its central Pin, Alt Axis, Alt Shaft, the motor shafts and the Azimuth Peg.
-The peg is the mount's own steel one, fitted with contact pads (see
+The peg is the steel one from your tripod or pier, fitted with contact pads (see
 [step 2](#2-the-azimuth-peg-and-its-contact-pads)).
 
 ## Bought parts
@@ -76,14 +78,14 @@ check the description, not just the link.
 | Part | Qty | Notes |
 |---|---|---|
 | CNC Shield V4 + Arduino Nano 3.0 + 3× DRV8825 | 1 kit | Sold as one kit, about €10 in 2026 ([example source](https://www.aliexpress.com/item/1005009968102457.html): pick the **"DRV8825 Kit"** option, not A4988). CH340 Nano clones are fine. Set the DRV8825 Vref before connecting the motors (main README) |
-| 5840-42BY worm-gear stepper, **200:1, single shaft** | 3 | NEMA 17, **1.3 A** rated current, max 7 N·m, rated 12–24 V but run at 12 V here. They come with a cable with bare ends. Two for AZ, one for ALT. About €33 each in 2026 ([example source](https://www.aliexpress.com/item/1005009935366305.html): pick **"Single shaft"** and **"Gearbox ratio 200"**. The listing photo shows 1:50, and the plugin's defaults assume 200:1) |
+| 5840-42BY worm-gear stepper, **200:1, single shaft** | 3 | NEMA 17, **1.3 A** rated current, max 7 N·m, rated 12–24 V but run at 12 V here. Output shaft **8 mm with a flat** (D-shaft), about 15 mm long. The gearbox face has **M4** threaded holes. They come with a cable with bare ends. Two for AZ, one for ALT. About €33 each in 2026 ([example source](https://www.aliexpress.com/item/1005009935366305.html): pick **"Single shaft"** and **"Gearbox ratio 200"**. The listing photo shows 1:50, and the plugin's defaults assume 200:1) |
 | 12 V power supply | 1 | **12 V, 3 A**, plug **5.5 × 2.1 mm, centre positive** (the shield's barrel jack). 12 V only: the shield is not rated above it |
 | USB cable | 1 | For the Nano: Mini-B on the usual Nano 3.0. The housing's USB cut-out fits a Mini-B Nano; a USB-C Nano needs a changed wall |
 | Dupont connectors | 3 × 4-pin, 3 × 1-pin | **Female** housings with crimp pins, to plug the motor cables, the two pad wires and the ground wire onto the shield's pin headers |
 | AZ push rods | 2 | M6 stainless threaded rod, cut to about 50 mm. They replace the mount's own azimuth push bolts |
 | Brass strip | 1 | 25 mm wide, 0.25–0.3 mm thick. Makes the two contact pads |
 | Kapton (polyimide) tape | 1 roll | About 30 mm wide, silicone adhesive. Insulates the pads from the steel peg |
-| Epoxy and heat-shrink tube | | To hold the pads on the peg |
+| Epoxy and heat-shrink tube | | Epoxy holds the pads on the peg; heat-shrink bands hold them while it sets |
 | Screws, nuts, washers | | See [Fasteners](#fasteners) |
 | Hook-up wire | | Two wires from the contact pads to the shield, one ground wire to the mount, with a ring terminal for an M6 bolt |
 | Grease | | A little, for the motor plates' dovetails |
@@ -95,15 +97,16 @@ pads), and hex keys for M3–M6 screws plus 2 mm for the M4 grub screws.
 ## Fasteners
 
 The printed parts have **modelled threads**: nearly every screw goes straight into the
-plastic, with no inserts. The original build used countersunk heads for most of them, and
-socket caps for the bracket bolts. Lengths are measured from the model.
+plastic, with no inserts. Use **countersunk heads** for most of them, as the original build
+did; the bracket bolts are socket caps, and the couplers take grub screws. Lengths are
+measured from the model.
 
 | Joint | Fastener | Qty |
 |---|---|---|
 | Brackets → mount head | M6 × 20 socket cap, with a washer and nut. Two per bracket; the heads sit in the bracket's counterbores | 4 |
 | Bottom Link → brackets | M6 × 12 | 4 |
 | Upper Link → brackets | M6 × 20, M6 × 12 and M6 × 8 on each side (the link is a different thickness at each hole) | 6 |
-| Motor → Az / Alt Motor Plate | M4 × 10 into the gearbox's threaded holes | 12 (4 per motor) |
+| Motor → Az / Alt Motor Plate | M4 × 10 into the gearbox's M4 threaded holes | 12 (4 per motor) |
 | Alt Motor Plate → Alt Motor Support | M4 × 12 countersunk, 3 per side | 6 |
 | Alt Motor Support → mount | The two **printed Alt Bolts** (M7.8 × 0.75, made to fit the mount's own thread) | 2 |
 | Az Coupler: motor shaft and push rod | M4 grub screws, about 4–5 mm | 4 (2 per coupler) |
@@ -127,8 +130,10 @@ Remove the altitude knob and the two azimuth push bolts. Keep them to restore th
 
 ![The azimuth peg with its two brass contact pads](images/photo-azimuth-peg.jpg)
 
-The two push rods press against the mount's own azimuth peg from either side: the 8 mm
-steel peg that screws into the head with M6. A brass pad on each side of the peg is the
+The two push rods press against the azimuth peg from either side. The peg is not part of
+the mount: it screws into the tripod or pier, or its mount adapter. On this build it is a
+steel peg 8 mm across and 300 mm long, with an M6 thread. Yours depends on your tripod or
+adapter, and the pads below are sized for 8 mm. A brass pad on each side of the peg is the
 contact. Do this first, while the peg is easy to reach:
 
 1. Wrap the peg in Kapton tape, straight round.
@@ -142,7 +147,9 @@ contact. Do this first, while the peg is easy to reach:
    ever lets go under the push rod, so a loose pad can't drop and short.
 4. Fit the pads left and right, where the push rods meet the peg. Leave the Kapton at least
    2.5 mm proud of every brass edge, so a push rod can never touch bare steel.
-5. Fix the pads with epoxy and heat-shrink bands.
+5. Glue the pads with epoxy and hold them with heat-shrink bands while it sets. The bands
+   can stay on afterwards, but keep them **off the area where the push rods press**: the rod
+   must meet bare brass.
 
 ### 3. Brackets, links and the ground wire
 
@@ -231,9 +238,16 @@ The grey cylinder is the mount's own altitude adjustment axis, where the knob wa
 | Nano USB (Mini-B) | The imaging PC, directly or through a hub |
 
 The end-stop header is the yellow two-row header marked `D12 D13 X+ X- Y+ Y- Z+ Z-`, with
-GND in the second row. X+/X− (D9) is not used. The motors' cables came wired so that no
-pins had to be moved or coils swapped. If a motor turns the wrong way, the
-[first setup](../README.md#first-setup) sorts that out in software.
+GND in the second row. X+/X− (D9) is not used.
+
+On this build the motors' cables worked as they came, plugged straight onto the shield's
+4-pin headers: no pins moved, no coils swapped. That depends on the motors and their
+cables. A stepper has two coils, and each coil's two wires must sit side by side on the
+header. A meter finds the pairs: a few ohms between the two wires of one coil, open circuit
+between coils. Which way the motors turn is set in software in
+[first setup](../README.md#first-setup) step 3. The one case software can't fix: both AZ
+screws must move towards the peg on the same jog button. If the right one goes the other
+way, swap the two wires of one coil on its plug.
 
 ### 8. Test, then close
 
