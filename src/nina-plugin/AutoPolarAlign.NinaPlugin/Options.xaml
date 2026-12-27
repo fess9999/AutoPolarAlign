@@ -93,8 +93,15 @@
                     <Button Content="Scan"       Width="60" Command="{Binding Connection.ScanCommand}"
                             ToolTip="{StaticResource TipScan}"/>
                 </StackPanel>
-                <CheckBox Content="Connect automatically" Margin="140,2,0,0"
-                          IsChecked="{Binding Settings.AutoConnect}" ToolTip="{StaticResource TipAutoConnect}"/>
+                <!-- NINA draws a CheckBox as an ON/OFF switch without its Content, so the label is separate. -->
+                <Grid Margin="0,2,0,0" ToolTip="{StaticResource TipAutoConnect}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="140"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Grid.Column="0" Text="Connect automatically:" Style="{StaticResource OptLbl}"/>
+                    <CheckBox  Grid.Column="1" HorizontalAlignment="Left" IsChecked="{Binding Settings.AutoConnect}"/>
+                </Grid>
 
                 <!-- ── Presets (full management) ── -->
                 <TextBlock Text="Presets" Style="{StaticResource OptH}"/>

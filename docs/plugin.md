@@ -44,7 +44,7 @@ defaults: the defaults are in the tables under [Settings](#settings).*
 
 - Pick the **COM port** and press **Connect**. The dot turns green and the status reads
   *Connected — COM5 (firmware 1.4)*, with your port.
-- **Connect automatically** (the ON switch under the buttons, on by default) connects at NINA start and reconnects by itself
+- **Connect automatically** (the switch under the buttons, on by default; v1.0.0 shows it without a label) connects at NINA start and reconnects by itself
   after the USB cable is unplugged and plugged back in. **Disconnect** pauses that until you
   press Connect or restart NINA.
 - **Scan** tries every free COM port and keeps the first that answers as the controller. Every
